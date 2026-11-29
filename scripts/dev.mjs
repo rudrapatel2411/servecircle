@@ -110,7 +110,7 @@ async function main() {
 
   const child = spawn(
     process.execPath,
-    [concurrentlyBin, '-n', 'SERVER,CLIENT', '-c', 'cyan,magenta', 'npm run dev:server', 'npm run dev:client'],
+    [concurrentlyBin, '-n', 'SERVER,CLIENT', '-c', 'cyan,magenta', 'npm run dev:server', 'node scripts/start-client.mjs'],
     {
       cwd: rootDir,
       stdio: 'inherit',

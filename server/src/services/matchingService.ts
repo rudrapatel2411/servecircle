@@ -7,7 +7,7 @@ import {
   WorkerRequestStatus,
 } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
-import { getMatchingConfig, type MatchingConfig } from './configService.js';
+import { getCommercialConfig, getMatchingConfig, type MatchingConfig } from './configService.js';
 import { maskCustomerArea } from './geoService.js';
 import { enqueueNotificationOutbox, flushNotificationOutbox } from './outboxService.js';
 import { evaluateWorkerFastEligibility, queryBoundingBoxSeniorWorkers } from './presenceService.js';
@@ -157,7 +157,8 @@ export async function dispatchMatchingStage(sessionId: string): Promise<{
     const rawExpires = new Date(now.getTime() + requestExpirySec * 1000);
     const expiresAt = rawExpires > session.deadlineAt ? session.deadlineAt : rawExpires;
 
-    const commissionPct = ((booking.subscriptionSnapshot as Record<string, unknown>)?.commissionPctDemo as number) ?? 15;
+    const commercialCfg = await getCommercialConfig(tx);
+    const commissionPct = ((booking.subscriptionSnapshot as Record<string, unknown>)?.commissionPctDemo as number) ?? commercialCfg.defaultCommissionPct;
     const estimatedEarning = Math.max(
       1,
       Math.round((booking.baseAmount + booking.requirementsDelta) * (1 - commissionPct / 100))

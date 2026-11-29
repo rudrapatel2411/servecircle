@@ -1,5 +1,7 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useWorkerAuth } from './useWorkerAuth';
+import { fetchWorkerJobsBundle, respondToJobRequest, updateWorkerJobStatus } from './workerApi';
+import { subscribeRealtimeEvent } from '../../utils/realtimeClient';
 
 export function useSpecializedJobs({
   category,
@@ -17,18 +19,121 @@ export function useSpecializedJobs({
     setTimeout(() => setToastMsg(''), 3500);
   }, []);
 
+  const matchesCategory = useCallback(
+    (catName) => {
+      const normalized = String(catName || '').trim().toLowerCase();
+      if (!normalized) return false;
+      const targets = [category, ...(categoryAliases || [])]
+        .filter(Boolean)
+        .map((c) => String(c).trim().toLowerCase());
+      return targets.some((t) => normalized === t || normalized.includes(t) || t.includes(normalized));
+    },
+    [category, categoryAliases]
+  );
+
   const syncJobs = useCallback(async () => {
-    setJobs(defaultJobs);
-  }, [defaultJobs]);
+    if (!token) {
+      setJobs(defaultJobs);
+      return;
+    }
+    try {
+      const bundle = await fetchWorkerJobsBundle(token);
+      const liveAssigned = (bundle.jobs || [])
+        .filter((b) => matchesCategory(b.category?.name))
+        .map((b) => ({
+          ...normalizeIncomingBooking(b),
+          id: b.id,
+          bookingCode: b.bookingCode,
+          isLiveBackend: true,
+          rawBooking: b,
+        }));
+
+      const livePending = (bundle.pendingRequests || [])
+        .filter((r) => matchesCategory(r.categoryName))
+        .map((r) => ({
+          ...normalizeIncomingBooking({
+            id: r.bookingId,
+            bookingCode: r.bookingCode,
+            serviceName: r.serviceName,
+            category: r.categoryName,
+            address: r.approxLocation,
+            problemDescription: r.workDescription,
+            totalAmount: r.estimatedEarning,
+            status: 'pending',
+          }),
+          id: r.bookingId,
+          bookingCode: r.bookingCode,
+          bookingMode: r.bookingMode,
+          isLiveBackend: true,
+          isPendingRequest: true,
+          rawRequest: r,
+        }));
+
+      const combined = [...livePending, ...liveAssigned];
+      if (combined.length > 0) {
+        setJobs([...combined, ...defaultJobs]);
+        setSelectedJobId((prev) => prev || combined[0].id);
+      } else {
+        setJobs(defaultJobs);
+      }
+    } catch {
+      setJobs(defaultJobs);
+    }
+  }, [token, defaultJobs, matchesCategory, normalizeIncomingBooking]);
 
   useEffect(() => {
     syncJobs();
-  }, [syncJobs]);
-
-  const updateRecentStorage = () => {};
+    if (!token) return undefined;
+    const refresh = () => syncJobs();
+    window.addEventListener('servecircle:worker-job-updated', refresh);
+    const unsubs = [
+      'booking:fast_request',
+      'booking:advance_request',
+      'booking:request_removed',
+      'booking:status_updated',
+    ].map((evt) => subscribeRealtimeEvent(evt, refresh));
+    return () => {
+      window.removeEventListener('servecircle:worker-job-updated', refresh);
+      unsubs.forEach((u) => u());
+    };
+  }, [token, syncJobs]);
 
   const handleJobAction = async (jobId, newStatus) => {
     const cleanId = String(jobId || '').trim();
+    const target = jobs.find((j) => j.id === cleanId || j._id === cleanId);
+
+    if (target?.isLiveBackend && token) {
+      try {
+        if (target.isPendingRequest) {
+          if (newStatus === 'accepted') {
+            await respondToJobRequest(
+              token,
+              cleanId,
+              target.bookingMode === 'ADVANCE' ? 'advance' : 'accept',
+              target.bookingMode === 'ADVANCE' ? { decision: 'ACCEPT' } : {}
+            );
+            showToast('Live job accepted!');
+          } else {
+            await respondToJobRequest(
+              token,
+              cleanId,
+              target.bookingMode === 'ADVANCE' ? 'advance' : 'ignore',
+              target.bookingMode === 'ADVANCE' ? { decision: 'REJECT' } : {}
+            );
+            showToast('Request declined.');
+          }
+        } else if (newStatus === 'completed') {
+          await updateWorkerJobStatus(token, cleanId, 'COMPLETED', {});
+          showToast('Service completed!');
+        }
+        await syncJobs();
+        return;
+      } catch (err) {
+        showToast(err.message || 'Could not update live job');
+        return;
+      }
+    }
+
     setJobs((prev) =>
       prev.map((j) => (j.id === cleanId || j._id === cleanId ? { ...j, status: newStatus } : j))
     );

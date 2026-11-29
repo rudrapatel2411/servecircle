@@ -42,7 +42,7 @@ export const DEFAULT_MATCHING_CONFIG: MatchingConfig = {
 };
 
 export const DEFAULT_COMMERCIAL_CONFIG: CommercialConfig = {
-  defaultCommissionPct: 15,
+  defaultCommissionPct: 25,
   advanceDepositPct: 20,
   cancellationFeeGraceMin: 5,
   cancellationFeePct: 10,

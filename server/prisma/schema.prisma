@@ -176,11 +176,26 @@ enum DemoPaymentPurpose {
   ADVANCE_DEPOSIT
   FINAL_SETTLEMENT
   FULL_PREPAY
+  VISITING_FEE
+  TIP
 }
 
 enum DemoPaymentMethod {
   ONLINE_DEMO
   CASH_DEMO
+  WALLET_DEMO
+  UPI_DEMO
+  CARD_DEMO
+}
+
+enum WalletTransactionType {
+  TOPUP
+  BOOKING_PAYMENT
+  VISITING_FEE
+  TIP
+  REFUND
+  BONUS
+  POINTS_REDEEM
 }
 
 enum DemoPaymentStatus {
@@ -229,6 +244,7 @@ model User {
   complaintsFiled       SupportComplaint[]       @relation("ComplaintReporter")
   complaintsResolved    SupportComplaint[]       @relation("ComplaintResolver")
   savedAddresses        CustomerSavedAddress[]
+  wallet                CustomerWallet?
 
   @@index([role, accountStatus])
   @@map("users")
@@ -474,7 +490,9 @@ model Booking {
   requiredSkillId         String
   bookingMode             BookingMode
   serviceTier             String               @default("standard")
+  preferredPaymentMode    String               @default("ONLINE_DEMO")
   status                  BookingStatus
+  subStatus               String?
   paymentStatus           BookingPaymentStatus @default(UNPAID)
   city                    String
   address                 String
@@ -499,6 +517,8 @@ model Booking {
   discountAmount          Int                  @default(0)
   platformFee             Int                  @default(0)
   extraWorkAmount         Int                  @default(0)
+  visitingFeeAmount       Int                  @default(0)
+  tipAmount               Int                  @default(0)
   totalAmount             Int
   depositRequired         Int                  @default(0)
   depositPaid             Int                  @default(0)
@@ -534,8 +554,9 @@ model Booking {
   payments         DemoPayment[]
   earningLedger    WorkerEarningLedger?
   review           BookingReview?
-  cancellation     BookingCancellation?
-  complaints       SupportComplaint[]
+  cancellation       BookingCancellation?
+  complaints         SupportComplaint[]
+  walletTransactions WalletTransaction[]
 
   @@index([customerId, status, createdAt])
   @@index([assignedWorkerId, status])
@@ -793,13 +814,17 @@ model WorkerPayoutAccount {
 }
 
 model BookingReview {
-  id              String   @id @default(uuid())
-  bookingId       String   @unique
-  customerId      String
-  workerProfileId String
-  rating          Int
-  comment         String?
-  isVisible       Boolean  @default(true)
+  id                     String    @id @default(uuid())
+  bookingId              String    @unique
+  customerId             String
+  workerProfileId        String
+  rating                 Int
+  comment                String?
+  tipAmount              Int       @default(0)
+  workerToCustomerRating Int?
+  workerToCustomerNote   String?
+  workerRatedAt          DateTime?
+  isVisible              Boolean   @default(true)
   moderatedById   String?
   moderationNote  String?
   createdAt       DateTime @default(now())
@@ -1107,4 +1132,38 @@ model CustomerSavedAddress {
 
   @@index([userId, createdAt])
   @@map("customer_saved_addresses")
+}
+
+model CustomerWallet {
+  id           String   @id @default(uuid())
+  userId       String   @unique
+  balance      Int      @default(0)
+  pendingDue   Int      @default(0)
+  servePoints  Int      @default(0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  user         User                @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions WalletTransaction[]
+
+  @@map("customer_wallets")
+}
+
+model WalletTransaction {
+  id           String                @id @default(uuid())
+  walletId     String
+  bookingId    String?
+  type         WalletTransactionType
+  amount       Int
+  balanceAfter Int
+  description  String
+  method       String                @default("WALLET")
+  createdAt    DateTime              @default(now())
+
+  wallet  CustomerWallet @relation(fields: [walletId], references: [id], onDelete: Cascade)
+  booking Booking?       @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+
+  @@index([walletId, createdAt])
+  @@index([bookingId])
+  @@map("wallet_transactions")
 }

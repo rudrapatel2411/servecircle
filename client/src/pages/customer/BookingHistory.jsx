@@ -550,6 +550,16 @@ const BookingHistory = () => {
 
                     {/* Cancel & Support Complaint Row */}
                     <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
+                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                        <Link to={`/customer/live-tracking/${b.id}`} className="btn btn-sm btn-primary">
+                          Track Live
+                        </Link>
+                        {['COMPLETED', 'CLOSED'].includes(b.status) && (
+                          <Link to={`/customer/review/${b.id}`} className="btn btn-sm btn-outline">
+                            Review & Tax Invoice
+                          </Link>
+                        )}
+                      </div>
                       {['SEARCHING', 'PENDING_WORKER_ACCEPTANCE', 'AWAITING_PAYMENT', 'CONFIRMED', 'ASSIGNED', 'ACCEPTED', 'EN_ROUTE', 'ARRIVED'].includes(b.status) && (
                         <button
                           type="button"

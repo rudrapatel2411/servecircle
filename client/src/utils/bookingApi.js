@@ -107,10 +107,42 @@ export async function processBookingDemoPayment(bookingId, payload) {
   });
 }
 
-export async function submitBookingReview(bookingId, rating, comment = '') {
+export async function submitBookingReview(bookingId, rating, comment = '', tipAmount = 0) {
   return requestApi(`/api/bookings/${encodeURIComponent(bookingId)}/review`, {
     method: 'POST',
-    body: { rating, comment },
+    body: { rating, comment, tipAmount },
+  });
+}
+
+export async function fetchBookingInvoice(bookingId) {
+  const data = await requestApi(`/api/bookings/${encodeURIComponent(bookingId)}/invoice`);
+  return data.invoice;
+}
+
+// ── Customer Wallet ───────────────────────────────────────────────────────
+
+export async function fetchMyWallet() {
+  return requestApi('/api/wallet');
+}
+
+export async function topupMyWallet(amount, method = 'UPI') {
+  return requestApi('/api/wallet/topup', {
+    method: 'POST',
+    body: { amount, method },
+  });
+}
+
+export async function redeemWalletPoints(points) {
+  return requestApi('/api/wallet/redeem', {
+    method: 'POST',
+    body: { points },
+  });
+}
+
+export async function settleWalletDue(method = 'UPI_DEMO', bookingId = undefined) {
+  return requestApi('/api/wallet/settle-due', {
+    method: 'POST',
+    body: { method, ...(bookingId ? { bookingId } : {}) },
   });
 }
 

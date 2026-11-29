@@ -1,0 +1,636 @@
+import { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import {
+  HiOutlineArrowLeft,
+  HiOutlineCheckCircle,
+  HiOutlineClock,
+  HiOutlineExclamationTriangle,
+  HiOutlineKey,
+  HiOutlineMapPin,
+  HiOutlinePhone,
+  HiOutlineShieldCheck,
+  HiOutlineSparkles,
+  HiOutlineCamera,
+} from 'react-icons/hi2';
+import {
+  cancelCustomerBooking,
+  convertBookingToAdvance,
+  decideBookingQuotation,
+  fetchCustomerBookingById,
+  fetchCustomerBookings,
+  processBookingDemoPayment,
+  regenerateBookingOtp,
+  settleWalletDue,
+} from '../../utils/bookingApi';
+import {
+  playAlertSound,
+  subscribeRealtimeEvent,
+  triggerAlertVibration,
+} from '../../utils/realtimeClient';
+import LocationMapPicker from '../../components/LocationMapPicker';
+import '../Dashboard.css';
+import './CustomerPages.css';
+
+function haversineKm(lat1, lng1, lat2, lng2) {
+  if ([lat1, lng1, lat2, lng2].some((v) => typeof v !== 'number' || !Number.isFinite(v))) return null;
+  const R = 6371;
+  const dLat = ((lat2 - lat1) * Math.PI) / 180;
+  const dLng = ((lng2 - lng1) * Math.PI) / 180;
+  const a =
+    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+    Math.cos((lat1 * Math.PI) / 180) *
+      Math.cos((lat2 * Math.PI) / 180) *
+      Math.sin(dLng / 2) *
+      Math.sin(dLng / 2);
+  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
+const STEPPER_STAGES = [
+  { key: 'CONFIRMED', label: 'Confirmed' },
+  { key: 'EN_ROUTE', label: 'On the way' },
+  { key: 'ARRIVED', label: 'Arrived' },
+  { key: 'IN_PROGRESS', label: 'Work In Progress' },
+  { key: 'COMPLETED', label: 'Completed' },
+];
+
+function getStageIndex(status) {
+  if (['ACCEPTED', 'CONFIRMED', 'ASSIGNED'].includes(status)) return 0;
+  if (status === 'EN_ROUTE') return 1;
+  if (status === 'ARRIVED') return 2;
+  if (['OTP_VERIFIED', 'IN_PROGRESS'].includes(status)) return 3;
+  if (['COMPLETED', 'CLOSED'].includes(status)) return 4;
+  return -1;
+}
+
+export default function LiveTracking() {
+  const { bookingId } = useParams();
+  const navigate = useNavigate();
+
+  const [booking, setBooking] = useState(null);
+  const [liveWorkerLoc, setLiveWorkerLoc] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [toast, setToast] = useState('');
+  const [payMethod, setPayMethod] = useState('UPI_DEMO');
+  const [duePendingInfo, setDuePendingInfo] = useState(null);
+  const [convertDate, setConvertDate] = useState(() => {
+    const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
+    d.setMinutes(0, 0, 0);
+    const pad = (n) => String(n).padStart(2, '0');
+    return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:00`;
+  });
+
+  const showToast = (msg) => {
+    setToast(msg);
+    setTimeout(() => setToast(''), 5000);
+  };
+
+  const loadBooking = async () => {
+    try {
+      let target = null;
+      if (bookingId) {
+        target = await fetchCustomerBookingById(bookingId);
+      } else {
+        const list = await fetchCustomerBookings();
+        target =
+          list.find((b) =>
+            [
+              'SEARCHING',
+              'PENDING_WORKER_ACCEPTANCE',
+              'AWAITING_PAYMENT',
+              'ACCEPTED',
+              'CONFIRMED',
+              'EN_ROUTE',
+              'ARRIVED',
+              'OTP_VERIFIED',
+              'IN_PROGRESS',
+              'COMPLETED',
+            ].includes(b.status)
+          ) || list[0] || null;
+      }
+      setBooking(target);
+      if (target?.workerLiveLocation?.status === 'LIVE') {
+        setLiveWorkerLoc(target.workerLiveLocation);
+      } else {
+        setLiveWorkerLoc(null);
+      }
+      if (target?.preferredPaymentMode && ['WALLET_DEMO', 'UPI_DEMO', 'CARD_DEMO', 'CASH_DEMO'].includes(target.preferredPaymentMode)) {
+        setPayMethod(target.preferredPaymentMode);
+      }
+      setError('');
+    } catch (err) {
+      setError(err.message || 'Could not load live tracking details');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadBooking();
+  }, [bookingId]);
+
+  useEffect(() => {
+    if (!booking?.id) return undefined;
+    const refreshIfMatch = (payload) => {
+      if (!payload?.bookingId || payload.bookingId === booking.id) {
+        loadBooking();
+      }
+    };
+    const u1 = subscribeRealtimeEvent('booking:status_updated', (p) => {
+      if (p?.bookingId === booking.id) {
+        playAlertSound('normal');
+        triggerAlertVibration();
+        loadBooking();
+      }
+    });
+    const u2 = subscribeRealtimeEvent('booking:otp_ready', (p) => {
+      if (p?.bookingId === booking.id) {
+        playAlertSound('important');
+        triggerAlertVibration();
+        loadBooking();
+      }
+    });
+    const u3 = subscribeRealtimeEvent('booking:quote_received', (p) => {
+      if (p?.bookingId === booking.id) {
+        playAlertSound('important');
+        loadBooking();
+      }
+    });
+    const u4 = subscribeRealtimeEvent('booking:payment_updated', refreshIfMatch);
+    const u5 = subscribeRealtimeEvent('booking:matching_stage', refreshIfMatch);
+    const u6 = subscribeRealtimeEvent('booking:worker_location', (p) => {
+      if (p?.bookingId === booking.id) {
+        setLiveWorkerLoc({
+          status: p.status || 'LIVE',
+          latitude: p.latitude,
+          longitude: p.longitude,
+          accuracyM: p.accuracyM,
+          updatedAt: p.updatedAt,
+        });
+      }
+    });
+
+    const interval = setInterval(() => {
+      if (['SEARCHING', 'ACCEPTED', 'CONFIRMED', 'EN_ROUTE', 'ARRIVED', 'IN_PROGRESS'].includes(booking.status)) {
+        loadBooking();
+      }
+    }, 8000);
+
+    return () => {
+      u1(); u2(); u3(); u4(); u5(); u6();
+      clearInterval(interval);
+    };
+  }, [booking?.id, booking?.status]);
+
+  const distanceKm = useMemo(() => {
+    if (!booking || !liveWorkerLoc || liveWorkerLoc.status !== 'LIVE') return null;
+    return haversineKm(liveWorkerLoc.latitude, liveWorkerLoc.longitude, booking.latitude, booking.longitude);
+  }, [booking, liveWorkerLoc]);
+
+  const etaMin = distanceKm != null ? Math.max(2, Math.round((distanceKm / 24) * 60)) : null;
+
+  const handleRegenerateOtp = async () => {
+    if (!booking) return;
+    setBusy(true);
+    try {
+      await regenerateBookingOtp(booking.id);
+      await loadBooking();
+      showToast('Fresh Start OTP generated.');
+    } catch (err) {
+      showToast(err.message || 'Could not regenerate OTP');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleQuoteDecision = async (quoteId, decision) => {
+    if (!booking) return;
+    setBusy(true);
+    try {
+      const res = await decideBookingQuotation(
+        booking.id,
+        quoteId,
+        decision,
+        decision === 'REJECTED' ? 'Customer declined extra-work quote' : 'Customer approved quote'
+      );
+      if (res.bookingCancelled && res.pendingDue > 0) {
+        setDuePendingInfo({ visitingFeeAmount: res.visitingFeeAmount, pendingDue: res.pendingDue });
+      }
+      await loadBooking();
+      showToast(
+        decision === 'APPROVED'
+          ? 'Quotation approved! Total bill updated and work continues.'
+          : `Quotation declined. Booking cancelled with ₹${res.visitingFeeAmount || 199} Platform Visiting Fee.`
+      );
+    } catch (err) {
+      showToast(err.message || 'Failed to submit quotation decision');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleSettleVisitingDue = async (method) => {
+    if (!booking) return;
+    setBusy(true);
+    try {
+      await settleWalletDue(method, booking.id);
+      setDuePendingInfo(null);
+      await loadBooking();
+      showToast('₹199 Platform Visiting Fee settled successfully!');
+    } catch (err) {
+      showToast(err.message || 'Could not settle visiting fee');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handlePaySettlement = async (method = payMethod) => {
+    if (!booking) return;
+    setBusy(true);
+    try {
+      const res = await processBookingDemoPayment(booking.id, { method, simulateOutcome: 'SUCCESS' });
+      await loadBooking();
+      showToast(res.message || 'Payment processed!');
+    } catch (err) {
+      showToast(err.message || 'Payment failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleCancel = async () => {
+    if (!booking) return;
+    setBusy(true);
+    try {
+      await cancelCustomerBooking(booking.id, 'Cancelled from live tracking');
+      await loadBooking();
+      showToast('Booking cancelled.');
+    } catch (err) {
+      showToast(err.message || 'Cancel failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleConvertAdvance = async () => {
+    if (!booking) return;
+    setBusy(true);
+    try {
+      const res = await convertBookingToAdvance(booking.id, new Date(convertDate).toISOString());
+      navigate(`/customer/live-tracking/${res.booking.id}`, { replace: true });
+    } catch (err) {
+      showToast(err.message || 'Conversion failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <div className="page-content" style={{ maxWidth: '920px', margin: '0 auto' }}>
+        <div className="sc-card" style={{ padding: '32px', textAlign: 'center' }}>Loading live tracking...</div>
+      </div>
+    );
+  }
+
+  if (error || !booking) {
+    return (
+      <div className="page-content" style={{ maxWidth: '920px', margin: '0 auto' }}>
+        <div className="sc-card" style={{ padding: '28px', textAlign: 'center' }}>
+          <h2 style={{ marginBottom: '8px' }}>No Active Booking Found</h2>
+          <p style={{ color: '#64748b', marginBottom: '16px' }}>{error || 'Create a booking to track your specialist live.'}</p>
+          <Link to="/customer/book" className="btn btn-primary">Book a Service</Link>
+        </div>
+      </div>
+    );
+  }
+
+  const stageIdx = getStageIndex(booking.status);
+  const isStandby = ['SEARCHING', 'PENDING_WORKER_ACCEPTANCE'].includes(booking.status);
+  const isArrived = booking.status === 'ARRIVED';
+  const isInProgress = ['OTP_VERIFIED', 'IN_PROGRESS'].includes(booking.status);
+  const isCompleted = ['COMPLETED', 'CLOSED'].includes(booking.status);
+  const isVisitingFeeDue = booking.subStatus === 'cancelled_visiting_fee' && booking.paymentStatus === 'UNPAID';
+  const pendingQuote = (booking.quotations || []).find((q) => q.status === 'PENDING');
+  const balanceDue = Math.max(0, (booking.totalAmount || 0) - (booking.depositPaid || 0));
+
+  return (
+    <div className="page-content" style={{ maxWidth: '960px', margin: '0 auto', paddingBottom: '80px' }}>
+      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+        <div>
+          <Link to="/customer/bookings" style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--blue)', textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+            <HiOutlineArrowLeft /> Back to My Bookings
+          </Link>
+          <h1 className="page-title" style={{ marginTop: '4px' }}>{booking.service?.name || 'Service Live Tracking'}</h1>
+          <p className="page-subtitle">
+            Booking <strong>{booking.bookingCode}</strong> · Mode: <strong>{booking.bookingMode}</strong> · Payment: <strong>{booking.preferredPaymentMode?.replace('_DEMO', '')}</strong>
+          </p>
+        </div>
+        <span className="pill s-info" style={{ fontSize: '0.82rem', fontWeight: 800 }}>
+          {booking.subStatus === 'cancelled_visiting_fee' ? 'CANCELLED (VISITING FEE)' : booking.status}
+        </span>
+      </div>
+
+      {toast && (
+        <div className="sc-card" style={{ padding: '12px 16px', marginBottom: '14px', background: '#eff6ff', border: '1px solid #bfdbfe', color: '#1e3a8a', fontWeight: 600 }}>
+          {toast}
+        </div>
+      )}
+
+      {/* Live Stepper */}
+      {stageIdx >= 0 && (
+        <div className="sc-card" style={{ padding: '18px 20px', marginBottom: '16px', borderRadius: '18px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '8px' }}>
+            {STEPPER_STAGES.map((st, idx) => {
+              const done = idx < stageIdx;
+              const current = idx === stageIdx;
+              return (
+                <div key={st.key} style={{ textAlign: 'center' }}>
+                  <div
+                    style={{
+                      width: '28px',
+                      height: '28px',
+                      margin: '0 auto 6px',
+                      borderRadius: '50%',
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'center',
+                      fontSize: '0.78rem',
+                      fontWeight: 800,
+                      background: done ? '#16a34a' : current ? '#1E40AF' : '#e2e8f0',
+                      color: done || current ? '#ffffff' : '#64748b',
+                    }}
+                  >
+                    {done ? '✓' : idx + 1}
+                  </div>
+                  <div style={{ fontSize: '0.76rem', fontWeight: current ? 800 : 600, color: current ? '#1E40AF' : done ? '#166534' : '#64748b' }}>
+                    {st.label}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      {/* Map + ETA Banner */}
+      <div className="sc-card" style={{ padding: '18px', marginBottom: '16px', borderRadius: '18px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
+          <div style={{ fontWeight: 800, fontSize: '0.96rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <HiOutlineMapPin style={{ color: '#1E40AF' }} />
+            {isStandby
+              ? `Standby Radar — Searching verified ${booking.category?.name || ''} pros within 15 km`
+              : booking.status === 'EN_ROUTE'
+              ? 'Specialist On The Way — Live GPS Route'
+              : booking.status === 'ARRIVED'
+              ? 'Specialist at Doorstep'
+              : 'Service Location & Live Tracking'}
+          </div>
+          {etaMin != null && distanceKm != null && (
+            <span className="pill s-success" style={{ fontWeight: 800 }}>
+              <HiOutlineClock /> {distanceKm.toFixed(2)} km · ETA ~{etaMin} min
+            </span>
+          )}
+        </div>
+
+        <LocationMapPicker
+          latitude={booking.latitude}
+          longitude={booking.longitude}
+          workerLocation={liveWorkerLoc?.status === 'LIVE' ? liveWorkerLoc : null}
+          height="280px"
+          interactive={false}
+          radarMode={isStandby}
+          showRouteLine={Boolean(liveWorkerLoc?.status === 'LIVE' && !isStandby)}
+        />
+
+        {!isStandby && booking.assignedWorker && liveWorkerLoc?.status !== 'LIVE' && !isCompleted && booking.status !== 'CANCELLED' && (
+          <div style={{ marginTop: '10px', fontSize: '0.82rem', color: '#92400e', background: '#fffbeb', padding: '8px 12px', borderRadius: '8px', border: '1px solid #fde68a' }}>
+            Live worker GPS signal temporarily unavailable — your booking remains active.
+          </div>
+        )}
+
+        <div style={{ marginTop: '10px', fontSize: '0.84rem', color: '#475569' }}>
+          <strong>Service Address:</strong> {booking.address}
+        </div>
+      </div>
+
+      {/* Doorstep Entry Start OTP Card */}
+      {booking.status !== 'CANCELLED' && !isCompleted && (
+        <div
+          className="sc-card"
+          style={{
+            padding: '18px 20px',
+            marginBottom: '16px',
+            borderRadius: '18px',
+            background: isArrived ? '#eff6ff' : isInProgress ? '#f0fdf4' : '#f8fafc',
+            border: `1.5px solid ${isArrived ? '#93c5fd' : isInProgress ? '#86efac' : '#e2e8f0'}`,
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+            <div>
+              <div style={{ fontSize: '0.75rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em', color: isArrived ? '#1d4ed8' : isInProgress ? '#15803d' : '#64748b' }}>
+                <HiOutlineKey style={{ verticalAlign: 'middle', marginRight: '4px' }} />
+                Doorstep Entry Start OTP
+              </div>
+              {isStandby && (
+                <div style={{ fontWeight: 700, marginTop: '4px', color: '#475569' }}>
+                  Locked — Awaiting Specialist Acceptance
+                </div>
+              )}
+              {['ACCEPTED', 'CONFIRMED', 'ASSIGNED', 'EN_ROUTE'].includes(booking.status) && (
+                <div style={{ fontWeight: 700, marginTop: '4px', color: '#334155' }}>
+                  Locked until specialist arrives at your doorstep (generated automatically on arrival).
+                </div>
+              )}
+              {isArrived && (
+                <div style={{ marginTop: '6px' }}>
+                  <div style={{ fontSize: '0.84rem', fontWeight: 700, color: '#1e3a8a', marginBottom: '4px' }}>
+                    SPECIALIST AT DOORSTEP — SHARE START OTP:
+                  </div>
+                  <div style={{ fontSize: '1.8rem', fontWeight: 900, letterSpacing: '0.28em', color: '#1e40af' }}>
+                    {booking.otpRecord?.otp || '----'}
+                  </div>
+                </div>
+              )}
+              {isInProgress && (
+                <div style={{ fontWeight: 800, marginTop: '4px', color: '#166534' }}>
+                  <HiOutlineCheckCircle style={{ verticalAlign: 'middle', marginRight: '4px' }} />
+                  Doorstep Entry Authorized! Service work is in progress.
+                </div>
+              )}
+            </div>
+            {isArrived && (
+              <button type="button" disabled={busy} onClick={handleRegenerateOtp} className="btn btn-outline btn-sm">
+                Regenerate OTP
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Assigned Worker Info */}
+      {booking.assignedWorker && (
+        <div className="sc-card" style={{ padding: '18px 20px', marginBottom: '16px', borderRadius: '18px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+            <div>
+              <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#64748b', textTransform: 'uppercase' }}>Assigned Specialist</div>
+              <div style={{ fontSize: '1.08rem', fontWeight: 800 }}>
+                {booking.assignedWorker.user?.fullName} ({booking.assignedWorker.workerCode})
+              </div>
+              <div style={{ fontSize: '0.84rem', color: '#475569' }}>
+                Rating: ★ {Number(booking.assignedWorker.ratingAvg || 5).toFixed(1)} · Completed Jobs: {booking.assignedWorker.completedBookingsCount || 0}
+              </div>
+            </div>
+            {booking.assignedWorker.user?.phone ? (
+              <span className="pill s-success" style={{ fontWeight: 700 }}>
+                <HiOutlinePhone /> {booking.assignedWorker.user.phone}
+              </span>
+            ) : (
+              <span className="pill s-neutral">Contact unlocks on arrival / deposit</span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Pending Extra-Work Quotation */}
+      {pendingQuote && (
+        <div className="sc-card" style={{ padding: '20px', marginBottom: '16px', borderRadius: '18px', border: '2px solid #f59e0b', background: '#fffbeb' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 800, color: '#92400e', fontSize: '1rem', marginBottom: '8px' }}>
+            <HiOutlineExclamationTriangle /> Extra-Work Quotation Approval (v{pendingQuote.version})
+          </div>
+          <p style={{ fontSize: '0.88rem', color: '#78350f', marginBottom: '10px' }}>
+            <strong>Reason:</strong> {pendingQuote.reason}
+          </p>
+          <div style={{ background: '#ffffff', borderRadius: '10px', padding: '10px 14px', border: '1px solid #fde68a', marginBottom: '12px' }}>
+            {(pendingQuote.items || []).map((it, idx) => (
+              <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.86rem', padding: '4px 0' }}>
+                <span>{it.label} ({it.category})</span>
+                <strong>₹{it.amount}</strong>
+              </div>
+            ))}
+            <div style={{ borderTop: '1px solid #e2e8f0', marginTop: '6px', paddingTop: '6px', display: 'flex', justifyContent: 'space-between', fontWeight: 800 }}>
+              <span>Extra Amount (+₹{pendingQuote.extraAmount}) · Revised Total</span>
+              <span>₹{pendingQuote.revisedTotal}</span>
+            </div>
+          </div>
+          <div style={{ fontSize: '0.8rem', color: '#991b1b', marginBottom: '10px' }}>
+            Note: Declining this quotation cancels the booking and charges a mandatory <strong>₹199 Platform Visiting Fee</strong>.
+          </div>
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+            <button type="button" disabled={busy} onClick={() => handleQuoteDecision(pendingQuote.id, 'APPROVED')} className="btn btn-primary">
+              Approve Quotation (₹{pendingQuote.revisedTotal})
+            </button>
+            <button type="button" disabled={busy} onClick={() => handleQuoteDecision(pendingQuote.id, 'REJECTED')} className="btn btn-outline" style={{ borderColor: '#dc2626', color: '#b91c1c' }}>
+              Decline & Pay ₹199 Visiting Fee
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Mandatory Visiting Fee Settlement if Wallet Balance Was Insufficient */}
+      {(isVisitingFeeDue || duePendingInfo) && (
+        <div className="sc-card" style={{ padding: '20px', marginBottom: '16px', borderRadius: '18px', border: '2px solid #dc2626', background: '#fef2f2' }}>
+          <h3 style={{ margin: '0 0 6px 0', color: '#991b1b' }}>₹199 Platform Visiting Fee Payment Required</h3>
+          <p style={{ fontSize: '0.88rem', color: '#7f1d1d', marginBottom: '12px' }}>
+            Remaining visiting fee due: <strong>₹{duePendingInfo?.pendingDue || booking.visitingFeeAmount || 199}</strong>. Please settle now via UPI or Card to unlock new bookings.
+          </p>
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+            <button type="button" disabled={busy} onClick={() => handleSettleVisitingDue('UPI_DEMO')} className="btn btn-primary">
+              Pay Visiting Fee via UPI
+            </button>
+            <button type="button" disabled={busy} onClick={() => handleSettleVisitingDue('CARD_DEMO')} className="btn btn-outline">
+              Pay Visiting Fee via Card
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Verified Proof of Work */}
+      {(booking.proofs || []).length > 0 && (
+        <div className="sc-card" style={{ padding: '18px 20px', marginBottom: '16px', borderRadius: '18px' }}>
+          <h3 style={{ margin: '0 0 12px 0', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+            <HiOutlineCamera /> Verified Proof of Work ({booking.proofs.length})
+          </h3>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '12px' }}>
+            {booking.proofs.map((pf) => (
+              <div key={pf.id} style={{ border: '1px solid #e2e8f0', borderRadius: '10px', overflow: 'hidden', background: '#f8fafc' }}>
+                <img src={pf.imageUrl} alt={pf.stage} style={{ width: '100%', height: '130px', objectFit: 'cover' }} />
+                <div style={{ padding: '8px 10px', fontSize: '0.76rem' }}>
+                  <strong>{pf.stage.replace('_', ' ')}</strong>
+                  {pf.caption && <div style={{ color: '#64748b' }}>{pf.caption}</div>}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      {/* NO_WORKER_FOUND Conversion */}
+      {booking.status === 'NO_WORKER_FOUND' && (
+        <div className="sc-card" style={{ padding: '20px', marginBottom: '16px', borderRadius: '18px', border: '1px solid #fecaca', background: '#fef2f2' }}>
+          <h3 style={{ margin: '0 0 6px 0', color: '#991b1b' }}>No Nearby Specialist Accepted in Time</h3>
+          <p style={{ fontSize: '0.88rem', color: '#7f1d1d', marginBottom: '12px' }}>
+            You can convert this request to a scheduled <strong>ADVANCE</strong> booking for tomorrow or any upcoming slot.
+          </p>
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <input type="datetime-local" className="form-input" style={{ maxWidth: '240px' }} value={convertDate} onChange={(e) => setConvertDate(e.target.value)} />
+            <button type="button" disabled={busy} onClick={handleConvertAdvance} className="btn btn-primary">
+              Schedule as ADVANCE Booking
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Payment & Review Actions */}
+      <div className="sc-card" style={{ padding: '20px', borderRadius: '18px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+          <div>
+            <div style={{ fontSize: '0.82rem', color: '#64748b', fontWeight: 700 }}>Bill Summary</div>
+            <div style={{ fontSize: '1.25rem', fontWeight: 900 }}>
+              Total: ₹{booking.totalAmount}
+              {booking.tipAmount > 0 ? ` (+₹${booking.tipAmount} Tip)` : ''}
+            </div>
+            <div style={{ fontSize: '0.82rem', color: '#475569' }}>
+              Payment Status: <strong>{booking.paymentStatus}</strong> · Paid: ₹{booking.depositPaid || 0}
+            </div>
+          </div>
+
+          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+            {booking.status === 'AWAITING_PAYMENT' && (
+              <button type="button" disabled={busy} onClick={() => handlePaySettlement('ONLINE_DEMO')} className="btn btn-primary">
+                Pay ADVANCE Deposit (₹{booking.depositRequired})
+              </button>
+            )}
+
+            {isCompleted && balanceDue > 0 && booking.paymentStatus !== 'PAID' && booking.paymentStatus !== 'CASH_COLLECTED' && (
+              <>
+                <select className="form-input" style={{ width: 'auto' }} value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>
+                  <option value="WALLET_DEMO">ServeCircle Wallet</option>
+                  <option value="UPI_DEMO">UPI</option>
+                  <option value="CARD_DEMO">Card</option>
+                  <option value="CASH_DEMO">Cash</option>
+                </select>
+                <button type="button" disabled={busy} onClick={() => handlePaySettlement(payMethod)} className="btn btn-primary">
+                  Settle ₹{balanceDue}
+                </button>
+              </>
+            )}
+
+            {isCompleted && (
+              <button type="button" onClick={() => navigate(`/customer/review/${booking.id}`)} className="btn btn-primary">
+                <HiOutlineSparkles /> Service Complete — Review & Tax Invoice
+              </button>
+            )}
+
+            {['SEARCHING', 'PENDING_WORKER_ACCEPTANCE', 'AWAITING_PAYMENT', 'ACCEPTED', 'CONFIRMED'].includes(booking.status) && (
+              <button type="button" disabled={busy} onClick={handleCancel} className="btn btn-outline" style={{ borderColor: '#dc2626', color: '#b91c1c' }}>
+                Cancel Booking
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -85,3 +85,33 @@
 - Restored screenshot-aligned `LoginPage.jsx` with 4 role tabs (`Customer`, `Worker`, `Admin`, `B2B`), 1-Click Customer Profiles (5 accounts), 19 Worker Service Domain selector, Admin (`admin2@gmail.com`) & B2B (`b2b@gmail.com`) autofill, and right-side role/demo profile cards wired to real `POST /api/auth/login` JWT sessions (no fake `demo-token-*` fallback).
 - Seeded all 26 accounts in `server/prisma/seed.ts` (`admin2@gmail.com`, `b2b@gmail.com`, 5 customers with `customer123`, and 19 verified Senior workers across all 19 service categories with `worker123`) and verified `26/26` live logins via `/api/auth/login`.
 - Enhanced `WorkerRegister.jsx` with the full 2-column onboarding layout: Step progress indicator (`1 Basic Info` -> `2 Skills & Experience`), right-side 5-step `How the Process Works` panel + `100% Secure` badge, searchable skill registry across all 19 live catalog categories with icons & selected counts, clickable Experience Level cards, Step 3 `What Happens Next?` + Hub details, and full real backend `/api/auth/register/worker` integration.
+
+## Working Plan — End-to-End 10-Step Workflow Integration (Preserving Existing GPS/Matching Engine)
+1. **Schema & Commercial Config (`schema.prisma`, `configService.ts`, `seedCatalogData.ts`, `seed.ts`)**:
+   - Add `CustomerWallet` (`balance`, `pendingDue`, `servePoints`) & `WalletTransaction` models; extend `DemoPaymentPurpose` (`VISITING_FEE`, `TIP`) and `DemoPaymentMethod` (`WALLET_DEMO`, `UPI_DEMO`, `CARD_DEMO`); add `preferredPaymentMode`, `subStatus`, `visitingFeeAmount`, `tipAmount` on `Booking`; add `tipAmount`, `workerToCustomerRating`, `workerToCustomerNote`, `workerRatedAt` on `BookingReview`.
+   - Set flat `defaultCommissionPct: 25` (`25%` platform commission -> `75%` worker payout on service jobs; `85%` = `₹169` worker credit on `₹199` visiting fee).
+   - Seed real wallet balances (`₹2,450`, `₹1,800`, `₹3,200`, `₹950`, `₹4,100`) for the 5 demo customers and add `process.exit(1)` in `seed.ts` error handler.
+2. **Backend Wallet, Visiting Fee & Execution APIs (`walletService.ts`, `walletRoutes.ts`, `bookingService.ts`, `executionService.ts`, `paymentService.ts`, `workerRoutes.ts`, `bookingRoutes.ts`)**:
+   - Keep `geoService.ts`, `presenceService.ts`, and `matchingService.ts` intact (progressive `4 -> 8 -> 15 km` GPS matching).
+   - Add `/api/wallet` endpoints (`GET /`, `POST /topup`, `POST /redeem`, `POST /settle-due`) and block new bookings with `402 VISITING_FEE_DUE` if customer has unpaid `pendingDue > 0`.
+   - Keep Start OTP generation & customer reveal strictly on `ARRIVED`; combine `verify-otp` to transition `ARRIVED -> IN_PROGRESS` (Verify & Start); on quotation `REJECTED`, cancel booking (`cancelled_visiting_fee`), mandatorily charge `₹199` (wallet auto-debit or `pendingDue` payable via UPI/Card/Wallet/Cash), and credit `₹169` (`85%`) to `WorkerEarningLedger`.
+   - Support completion without End OTP, optional `tipAmount` in customer review, worker-to-customer rating (`POST /api/worker/bookings/:id/rate-customer`), and printable invoice data (`GET /api/bookings/:id/invoice`).
+3. **Frontend Customer Workflow (`ServiceBookingPage.jsx`, `LiveTracking.jsx`, `PostServiceReview.jsx`, `CustomerWallet.jsx`, `BookingHistory.jsx`, `App.jsx`)**:
+   - Add Payment Mode selector (`Wallet`, `UPI`, `Card`, `Cash`) to `ServiceBookingPage.jsx` + redirect to `/customer/live-tracking/:bookingId`.
+   - Create `LiveTracking.jsx` with Standby Radar map, live animated worker marker + route polyline + ETA countdown, `ARRIVED`-only Start OTP card, Before/After proof gallery, Quotation Approve/Decline + mandatory `₹199` settlement prompt, and Review/Invoice CTA.
+   - Create `PostServiceReview.jsx` (`/customer/review/:bookingId`) with rating, optional tip, and printable Tax Invoice; wire `CustomerWallet.jsx` to `/api/wallet`.
+4. **Frontend Worker Workflow (`WorkerJobRouteMap.jsx`, `WorkerJobs.jsx`, `useSpecializedJobs.js`)**:
+   - Create `<WorkerJobRouteMap />` (Leaflet route polyline, Haversine distance, ETA, Google Maps navigation link) and embed in `WorkerJobs.jsx`.
+   - Streamline `WorkerJobs.jsx` single-card flow (`Accept/Decline -> En Route -> Arrived -> Verify & Start + Before/After Photo + Revise Estimate -> Complete & Settle -> Confirm Cash -> Rate Customer`) and sync `useSpecializedJobs.js` with real `workerApi.js` category jobs.
+5. **Migration, Seed & Verification**:
+   - Run `prisma migrate dev`, `prisma:seed`, `npm run build`, and verify end-to-end API + UI lifecycle.
+
+## 10-Step Workflow Verification & Handoff
+- Applied Prisma migration `20261129210013_add_wallet_visiting_fee_workflow` (`CustomerWallet`, `WalletTransaction`, `DemoPaymentPurpose.VISITING_FEE`/`TIP`, `DemoPaymentMethod.WALLET_DEMO`/`UPI_DEMO`/`CARD_DEMO`, `Booking` payment mode/subStatus/visitingFee/tip, `BookingReview` tip + worker-to-customer rating).
+- Ran `npm --prefix server run prisma:seed`: seeded `defaultCommissionPct: 25` (`25%` flat commission), 114 catalog items, 4 plans, 26 portal accounts, and live DB wallet balances (`₹2,450`, `₹1,800`, `₹3,200`, `₹950`, `₹4,100`) for the 5 demo customers.
+- Ran `npm run build`: `vite build` (644 modules) and `tsc` both exited 0.
+- Ran live E2E verification (`verify_workflow_e2e.mjs` against live PostgreSQL + Express + Socket.IO):
+  - Verified `₹2,450` seeded wallet, `FAST` GPS booking creation (`WALLET_DEMO`), worker GPS online & Socket.IO request delivery, `ACCEPTED` (OTP still locked), `EN_ROUTE -> ARRIVED` (4-digit Start OTP generated & unlocked), wrong OTP rejected (`400`), `Verify & Start` (`autoStart: true` -> `IN_PROGRESS`), `BEFORE_SERVICE`/`AFTER_SERVICE` proofs, quotation `APPROVED`, completion without End OTP, `WALLET_DEMO` settlement with **25% flat commission**, `₹50` Tip + Review, GST Tax Invoice (`/api/bookings/:id/invoice`), and Worker-to-Customer rating.
+  - Verified quotation `REJECTED` flow: booking cancelled (`cancelled_visiting_fee`), `₹199` deducted from customer wallet, `₹169` (`85%`) credited to worker ledger, and mandatory `pendingDue` enforcement (`402 VISITING_FEE_DUE` blocking new bookings until settled via `/api/wallet/settle-due`).
+  - Synthetic E2E test rows cleaned up and demo seed state restored cleanly.
+- Added work-related parts & extra-work quotation presets (`client/src/utils/quotationPresets.js`) in `WorkerJobs.jsx` so service-relevant parts/labour pills appear automatically for 1-click multi-item selection, editable amounts, or custom additions.

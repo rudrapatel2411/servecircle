@@ -3,10 +3,15 @@ import {
   BookingMode,
   BookingPaymentStatus,
   BookingStatus,
+  DemoPaymentMethod,
+  DemoPaymentPurpose,
+  DemoPaymentStatus,
   NotificationPriority,
   Prisma,
   QuotationStatus,
   SkillApprovalStatus,
+  UserRole,
+  WalletTransactionType,
   WorkerLevel,
 } from '@prisma/client';
 import { env } from '../config/env.js';
@@ -14,6 +19,7 @@ import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { getCommercialConfig } from './configService.js';
 import { enqueueNotificationOutbox, flushNotificationOutbox } from './outboxService.js';
+import { getOrCreateCustomerWallet } from './walletService.js';
 
 function getOtpKey(): Buffer {
   return crypto.createHash('sha256').update(env.jwtSecret).digest();
@@ -197,6 +203,7 @@ export async function verifyBookingOtp(params: {
   workerUserId: string;
   bookingId: string;
   otp: string;
+  autoStart?: boolean;
 }) {
   const { booking } = await assertAssignedWorkerOwnsBooking(params.workerUserId, params.bookingId);
   if (booking.status !== BookingStatus.ARRIVED) {
@@ -249,11 +256,14 @@ export async function verifyBookingOtp(params: {
       data: { verifiedAt: now },
     });
 
+    const targetStatus = params.autoStart ? BookingStatus.IN_PROGRESS : BookingStatus.OTP_VERIFIED;
+
     const b = await tx.booking.update({
       where: { id: booking.id },
       data: {
-        status: BookingStatus.OTP_VERIFIED,
+        status: targetStatus,
         otpVerifiedAt: now,
+        ...(params.autoStart ? { startedAt: now } : {}),
       },
     });
 
@@ -261,10 +271,10 @@ export async function verifyBookingOtp(params: {
       data: {
         bookingId: booking.id,
         fromStatus: BookingStatus.ARRIVED,
-        toStatus: BookingStatus.OTP_VERIFIED,
+        toStatus: targetStatus,
         actorId: params.workerUserId,
         actorRole: 'WORKER',
-        note: 'Service OTP verified on backend',
+        note: params.autoStart ? 'Service OTP verified & work started' : 'Service OTP verified on backend',
       },
     });
 
@@ -275,9 +285,11 @@ export async function verifyBookingOtp(params: {
         eventType: 'booking:status_updated',
         room: `user:${booking.customerId}`,
         priority: NotificationPriority.HIGH,
-        title: 'Service OTP Verified',
-        message: `OTP verified for ${booking.service.name} (${booking.bookingCode}). Service can now begin.`,
-        payload: { bookingId: booking.id, status: BookingStatus.OTP_VERIFIED },
+        title: params.autoStart ? 'Doorstep Entry Authorized!' : 'Service OTP Verified',
+        message: params.autoStart
+          ? `Doorstep entry authorized for ${booking.service.name} (${booking.bookingCode}). Service work has started.`
+          : `OTP verified for ${booking.service.name} (${booking.bookingCode}). Service can now begin.`,
+        payload: { bookingId: booking.id, status: targetStatus },
         dedupeKey: `otp_verified:${booking.id}`,
       },
       tx
@@ -330,6 +342,16 @@ export async function startBookingExecution(params: {
   workflowState?: Record<string, unknown>;
 }) {
   const { booking } = await assertAssignedWorkerOwnsBooking(params.workerUserId, params.bookingId);
+  if (booking.status === BookingStatus.IN_PROGRESS) {
+    if (params.workflowState) {
+      return updateBookingWorkflowState({
+        workerUserId: params.workerUserId,
+        bookingId: params.bookingId,
+        workflowState: params.workflowState,
+      });
+    }
+    return booking;
+  }
   if (booking.status !== BookingStatus.OTP_VERIFIED) {
     throw new AppError(
       403,
@@ -506,6 +528,8 @@ export async function submitExtraWorkQuotation(params: {
   return quote;
 }
 
+export const PLATFORM_VISITING_FEE = 199;
+
 export async function decideExtraWorkQuotation(params: {
   customerId: string;
   bookingId: string;
@@ -549,9 +573,158 @@ export async function decideExtraWorkQuotation(params: {
           totalAmount: booking.totalAmount + quote.extraAmount,
         },
       });
+
+      if (booking.assignedWorker) {
+        await enqueueNotificationOutbox(
+          {
+            userId: booking.assignedWorker.userId,
+            bookingId: booking.id,
+            eventType: 'booking:quote_decided',
+            room: `worker:${booking.assignedWorker.id}`,
+            priority: NotificationPriority.HIGH,
+            title: 'Extra Work Quote APPROVED',
+            message: `Customer approved extra ₹${quote.extraAmount} (v${quote.version}). You may proceed with the approved extra work.`,
+            payload: {
+              bookingId: booking.id,
+              quotationId: quote.id,
+              decision: params.decision,
+            },
+            dedupeKey: `quote_decided:${quote.id}`,
+          },
+          tx
+        );
+      }
+
+      return { quotation: updatedQuote, bookingCancelled: false, visitingFeeAmount: 0, walletPaid: 0, pendingDue: 0 };
     }
 
-    if (booking.assignedWorker) {
+    // REJECTED -> Mandatory ₹199 Visiting Fee + Cancel booking (cancelled_visiting_fee) + 85% (₹169) worker credit
+    const baseWallet = await getOrCreateCustomerWallet(params.customerId, tx);
+    await tx.$queryRaw`SELECT "id" FROM "customer_wallets" WHERE "id" = ${baseWallet.id} FOR UPDATE`;
+    const wallet = await tx.customerWallet.findUniqueOrThrow({ where: { id: baseWallet.id } });
+
+    const walletPaid = Math.min(Math.max(0, wallet.balance), PLATFORM_VISITING_FEE);
+    const remainingDue = PLATFORM_VISITING_FEE - walletPaid;
+    const nextWalletBalance = wallet.balance - walletPaid;
+    const nextPendingDue = wallet.pendingDue + remainingDue;
+
+    await tx.customerWallet.update({
+      where: { id: wallet.id },
+      data: {
+        balance: nextWalletBalance,
+        pendingDue: nextPendingDue,
+      },
+    });
+
+    if (walletPaid > 0) {
+      await tx.walletTransaction.create({
+        data: {
+          walletId: wallet.id,
+          bookingId: booking.id,
+          type: WalletTransactionType.VISITING_FEE,
+          amount: -walletPaid,
+          balanceAfter: nextWalletBalance,
+          description: `₹${walletPaid} Platform Visiting Fee deducted (${booking.bookingCode} quotation declined)`,
+          method: 'WALLET',
+        },
+      });
+    }
+
+    const feePayRef = `DEMO-VF-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    await tx.demoPayment.create({
+      data: {
+        bookingId: booking.id,
+        customerId: params.customerId,
+        purpose: DemoPaymentPurpose.VISITING_FEE,
+        method: remainingDue === 0 ? DemoPaymentMethod.WALLET_DEMO : DemoPaymentMethod.ONLINE_DEMO,
+        amount: PLATFORM_VISITING_FEE,
+        status: remainingDue === 0 ? DemoPaymentStatus.SUCCEEDED : DemoPaymentStatus.PENDING,
+        isDemo: true,
+        referenceCode: feePayRef,
+        metadata: {
+          walletPaid,
+          pendingDue: remainingDue,
+          note: 'Mandatory ₹199 Platform Visiting Fee on extra-work quotation rejection',
+        },
+      },
+    });
+
+    await tx.booking.update({
+      where: { id: booking.id },
+      data: {
+        status: BookingStatus.CANCELLED,
+        subStatus: 'cancelled_visiting_fee',
+        visitingFeeAmount: PLATFORM_VISITING_FEE,
+        totalAmount: PLATFORM_VISITING_FEE,
+        paymentStatus: remainingDue === 0 ? BookingPaymentStatus.PAID : BookingPaymentStatus.UNPAID,
+        cancelledAt: now,
+        cancellationReason: params.note || 'QUOTATION_REJECTED_VISITING_FEE',
+      },
+    });
+
+    await tx.bookingCancellation.upsert({
+      where: { bookingId: booking.id },
+      update: {
+        reason: params.note || 'Quotation declined — Platform Visiting Fee applied',
+        cancellationFee: PLATFORM_VISITING_FEE,
+      },
+      create: {
+        bookingId: booking.id,
+        cancelledById: params.customerId,
+        cancelledByRole: 'CUSTOMER',
+        reason: params.note || 'Quotation declined — Platform Visiting Fee applied',
+        cancellationFee: PLATFORM_VISITING_FEE,
+        refundAmount: 0,
+        refundStatus: 'NONE',
+      },
+    });
+
+    await tx.bookingStatusHistory.create({
+      data: {
+        bookingId: booking.id,
+        fromStatus: booking.status,
+        toStatus: BookingStatus.CANCELLED,
+        actorId: params.customerId,
+        actorRole: 'CUSTOMER',
+        note: `Quotation v${quote.version} declined -> cancelled_visiting_fee (₹${PLATFORM_VISITING_FEE} visiting fee)`,
+      },
+    });
+
+    // Worker credit: 85% of ₹199 = ₹169
+    const workerVisitingCredit = Math.round(PLATFORM_VISITING_FEE * 0.85);
+    const platformVisitingCut = PLATFORM_VISITING_FEE - workerVisitingCredit;
+
+    if (booking.assignedWorkerId && booking.assignedWorker) {
+      await tx.workerEarningLedger.upsert({
+        where: { bookingId: booking.id },
+        update: {
+          grossAmount: PLATFORM_VISITING_FEE,
+          platformCommissionPct: 15,
+          platformCommissionAmount: platformVisitingCut,
+          workerNetAmount: workerVisitingCredit,
+          paymentMethod: remainingDue === 0 ? DemoPaymentMethod.WALLET_DEMO : DemoPaymentMethod.ONLINE_DEMO,
+          status: 'CREDITED',
+        },
+        create: {
+          bookingId: booking.id,
+          workerProfileId: booking.assignedWorkerId,
+          grossAmount: PLATFORM_VISITING_FEE,
+          platformCommissionPct: 15,
+          platformCommissionAmount: platformVisitingCut,
+          workerNetAmount: workerVisitingCredit,
+          paymentMethod: remainingDue === 0 ? DemoPaymentMethod.WALLET_DEMO : DemoPaymentMethod.ONLINE_DEMO,
+          status: 'CREDITED',
+          isDemo: true,
+        },
+      });
+
+      if (booking.bookingMode === BookingMode.FAST) {
+        await tx.workerProfile.updateMany({
+          where: { id: booking.assignedWorkerId, activeFastBookingId: booking.id },
+          data: { isOccupied: false, activeFastBookingId: null },
+        });
+      }
+
       await enqueueNotificationOutbox(
         {
           userId: booking.assignedWorker.userId,
@@ -559,15 +732,14 @@ export async function decideExtraWorkQuotation(params: {
           eventType: 'booking:quote_decided',
           room: `worker:${booking.assignedWorker.id}`,
           priority: NotificationPriority.HIGH,
-          title: `Extra Work Quote ${params.decision}`,
-          message:
-            params.decision === 'APPROVED'
-              ? `Customer approved extra ₹${quote.extraAmount} (v${quote.version}). You may proceed with the approved extra work.`
-              : `Customer rejected extra work quote v${quote.version}. Continue strictly within the original ₹${quote.originalAmount} scope.`,
+          title: 'Quotation Declined — Visiting Fee Credited',
+          message: `Customer declined quote v${quote.version} for ${booking.bookingCode}. Booking closed with ₹${PLATFORM_VISITING_FEE} visiting fee; ₹${workerVisitingCredit} (85%) credited to your earnings.`,
           payload: {
             bookingId: booking.id,
             quotationId: quote.id,
             decision: params.decision,
+            subStatus: 'cancelled_visiting_fee',
+            workerNetAmount: workerVisitingCredit,
           },
           dedupeKey: `quote_decided:${quote.id}`,
         },
@@ -575,7 +747,38 @@ export async function decideExtraWorkQuotation(params: {
       );
     }
 
-    return updatedQuote;
+    await enqueueNotificationOutbox(
+      {
+        userId: booking.customerId,
+        bookingId: booking.id,
+        eventType: 'booking:status_updated',
+        room: `user:${booking.customerId}`,
+        priority: NotificationPriority.HIGH,
+        title: 'Booking Cancelled — ₹199 Visiting Fee Applied',
+        message:
+          remainingDue === 0
+            ? `Quote declined for ${booking.bookingCode}. ₹${PLATFORM_VISITING_FEE} Platform Visiting Fee deducted from your wallet.`
+            : `Quote declined for ${booking.bookingCode}. ₹${walletPaid} deducted from wallet; please pay remaining ₹${remainingDue} visiting fee.`,
+        payload: {
+          bookingId: booking.id,
+          status: BookingStatus.CANCELLED,
+          subStatus: 'cancelled_visiting_fee',
+          visitingFeeAmount: PLATFORM_VISITING_FEE,
+          walletPaid,
+          pendingDue: remainingDue,
+        },
+        dedupeKey: `visiting_fee_cust:${quote.id}`,
+      },
+      tx
+    );
+
+    return {
+      quotation: updatedQuote,
+      bookingCancelled: true,
+      visitingFeeAmount: PLATFORM_VISITING_FEE,
+      walletPaid,
+      pendingDue: remainingDue,
+    };
   });
 
   await flushNotificationOutbox();
@@ -737,8 +940,12 @@ export async function submitBookingReview(params: {
   bookingId: string;
   rating: number;
   comment?: string;
+  tipAmount?: number;
 }) {
-  const booking = await prisma.booking.findUnique({ where: { id: params.bookingId } });
+  const booking = await prisma.booking.findUnique({
+    where: { id: params.bookingId },
+    include: { assignedWorker: true },
+  });
   if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
   if (booking.customerId !== params.customerId) throw new AppError(403, 'Forbidden', 'FORBIDDEN');
   if (!([BookingStatus.COMPLETED, BookingStatus.CLOSED] as BookingStatus[]).includes(booking.status)) {
@@ -748,10 +955,64 @@ export async function submitBookingReview(params: {
     throw new AppError(400, 'No worker assigned to review', 'NO_WORKER');
   }
 
+  const cleanTip = Math.max(0, Math.round(params.tipAmount ?? 0));
+
   return prisma.$transaction(async (tx) => {
     const existing = await tx.bookingReview.findUnique({ where: { bookingId: booking.id } });
     if (existing) {
       throw new AppError(409, 'Booking already reviewed', 'ALREADY_REVIEWED');
+    }
+
+    if (cleanTip > 0) {
+      const baseWallet = await getOrCreateCustomerWallet(params.customerId, tx);
+      await tx.$queryRaw`SELECT "id" FROM "customer_wallets" WHERE "id" = ${baseWallet.id} FOR UPDATE`;
+      const wallet = await tx.customerWallet.findUniqueOrThrow({ where: { id: baseWallet.id } });
+
+      if (wallet.balance >= cleanTip) {
+        const nextBal = wallet.balance - cleanTip;
+        await tx.customerWallet.update({ where: { id: wallet.id }, data: { balance: nextBal } });
+        await tx.walletTransaction.create({
+          data: {
+            walletId: wallet.id,
+            bookingId: booking.id,
+            type: WalletTransactionType.TIP,
+            amount: -cleanTip,
+            balanceAfter: nextBal,
+            description: `Tip ₹${cleanTip} for ${booking.bookingCode}`,
+            method: 'WALLET',
+          },
+        });
+      }
+
+      await tx.demoPayment.create({
+        data: {
+          bookingId: booking.id,
+          customerId: params.customerId,
+          purpose: DemoPaymentPurpose.TIP,
+          method: wallet.balance >= cleanTip ? DemoPaymentMethod.WALLET_DEMO : DemoPaymentMethod.ONLINE_DEMO,
+          amount: cleanTip,
+          status: DemoPaymentStatus.SUCCEEDED,
+          isDemo: true,
+          referenceCode: `DEMO-TIP-${crypto.randomBytes(4).toString('hex').toUpperCase()}`,
+          metadata: { note: '100% pass-through tip credited to worker' },
+        },
+      });
+
+      await tx.booking.update({
+        where: { id: booking.id },
+        data: { tipAmount: booking.tipAmount + cleanTip },
+      });
+
+      const ledger = await tx.workerEarningLedger.findUnique({ where: { bookingId: booking.id } });
+      if (ledger) {
+        await tx.workerEarningLedger.update({
+          where: { id: ledger.id },
+          data: {
+            passThroughAmount: ledger.passThroughAmount + cleanTip,
+            workerNetAmount: ledger.workerNetAmount + cleanTip,
+          },
+        });
+      }
     }
 
     const review = await tx.bookingReview.create({
@@ -761,6 +1022,7 @@ export async function submitBookingReview(params: {
         workerProfileId: booking.assignedWorkerId!,
         rating: params.rating,
         comment: params.comment,
+        tipAmount: cleanTip,
       },
     });
 
@@ -780,4 +1042,115 @@ export async function submitBookingReview(params: {
 
     return review;
   });
+}
+
+export async function submitWorkerCustomerRating(params: {
+  workerUserId: string;
+  bookingId: string;
+  rating: number;
+  note?: string;
+}) {
+  const { booking } = await assertAssignedWorkerOwnsBooking(params.workerUserId, params.bookingId);
+  if (!([BookingStatus.COMPLETED, BookingStatus.CLOSED] as BookingStatus[]).includes(booking.status)) {
+    throw new AppError(409, 'You can only rate completed bookings', 'INVALID_STATE');
+  }
+
+  const existing = await prisma.bookingReview.findUnique({ where: { bookingId: booking.id } });
+  if (existing) {
+    return prisma.bookingReview.update({
+      where: { id: existing.id },
+      data: {
+        workerToCustomerRating: params.rating,
+        workerToCustomerNote: params.note,
+        workerRatedAt: new Date(),
+      },
+    });
+  }
+
+  return prisma.bookingReview.create({
+    data: {
+      bookingId: booking.id,
+      customerId: booking.customerId,
+      workerProfileId: booking.assignedWorkerId!,
+      rating: 5,
+      isVisible: false,
+      workerToCustomerRating: params.rating,
+      workerToCustomerNote: params.note,
+      workerRatedAt: new Date(),
+    },
+  });
+}
+
+export async function getBookingInvoiceData(params: {
+  bookingId: string;
+  requesterId: string;
+  requesterRole: UserRole;
+}) {
+  const booking = await prisma.booking.findUnique({
+    where: { id: params.bookingId },
+    include: {
+      service: true,
+      category: true,
+      customer: { select: { id: true, fullName: true, email: true, phone: true } },
+      assignedWorker: {
+        include: { user: { select: { id: true, fullName: true } } },
+      },
+      quotations: { where: { status: QuotationStatus.APPROVED }, orderBy: { version: 'asc' } },
+      payments: { orderBy: { createdAt: 'desc' } },
+      review: true,
+    },
+  });
+
+  if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
+  const allowed =
+    params.requesterRole === UserRole.ADMIN ||
+    booking.customerId === params.requesterId ||
+    booking.assignedWorker?.userId === params.requesterId;
+  if (!allowed) throw new AppError(403, 'Forbidden', 'FORBIDDEN');
+
+  const taxableSubtotal =
+    booking.subStatus === 'cancelled_visiting_fee'
+      ? booking.visitingFeeAmount || PLATFORM_VISITING_FEE
+      : Math.max(0, booking.totalAmount - booking.platformFee);
+  const gstAmount = Math.round(booking.platformFee * 0.18);
+
+  return {
+    invoiceNumber: `INV-${booking.bookingCode}`,
+    issuedAt: (booking.completedAt || booking.closedAt || booking.updatedAt).toISOString(),
+    bookingId: booking.id,
+    bookingCode: booking.bookingCode,
+    status: booking.status,
+    subStatus: booking.subStatus,
+    paymentStatus: booking.paymentStatus,
+    preferredPaymentMode: booking.preferredPaymentMode,
+    serviceName: booking.service.name,
+    categoryName: booking.category.name,
+    serviceTier: booking.serviceTier,
+    address: booking.address,
+    city: booking.city,
+    customer: {
+      fullName: booking.customer.fullName,
+      email: booking.customer.email,
+    },
+    worker: booking.assignedWorker
+      ? {
+          workerCode: booking.assignedWorker.workerCode,
+          fullName: booking.assignedWorker.user.fullName,
+        }
+      : null,
+    lineItems: {
+      baseAmount: booking.baseAmount,
+      requirementsDelta: booking.requirementsDelta,
+      extraWorkAmount: booking.extraWorkAmount,
+      discountAmount: booking.discountAmount,
+      platformFee: booking.platformFee,
+      visitingFeeAmount: booking.visitingFeeAmount,
+      tipAmount: booking.tipAmount,
+      taxableSubtotal,
+      gstIncludedInFee: gstAmount,
+      grandTotal: booking.totalAmount + booking.tipAmount,
+    },
+    approvedQuotations: booking.quotations,
+    payments: booking.payments,
+  };
 }

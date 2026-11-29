@@ -28,6 +28,7 @@ import {
   completeBookingExecution,
   startBookingExecution,
   submitExtraWorkQuotation,
+  submitWorkerCustomerRating,
   transitionWorkerArrivalStage,
   updateBookingWorkflowState,
   uploadBookingProof,
@@ -637,6 +638,7 @@ workerRouter.get(
           quotations: { orderBy: { version: 'desc' } },
           payments: { orderBy: { createdAt: 'desc' } },
           earningLedger: true,
+          review: true,
           statusHistory: { orderBy: { createdAt: 'asc' } },
         },
         orderBy: { createdAt: 'desc' },
@@ -773,12 +775,16 @@ workerRouter.post(
   requireWorkerCapability('canAccessIndependentJobs'),
   otpLimiter,
   asyncHandler(async (req, res) => {
-    const schema = z.object({ otp: z.string().trim().min(4).max(8) });
-    const { otp } = schema.parse(req.body);
+    const schema = z.object({
+      otp: z.string().trim().min(4).max(8),
+      autoStart: z.boolean().optional(),
+    });
+    const { otp, autoStart } = schema.parse(req.body);
     const booking = await verifyBookingOtp({
       workerUserId: req.auth!.userId,
       bookingId: String(req.params.id),
       otp,
+      autoStart,
     });
     res.json({ booking });
   })
@@ -884,6 +890,25 @@ workerRouter.post(
   asyncHandler(async (req, res) => {
     const booking = await confirmCashDemoCollected(req.auth!.userId, String(req.params.id));
     res.json({ booking, isDemo: true });
+  })
+);
+
+workerRouter.post(
+  '/bookings/:id/rate-customer',
+  requireWorkerCapability('canAccessIndependentJobs'),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      rating: z.number().int().min(1).max(5),
+      note: z.string().trim().max(500).optional(),
+    });
+    const data = schema.parse(req.body);
+    const review = await submitWorkerCustomerRating({
+      workerUserId: req.auth!.userId,
+      bookingId: String(req.params.id),
+      rating: data.rating,
+      note: data.note,
+    });
+    res.json({ review });
   })
 );
 
@@ -1044,7 +1069,7 @@ workerRouter.get(
     const codCashInHand = entries.reduce((sum, e) => sum + e.cashCollectedByWorker, 0);
     const codLiability = entries.reduce((sum, e) => sum + e.cashDueToPlatform, 0);
     const onlineCredited = entries
-      .filter((e) => e.paymentMethod === 'ONLINE_DEMO')
+      .filter((e) => e.paymentMethod !== 'CASH_DEMO')
       .reduce((sum, e) => sum + e.workerNetAmount, 0);
 
     res.json({

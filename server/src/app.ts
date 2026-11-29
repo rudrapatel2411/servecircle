@@ -11,6 +11,7 @@ import { adminRouter } from './routes/adminRoutes.js';
 import { subscriptionRouter } from './routes/subscriptionRoutes.js';
 import { bookingRouter } from './routes/bookingRoutes.js';
 import { locationRouter } from './routes/locationRoutes.js';
+import { walletRouter } from './routes/walletRoutes.js';
 import { initRealtimeServer } from './services/realtime.js';
 
 export function createApp() {
@@ -34,6 +35,7 @@ export function createApp() {
   app.use('/api/subscriptions', subscriptionRouter);
   app.use('/api/bookings', bookingRouter);
   app.use('/api/location', locationRouter);
+  app.use('/api/wallet', walletRouter);
   app.use('/api/worker', workerRouter);
   app.use('/api/admin', adminRouter);
 

@@ -17,9 +17,11 @@ import WorkerAuthPrompt from './WorkerAuthPrompt';
 import WorkerAccessGuard from './WorkerAccessGuard';
 import { useWorkerAuth } from './useWorkerAuth';
 import WorkerDutySwitch from '../../components/WorkerDutySwitch';
+import WorkerJobRouteMap from '../../components/WorkerJobRouteMap';
 import {
   collectCodPayment,
   fetchWorkerJobsBundle,
+  rateCustomer,
   respondToJobRequest,
   submitQuoteRevision,
   updateWorkerJobStatus,
@@ -30,6 +32,7 @@ import {
 import { subscribeRealtimeEvent } from '../../utils/realtimeClient';
 import { formatDate, formatInr } from './workerHelpers';
 import { getWorkerCategory } from '../../utils/workerCategoryHelper';
+import { getQuotationPresetsForJob } from '../../utils/quotationPresets';
 import '../Dashboard.css';
 import './WorkerPages.css';
 
@@ -83,6 +86,7 @@ const WorkerJobs = () => {
   const [proofUrls, setProofUrls] = useState({});
   const [quoteForms, setQuoteForms] = useState({});
   const [completionNotes, setCompletionNotes] = useState({});
+  const [customerRatings, setCustomerRatings] = useState({});
 
   const showToast = (msg) => {
     setToast(msg);
@@ -336,7 +340,12 @@ const WorkerJobs = () => {
               const wfSteps = wf.steps || [];
               const completedSteps = Array.isArray(job.workflowState?.completedSteps) ? job.workflowState.completedSteps : [];
               const pendingQuote = (job.quotations || []).find((q) => q.status === 'PENDING');
-              const quoteDraft = quoteForms[job.id] || { reason: '', label: '', amount: '' };
+              const quoteDraft = quoteForms[job.id] || { reason: '', label: '', category: 'PART', amount: '', items: [] };
+              const presetParts = getQuotationPresetsForJob(job);
+              const selectedItems = Array.isArray(quoteDraft.items) ? quoteDraft.items : [];
+              const draftTotal =
+                selectedItems.reduce((sum, it) => sum + (Number(it.amount) || 0), 0) +
+                (quoteDraft.label && Number(quoteDraft.amount) > 0 ? Number(quoteDraft.amount) : 0);
 
               return (
                 <div key={job.id} className="glass" style={{ padding: '22px', borderRadius: '22px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
@@ -370,6 +379,17 @@ const WorkerJobs = () => {
                     </div>
                   </div>
 
+                  {['ACCEPTED', 'CONFIRMED', 'ASSIGNED', 'EN_ROUTE', 'ARRIVED'].includes(job.status) && (
+                    <WorkerJobRouteMap
+                      customerLat={job.latitude}
+                      customerLng={job.longitude}
+                      workerLat={bundle.presence?.latitude}
+                      workerLng={bundle.presence?.longitude}
+                      fallbackDistanceKm={job.estimatedDistanceKm}
+                      addressLabel={job.address}
+                    />
+                  )}
+
                   {/* Step 1: Travel / Arrival Actions */}
                   {['ACCEPTED', 'CONFIRMED', 'ASSIGNED'].includes(job.status) && (
                     <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
@@ -377,9 +397,9 @@ const WorkerJobs = () => {
                         type="button"
                         className="btn btn-primary btn-sm"
                         disabled={busyId === job.id}
-                        onClick={() => runAction(job.id, () => updateWorkerJobStatus(token, job.id, 'EN_ROUTE'), 'Marked En Route.')}
+                        onClick={() => runAction(job.id, () => updateWorkerJobStatus(token, job.id, 'EN_ROUTE'), 'Journey started (En Route).')}
                       >
-                        Mark En Route
+                        Ready to Go — Start Journey
                       </button>
                       <button
                         type="button"
@@ -389,7 +409,7 @@ const WorkerJobs = () => {
                           runAction(job.id, () => updateWorkerJobStatus(token, job.id, 'ARRIVED'), 'Marked Arrived — OTP sent to customer.')
                         }
                       >
-                        Mark Arrived Immediately
+                        Mark Arrived
                       </button>
                     </div>
                   )}
@@ -404,19 +424,19 @@ const WorkerJobs = () => {
                           runAction(job.id, () => updateWorkerJobStatus(token, job.id, 'ARRIVED'), 'Marked Arrived — ask customer for Service OTP.')
                         }
                       >
-                        Mark Arrived at Customer Location (Send OTP)
+                        Mark Arrived (Send Start OTP)
                       </button>
                     </div>
                   )}
 
-                  {/* Step 2: Verify Customer OTP */}
+                  {/* Step 2: Verify Customer OTP & Start Work */}
                   {job.status === 'ARRIVED' && (
                     <div style={{ padding: '14px', borderRadius: '14px', background: '#eff6ff', border: '1px solid #93c5fd', display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
                       <HiOutlineKey style={{ fontSize: '1.2rem', color: '#1d4ed8' }} />
                       <input
                         className="input-field"
                         style={{ maxWidth: '180px' }}
-                        placeholder="Enter 4-digit OTP"
+                        placeholder="Enter 4-digit Start OTP"
                         value={otpInputs[job.id] || ''}
                         onChange={(e) => setOtpInputs((o) => ({ ...o, [job.id]: e.target.value }))}
                       />
@@ -427,12 +447,12 @@ const WorkerJobs = () => {
                         onClick={() =>
                           runAction(
                             job.id,
-                            () => verifyWorkerOtp(token, job.id, otpInputs[job.id]),
-                            'Customer OTP verified! You can start service now.'
+                            () => verifyWorkerOtp(token, job.id, otpInputs[job.id], true),
+                            'Start OTP verified & service started!'
                           )
                         }
                       >
-                        Verify Service OTP
+                        Verify & Start Service
                       </button>
                     </div>
                   )}
@@ -544,7 +564,7 @@ const WorkerJobs = () => {
                         </div>
                       </div>
 
-                      {/* Extra Work Quotation Revision */}
+                      {/* Extra Work Quotation Revision with Work-Related Part Options */}
                       <div style={{ padding: '14px', borderRadius: '14px', background: '#fefce8', border: '1px solid #fde047' }}>
                         <strong style={{ fontSize: '0.86rem' }}>Need Extra Parts / Work Approval?</strong>
                         {pendingQuote && (
@@ -552,11 +572,95 @@ const WorkerJobs = () => {
                             Quote v{pendingQuote.version} (+₹{pendingQuote.extraAmount}) pending customer approval.
                           </p>
                         )}
-                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px' }}>
+
+                        <div style={{ marginTop: '8px' }}>
+                          <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#854d0e', marginBottom: '6px' }}>
+                            Suggested {job.service?.name || job.category?.name} Parts & Work Options (click to add/remove):
+                          </div>
+                          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                            {presetParts.map((preset) => {
+                              const isAdded = selectedItems.some((it) => it.label === preset.label);
+                              return (
+                                <button
+                                  key={preset.label}
+                                  type="button"
+                                  onClick={() => {
+                                    const nextItems = isAdded
+                                      ? selectedItems.filter((it) => it.label !== preset.label)
+                                      : [...selectedItems, { label: preset.label, category: preset.category, amount: preset.amount }];
+                                    const nextReason =
+                                      quoteDraft.reason?.trim() ||
+                                      preset.reason ||
+                                      `Extra parts/work for ${job.service?.name || 'service'}`;
+                                    setQuoteForms((q) => ({
+                                      ...q,
+                                      [job.id]: { ...quoteDraft, reason: nextReason, items: nextItems },
+                                    }));
+                                  }}
+                                  style={{
+                                    padding: '5px 10px',
+                                    borderRadius: '999px',
+                                    fontSize: '0.75rem',
+                                    fontWeight: 700,
+                                    cursor: 'pointer',
+                                    border: `1.5px solid ${isAdded ? '#1E40AF' : '#eab308'}`,
+                                    background: isAdded ? '#1E40AF' : '#ffffff',
+                                    color: isAdded ? '#ffffff' : '#713f12',
+                                  }}
+                                >
+                                  {isAdded ? '✓ ' : '+ '}
+                                  {preset.label} (₹{preset.amount})
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {selectedItems.length > 0 && (
+                          <div style={{ marginTop: '10px', padding: '10px', borderRadius: '10px', background: '#ffffff', border: '1px solid #fde68a' }}>
+                            <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                              Selected Parts / Work Items ({selectedItems.length})
+                            </div>
+                            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                              {selectedItems.map((it, idx) => (
+                                <div key={`${it.label}-${idx}`} style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
+                                  <span style={{ flex: 1, minWidth: '150px', fontSize: '0.8rem', fontWeight: 600 }}>
+                                    {it.label} <span style={{ color: '#64748b' }}>({it.category})</span>
+                                  </span>
+                                  <input
+                                    type="number"
+                                    min={1}
+                                    className="input-field"
+                                    style={{ maxWidth: '95px', padding: '4px 8px', fontSize: '0.8rem' }}
+                                    value={it.amount}
+                                    onChange={(e) => {
+                                      const next = selectedItems.map((row, rIdx) =>
+                                        rIdx === idx ? { ...row, amount: Math.max(0, Number(e.target.value) || 0) } : row
+                                      );
+                                      setQuoteForms((q) => ({ ...q, [job.id]: { ...quoteDraft, items: next } }));
+                                    }}
+                                  />
+                                  <button
+                                    type="button"
+                                    className="btn btn-outline btn-sm"
+                                    onClick={() => {
+                                      const next = selectedItems.filter((_, rIdx) => rIdx !== idx);
+                                      setQuoteForms((q) => ({ ...q, [job.id]: { ...quoteDraft, items: next } }));
+                                    }}
+                                  >
+                                    Remove
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          </div>
+                        )}
+
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '10px' }}>
                           <input
                             className="input-field"
                             style={{ flex: 1.5, minWidth: '150px' }}
-                            placeholder="Reason (e.g. Burnt MCB / Gas topup)"
+                            placeholder="Reason (auto-filled or custom)"
                             value={quoteDraft.reason}
                             onChange={(e) =>
                               setQuoteForms((q) => ({ ...q, [job.id]: { ...quoteDraft, reason: e.target.value } }))
@@ -565,16 +669,28 @@ const WorkerJobs = () => {
                           <input
                             className="input-field"
                             style={{ flex: 1, minWidth: '130px' }}
-                            placeholder="Item label"
+                            placeholder="Custom item (optional)"
                             value={quoteDraft.label}
                             onChange={(e) =>
                               setQuoteForms((q) => ({ ...q, [job.id]: { ...quoteDraft, label: e.target.value } }))
                             }
                           />
+                          <select
+                            className="input-field"
+                            style={{ maxWidth: '105px' }}
+                            value={quoteDraft.category || 'PART'}
+                            onChange={(e) =>
+                              setQuoteForms((q) => ({ ...q, [job.id]: { ...quoteDraft, category: e.target.value } }))
+                            }
+                          >
+                            <option value="PART">Part</option>
+                            <option value="LABOUR">Labour</option>
+                            <option value="OTHER">Other</option>
+                          </select>
                           <input
                             type="number"
                             className="input-field"
-                            style={{ maxWidth: '110px' }}
+                            style={{ maxWidth: '100px' }}
                             placeholder="₹ Amount"
                             value={quoteDraft.amount}
                             onChange={(e) =>
@@ -583,21 +699,32 @@ const WorkerJobs = () => {
                           />
                           <button
                             type="button"
-                            className="btn btn-outline btn-sm"
-                            disabled={busyId === job.id || !quoteDraft.reason || !quoteDraft.label || Number(quoteDraft.amount) <= 0}
-                            onClick={() =>
+                            className="btn btn-primary btn-sm"
+                            disabled={busyId === job.id || !quoteDraft.reason?.trim() || draftTotal <= 0}
+                            onClick={() => {
+                              const payloadItems = [
+                                ...selectedItems.filter((it) => Number(it.amount) > 0),
+                                ...(quoteDraft.label?.trim() && Number(quoteDraft.amount) > 0
+                                  ? [{ label: quoteDraft.label.trim(), category: quoteDraft.category || 'PART', amount: Math.round(Number(quoteDraft.amount)) }]
+                                  : []),
+                              ];
                               runAction(
                                 job.id,
-                                () =>
-                                  submitQuoteRevision(token, job.id, {
-                                    reason: quoteDraft.reason,
-                                    items: [{ label: quoteDraft.label, category: 'PART', amount: Number(quoteDraft.amount) }],
-                                  }),
-                                'Quotation sent to customer!'
-                              )
-                            }
+                                async () => {
+                                  await submitQuoteRevision(token, job.id, {
+                                    reason: quoteDraft.reason.trim(),
+                                    items: payloadItems,
+                                  });
+                                  setQuoteForms((q) => ({
+                                    ...q,
+                                    [job.id]: { reason: '', label: '', category: 'PART', amount: '', items: [] },
+                                  }));
+                                },
+                                `Quotation (+₹${draftTotal}) sent to customer!`
+                              );
+                            }}
                           >
-                            Send Quote
+                            Send Quote {draftTotal > 0 ? `(₹${draftTotal})` : ''}
                           </button>
                         </div>
                       </div>
@@ -626,7 +753,7 @@ const WorkerJobs = () => {
                             )
                           }
                         >
-                          Complete Service
+                          Complete Service & Settle Payment
                         </button>
                       </div>
                     </div>
@@ -675,9 +802,58 @@ const WorkerJobs = () => {
                   <strong>{formatInr(j.totalAmount)}</strong>
                 </div>
                 <h4 style={{ margin: '0 0 4px' }}>{j.service?.name}</h4>
-                <div style={{ fontSize: '0.8rem', color: 'var(--ink-3)' }}>
+                <div style={{ fontSize: '0.8rem', color: 'var(--ink-3)', marginBottom: '10px' }}>
                   {j.bookingCode} · Payment: {j.paymentStatus} · {formatDate(j.completedAt || j.createdAt)}
                 </div>
+                {j.review?.workerToCustomerRating ? (
+                  <div style={{ fontSize: '0.8rem', color: '#15803d', fontWeight: 700 }}>
+                    Customer Rated: {j.review.workerToCustomerRating}/5 ★
+                  </div>
+                ) : (
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <select
+                      className="input-field"
+                      style={{ maxWidth: '110px' }}
+                      value={customerRatings[j.id]?.rating || 5}
+                      onChange={(e) =>
+                        setCustomerRatings((r) => ({ ...r, [j.id]: { ...r[j.id], rating: Number(e.target.value) } }))
+                      }
+                    >
+                      {[5, 4, 3, 2, 1].map((n) => (
+                        <option key={n} value={n}>{n} ★</option>
+                      ))}
+                    </select>
+                    <input
+                      className="input-field"
+                      style={{ flex: 1, minWidth: '130px' }}
+                      placeholder="Customer feedback..."
+                      value={customerRatings[j.id]?.note || ''}
+                      onChange={(e) =>
+                        setCustomerRatings((r) => ({ ...r, [j.id]: { ...r[j.id], note: e.target.value } }))
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="btn btn-outline btn-sm"
+                      disabled={busyId === j.id}
+                      onClick={() =>
+                        runAction(
+                          j.id,
+                          () =>
+                            rateCustomer(
+                              token,
+                              j.id,
+                              customerRatings[j.id]?.rating || 5,
+                              customerRatings[j.id]?.note || ''
+                            ),
+                          'Customer experience rated!'
+                        )
+                      }
+                    >
+                      Rate Customer
+                    </button>
+                  </div>
+                )}
               </div>
             ))
           )}

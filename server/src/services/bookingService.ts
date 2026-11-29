@@ -31,6 +31,7 @@ export interface CreateBookingInput {
   serviceSlugOrId: string;
   bookingMode: BookingMode;
   serviceTier?: 'standard' | 'premium';
+  preferredPaymentMode?: string;
   city: string;
   address: string;
   landmark?: string;
@@ -65,6 +66,15 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
       }
       return { booking: existing, deduplicated: true };
     }
+  }
+
+  const wallet = await prisma.customerWallet.findUnique({ where: { userId: customerId } });
+  if (wallet && wallet.pendingDue > 0) {
+    throw new AppError(
+      402,
+      `You have an unpaid Platform Visiting Fee of ₹${wallet.pendingDue}. Please settle it in your Wallet or checkout before creating a new booking.`,
+      'VISITING_FEE_DUE'
+    );
   }
 
   // Revalidate active subscription, service eligibility, mode permission & pricing on backend
@@ -176,6 +186,7 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
         requiredSkillId: evaluation.service.requiredSkillId,
         bookingMode: input.bookingMode,
         serviceTier: evaluation.pricing.serviceTier,
+        preferredPaymentMode: input.preferredPaymentMode || 'ONLINE_DEMO',
         status: initialStatus,
         paymentStatus: BookingPaymentStatus.UNPAID,
         city: input.city,

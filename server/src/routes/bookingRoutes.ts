@@ -21,6 +21,7 @@ import {
 import {
   decideExtraWorkQuotation,
   decryptOtpForCustomer,
+  getBookingInvoiceData,
   regenerateBookingOtp,
   submitBookingReview,
 } from '../services/executionService.js';
@@ -42,6 +43,9 @@ const createBookingSchema = z.object({
   serviceSlugOrId: z.string().min(1),
   bookingMode: z.nativeEnum(BookingMode),
   serviceTier: z.enum(['standard', 'premium']).optional(),
+  preferredPaymentMode: z
+    .enum(['WALLET_DEMO', 'UPI_DEMO', 'CARD_DEMO', 'ONLINE_DEMO', 'CASH_DEMO', 'WALLET', 'UPI', 'CARD', 'CASH'])
+    .optional(),
   city: z.string().trim().min(2).max(80),
   address: z.string().trim().min(4).max(300),
   landmark: z.string().trim().max(150).optional(),
@@ -393,6 +397,18 @@ bookingRouter.post(
   })
 );
 
+bookingRouter.get(
+  '/:id/invoice',
+  asyncHandler(async (req, res) => {
+    const invoice = await getBookingInvoiceData({
+      bookingId: String(req.params.id),
+      requesterId: req.auth!.userId,
+      requesterRole: req.auth!.role,
+    });
+    res.json({ invoice });
+  })
+);
+
 bookingRouter.post(
   '/:id/quotations/:quoteId/decide',
   requireRole(UserRole.CUSTOMER, UserRole.B2B),
@@ -402,14 +418,14 @@ bookingRouter.post(
       note: z.string().trim().max(500).optional(),
     });
     const data = schema.parse(req.body);
-    const quotation = await decideExtraWorkQuotation({
+    const result = await decideExtraWorkQuotation({
       customerId: req.auth!.userId,
       bookingId: String(req.params.id),
       quotationId: String(req.params.quoteId),
       decision: data.decision,
       note: data.note,
     });
-    res.json({ quotation });
+    res.json(result);
   })
 );
 
@@ -444,6 +460,7 @@ bookingRouter.post(
     const schema = z.object({
       rating: z.number().int().min(1).max(5),
       comment: z.string().trim().max(1000).optional(),
+      tipAmount: z.number().int().min(0).max(10000).optional(),
     });
     const data = schema.parse(req.body);
     const review = await submitBookingReview({
@@ -451,6 +468,7 @@ bookingRouter.post(
       bookingId: String(req.params.id),
       rating: data.rating,
       comment: data.comment,
+      tipAmount: data.tipAmount ?? 0,
     });
     res.status(201).json({ review });
   })

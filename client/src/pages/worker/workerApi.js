@@ -160,11 +160,11 @@ export const updateWorkerWorkflowState = async (token, bookingId, workflowState)
     body: { workflowState },
   });
 
-export const verifyWorkerOtp = async (token, bookingId, otp) =>
+export const verifyWorkerOtp = async (token, bookingId, otp, autoStart = false) =>
   requestApi(`/api/worker/bookings/${bookingId}/verify-otp`, {
     method: 'POST',
     token,
-    body: { otp },
+    body: { otp, autoStart },
   });
 
 export const fetchWorkerActivity = async () => ({ sessions: [], summary: {} });
@@ -227,4 +227,9 @@ export const savePayoutAccount = async (token, accountData) =>
 export const requestWithdrawal = async () => ({ ok: true });
 export const fetchWorkerLedger = async (token) => requestApi('/api/worker/earnings', { token });
 export const triggerWorkerSos = async () => ({ ok: true });
-export const rateCustomer = async () => ({ ok: true });
+export const rateCustomer = async (token, bookingId, rating, note = '') =>
+  requestApi(`/api/worker/bookings/${bookingId}/rate-customer`, {
+    method: 'POST',
+    token,
+    body: { rating, ...(note ? { note } : {}) },
+  });

@@ -7,11 +7,13 @@ import {
   DemoPaymentPurpose,
   DemoPaymentStatus,
   NotificationPriority,
+  WalletTransactionType,
 } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { getCommercialConfig } from './configService.js';
 import { enqueueNotificationOutbox, flushNotificationOutbox } from './outboxService.js';
+import { getOrCreateCustomerWallet, settlePendingVisitingFeeDue } from './walletService.js';
 
 function genPaymentRef(): string {
   return `DEMO-PAY-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
@@ -48,7 +50,10 @@ export async function processDemoPayment(params: {
     let purpose: DemoPaymentPurpose;
     let amountToCharge = 0;
 
-    if (booking.bookingMode === BookingMode.ADVANCE && booking.status === BookingStatus.AWAITING_PAYMENT) {
+    if (booking.subStatus === 'cancelled_visiting_fee' && booking.paymentStatus === BookingPaymentStatus.UNPAID) {
+      purpose = DemoPaymentPurpose.VISITING_FEE;
+      amountToCharge = booking.visitingFeeAmount || 199;
+    } else if (booking.bookingMode === BookingMode.ADVANCE && booking.status === BookingStatus.AWAITING_PAYMENT) {
       purpose = DemoPaymentPurpose.ADVANCE_DEPOSIT;
       amountToCharge = booking.depositRequired > 0 ? booking.depositRequired : booking.totalAmount;
     } else if (([BookingStatus.COMPLETED, BookingStatus.CLOSED] as BookingStatus[]).includes(booking.status)) {
@@ -127,6 +132,55 @@ export async function processDemoPayment(params: {
         'ADVANCE confirmation deposit requires Online Demo checkout before unlocking worker contact.',
         'ADVANCE_REQUIRES_ONLINE_DEMO'
       );
+    }
+
+    // If settling unpaid ₹199 visiting fee on cancelled_visiting_fee booking
+    if (purpose === DemoPaymentPurpose.VISITING_FEE) {
+      const settled = await settlePendingVisitingFeeDue(
+        {
+          userId: params.customerId,
+          method: params.method,
+          bookingId: booking.id,
+        },
+        tx
+      );
+      const updatedBooking = await tx.booking.findUnique({ where: { id: booking.id } });
+      return {
+        payment: null,
+        booking: updatedBooking,
+        wallet: settled.wallet,
+        message: 'Platform Visiting Fee settled successfully.',
+      };
+    }
+
+    // Debit customer wallet if paying via WALLET_DEMO
+    if (params.method === DemoPaymentMethod.WALLET_DEMO && amountToCharge > 0) {
+      const baseWallet = await getOrCreateCustomerWallet(params.customerId, tx);
+      await tx.$queryRaw`SELECT "id" FROM "customer_wallets" WHERE "id" = ${baseWallet.id} FOR UPDATE`;
+      const wallet = await tx.customerWallet.findUniqueOrThrow({ where: { id: baseWallet.id } });
+      if (wallet.balance < amountToCharge) {
+        throw new AppError(
+          400,
+          `Insufficient wallet balance (available ₹${wallet.balance}, required ₹${amountToCharge}). Top up wallet or pay via UPI/Card.`,
+          'INSUFFICIENT_WALLET_BALANCE'
+        );
+      }
+      const nextWalletBal = wallet.balance - amountToCharge;
+      await tx.customerWallet.update({
+        where: { id: wallet.id },
+        data: { balance: nextWalletBal },
+      });
+      await tx.walletTransaction.create({
+        data: {
+          walletId: wallet.id,
+          bookingId: booking.id,
+          type: WalletTransactionType.BOOKING_PAYMENT,
+          amount: -amountToCharge,
+          balanceAfter: nextWalletBal,
+          description: `Paid ₹${amountToCharge} for ${booking.service.name} (${booking.bookingCode})`,
+          method: 'WALLET',
+        },
+      });
     }
 
     const paymentStatusToSave =
@@ -259,6 +313,13 @@ export async function processDemoPayment(params: {
     const commissionAmt = Math.round((commissionBase * commissionPct) / 100);
     const workerNet = Math.max(0, commissionBase - commissionAmt);
 
+    const onlineCreditedMethods: DemoPaymentMethod[] = [
+      DemoPaymentMethod.ONLINE_DEMO,
+      DemoPaymentMethod.WALLET_DEMO,
+      DemoPaymentMethod.UPI_DEMO,
+      DemoPaymentMethod.CARD_DEMO,
+    ];
+
     if (booking.assignedWorkerId) {
       await tx.workerEarningLedger.upsert({
         where: { bookingId: booking.id },
@@ -267,7 +328,7 @@ export async function processDemoPayment(params: {
           platformCommissionPct: commissionPct,
           platformCommissionAmount: commissionAmt,
           workerNetAmount: workerNet,
-          paymentMethod: DemoPaymentMethod.ONLINE_DEMO,
+          paymentMethod: onlineCreditedMethods.includes(params.method) ? params.method : DemoPaymentMethod.ONLINE_DEMO,
           status: 'CREDITED',
         },
         create: {
@@ -277,7 +338,7 @@ export async function processDemoPayment(params: {
           platformCommissionPct: commissionPct,
           platformCommissionAmount: commissionAmt,
           workerNetAmount: workerNet,
-          paymentMethod: DemoPaymentMethod.ONLINE_DEMO,
+          paymentMethod: onlineCreditedMethods.includes(params.method) ? params.method : DemoPaymentMethod.ONLINE_DEMO,
           status: 'CREDITED',
           isDemo: true,
         },

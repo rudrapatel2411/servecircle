@@ -350,10 +350,10 @@ export async function seedBookingAndSubscriptionSystem(prisma: PrismaClient) {
     },
     {
       key: 'commercial_config',
-      description: 'Commission, deposit, OTP, cancellation & cash ledger rules (Demo defaults, Admin-configurable)',
+      description: 'Commission (25% flat), deposit, OTP, cancellation & cash ledger rules (Demo defaults, Admin-configurable)',
       isDemoSetting: true,
       value: {
-        defaultCommissionPct: 15,
+        defaultCommissionPct: 25,
         advanceDepositPct: 20,
         cancellationFeeGraceMin: 5,
         cancellationFeePct: 10,
@@ -374,7 +374,11 @@ export async function seedBookingAndSubscriptionSystem(prisma: PrismaClient) {
   for (const cfg of configs) {
     await prisma.platformConfig.upsert({
       where: { key: cfg.key },
-      update: { description: cfg.description, isDemoSetting: cfg.isDemoSetting },
+      update: {
+        description: cfg.description,
+        isDemoSetting: cfg.isDemoSetting,
+        ...(cfg.key === 'commercial_config' ? { value: cfg.value } : {}),
+      },
       create: cfg,
     });
   }

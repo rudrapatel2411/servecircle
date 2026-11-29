@@ -38,6 +38,8 @@ import MyHomeDashboard from './pages/customer/MyHomeDashboard';
 import TrustSafety from './pages/customer/TrustSafety';
 import SecureWorkerVerification from './pages/customer/SecureWorkerVerification';
 import BookingHistory from './pages/customer/BookingHistory';
+import LiveTracking from './pages/customer/LiveTracking';
+import PostServiceReview from './pages/customer/PostServiceReview';
 import CustomerWallet from './pages/customer/CustomerWallet';
 import CustomerSubscriptions from './pages/customer/CustomerSubscriptions';
 import CustomerReviews from './pages/customer/CustomerReviews';
@@ -156,6 +158,9 @@ function App() {
 
           {/* Account & tools */}
           <Route path="book" element={<ServiceBookingPage />} />
+          <Route path="live-tracking" element={<LiveTracking />} />
+          <Route path="live-tracking/:bookingId" element={<LiveTracking />} />
+          <Route path="review/:bookingId" element={<PostServiceReview />} />
           <Route path="my-home" element={<MyHomeDashboard />} />
           <Route path="trust-safety" element={<TrustSafety />} />
           <Route path="bookings" element={<BookingHistory />} />

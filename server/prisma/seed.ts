@@ -664,11 +664,11 @@ async function main() {
   });
 
   const portalCustomers = [
-    { fullName: 'Rahul Shah', email: 'rahul.shah@gmail.com', phone: '9876501001' },
-    { fullName: 'Priya Patel', email: 'priya.patel@gmail.com', phone: '9876501002' },
-    { fullName: 'Amit Mehta', email: 'amit.mehta@gmail.com', phone: '9876501003' },
-    { fullName: 'Neha Desai', email: 'neha.desai@gmail.com', phone: '9876501004' },
-    { fullName: 'Krunal Joshi', email: 'krunal.joshi@gmail.com', phone: '9876501005' },
+    { fullName: 'Rahul Shah', email: 'rahul.shah@gmail.com', phone: '9876501001', balance: 2450, points: 320 },
+    { fullName: 'Priya Patel', email: 'priya.patel@gmail.com', phone: '9876501002', balance: 1800, points: 210 },
+    { fullName: 'Amit Mehta', email: 'amit.mehta@gmail.com', phone: '9876501003', balance: 3200, points: 450 },
+    { fullName: 'Neha Desai', email: 'neha.desai@gmail.com', phone: '9876501004', balance: 950, points: 120 },
+    { fullName: 'Krunal Joshi', email: 'krunal.joshi@gmail.com', phone: '9876501005', balance: 4100, points: 620 },
   ];
 
   const freePlanForPortal = plans.get(SubscriptionTier.FREE);
@@ -686,6 +686,26 @@ async function main() {
         address: 'Satellite, Ahmedabad',
       },
     });
+    const existingWallet = await prisma.customerWallet.findUnique({ where: { userId: savedCust.id } });
+    if (!existingWallet) {
+      await prisma.customerWallet.create({
+        data: {
+          userId: savedCust.id,
+          balance: cust.balance,
+          pendingDue: 0,
+          servePoints: cust.points,
+          transactions: {
+            create: {
+              type: 'BONUS',
+              amount: cust.balance,
+              balanceAfter: cust.balance,
+              description: 'Initial ServeCircle Demo Wallet Balance',
+              method: 'WALLET',
+            },
+          },
+        },
+      });
+    }
     if (freePlanForPortal) {
       const existingSub = await prisma.customerSubscription.findFirst({
         where: { userId: savedCust.id, status: SubscriptionStatus.ACTIVE },

@@ -27,11 +27,15 @@ export default function LocationMapPicker({
   workerLocation = null,
   height = '240px',
   interactive = true,
+  showRouteLine = false,
+  radarMode = false,
 }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
   const markerRef = useRef(null);
   const workerMarkerRef = useRef(null);
+  const routeLineRef = useRef(null);
+  const radarCircleRef = useRef(null);
   const [tileError, setTileError] = useState(false);
 
   const hasCustomerPin =
@@ -74,6 +78,8 @@ export default function LocationMapPicker({
       mapRef.current = null;
       markerRef.current = null;
       workerMarkerRef.current = null;
+      routeLineRef.current = null;
+      radarCircleRef.current = null;
     };
   }, []);
 
@@ -143,6 +149,22 @@ export default function LocationMapPicker({
     }
 
     if (hasCustomerPin) {
+      if (showRouteLine) {
+        if (!routeLineRef.current) {
+          routeLineRef.current = L.polyline(
+            [
+              [workerLocation.latitude, workerLocation.longitude],
+              [latitude, longitude],
+            ],
+            { color: '#1E40AF', weight: 4, dashArray: '8, 8', opacity: 0.85 }
+          ).addTo(map);
+        } else {
+          routeLineRef.current.setLatLngs([
+            [workerLocation.latitude, workerLocation.longitude],
+            [latitude, longitude],
+          ]);
+        }
+      }
       const bounds = L.latLngBounds([
         [latitude, longitude],
         [workerLocation.latitude, workerLocation.longitude],
@@ -151,7 +173,37 @@ export default function LocationMapPicker({
     } else {
       map.setView([workerLocation.latitude, workerLocation.longitude], 15);
     }
-  }, [workerLocation?.latitude, workerLocation?.longitude, hasCustomerPin, latitude, longitude]);
+  }, [workerLocation?.latitude, workerLocation?.longitude, hasCustomerPin, latitude, longitude, showRouteLine]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+
+    if (!showRouteLine || !workerLocation) {
+      if (routeLineRef.current) {
+        routeLineRef.current.remove();
+        routeLineRef.current = null;
+      }
+    }
+
+    if (radarMode && hasCustomerPin && !workerLocation) {
+      if (!radarCircleRef.current) {
+        radarCircleRef.current = L.circle([latitude, longitude], {
+          radius: 1500,
+          color: '#2563EB',
+          fillColor: '#60A5FA',
+          fillOpacity: 0.16,
+          weight: 2,
+          dashArray: '6, 6',
+        }).addTo(map);
+      } else {
+        radarCircleRef.current.setLatLng([latitude, longitude]);
+      }
+    } else if (radarCircleRef.current) {
+      radarCircleRef.current.remove();
+      radarCircleRef.current = null;
+    }
+  }, [radarMode, showRouteLine, hasCustomerPin, latitude, longitude, workerLocation?.latitude, workerLocation?.longitude]);
 
   return (
     <div style={{ position: 'relative', borderRadius: '14px', overflow: 'hidden', border: '1px solid #cbd5e1' }}>

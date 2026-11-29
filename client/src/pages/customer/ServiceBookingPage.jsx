@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Link, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   HiOutlineArrowLeft,
   HiOutlineBolt,
@@ -17,7 +17,9 @@ import {
   evaluateBookingEligibility,
   fetchCatalogServiceDetail,
   fetchCatalogServices,
+  fetchMyWallet,
   processBookingDemoPayment,
+  settleWalletDue,
 } from '../../utils/bookingApi';
 import {
   playAlertSound,
@@ -41,12 +43,15 @@ function defaultTomorrowLocalInput() {
 
 const ServiceBookingPage = () => {
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
 
   const initialSlug =
     searchParams.get('serviceId') || searchParams.get('service') || 'ac-repair';
   const initialTier = searchParams.get('tier') === 'premium' ? 'premium' : 'standard';
 
   const [allServices, setAllServices] = useState([]);
+  const [walletInfo, setWalletInfo] = useState({ balance: 0, pendingDue: 0 });
+  const [preferredPaymentMode, setPreferredPaymentMode] = useState('WALLET_DEMO');
   const [selectedSlug, setSelectedSlug] = useState(initialSlug);
   const [serviceTier, setServiceTier] = useState(initialTier);
   const [serviceDetail, setServiceDetail] = useState(null);
@@ -76,6 +81,9 @@ const ServiceBookingPage = () => {
   useEffect(() => {
     fetchCatalogServices()
       .then((list) => setAllServices(list))
+      .catch(() => {});
+    fetchMyWallet()
+      .then((w) => setWalletInfo({ balance: w.balance || 0, pendingDue: w.pendingDue || 0 }))
       .catch(() => {});
   }, []);
 
@@ -208,6 +216,7 @@ const ServiceBookingPage = () => {
         serviceSlugOrId: serviceDetail.slug,
         bookingMode,
         serviceTier,
+        preferredPaymentMode,
         city: addressState.city.trim(),
         address: formattedAddress,
         landmark: addressState.landmark.trim() || undefined,
@@ -235,8 +244,8 @@ const ServiceBookingPage = () => {
         idempotencyKey,
       };
       const res = await createCustomerBooking(payload);
-      setCreatedBooking(res.booking);
       setIdempotencyKey(`sc-bk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+      navigate(`/customer/live-tracking/${res.booking.id}`, { replace: true });
     } catch (err) {
       setSubmitError(err.message || 'Could not create booking. Please review details.');
     } finally {
@@ -687,6 +696,78 @@ const ServiceBookingPage = () => {
                 <option value="SENIOR">Priority Senior Specialist Only</option>
               </select>
             </div>
+
+            <div>
+              <label style={{ fontSize: '0.82rem', fontWeight: 700, display: 'block', marginBottom: '6px' }}>
+                Payment Mode (Wallet Balance: ₹{walletInfo.balance})
+              </label>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
+                {[
+                  { id: 'WALLET_DEMO', label: 'Wallet' },
+                  { id: 'UPI_DEMO', label: 'UPI' },
+                  { id: 'CARD_DEMO', label: 'Card' },
+                  { id: 'CASH_DEMO', label: 'Cash' },
+                ].map((pm) => {
+                  const active = preferredPaymentMode === pm.id;
+                  return (
+                    <button
+                      key={pm.id}
+                      type="button"
+                      onClick={() => setPreferredPaymentMode(pm.id)}
+                      className={`btn btn-sm ${active ? 'btn-primary' : 'btn-outline'}`}
+                    >
+                      {pm.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {walletInfo.pendingDue > 0 && (
+              <div style={{ padding: '12px 14px', borderRadius: '10px', background: '#fef2f2', border: '1px solid #fecaca', fontSize: '0.82rem', color: '#991b1b' }}>
+                <strong>Pending Visiting Fee Due: ₹{walletInfo.pendingDue}</strong> — settle before booking:
+                <div style={{ display: 'flex', gap: '8px', marginTop: '8px', flexWrap: 'wrap' }}>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={actionBusy}
+                    onClick={async () => {
+                      setActionBusy(true);
+                      try {
+                        const w = await settleWalletDue('UPI_DEMO');
+                        setWalletInfo({ balance: w.balance, pendingDue: w.pendingDue });
+                        setSubmitError('');
+                      } catch (err) {
+                        setSubmitError(err.message);
+                      } finally {
+                        setActionBusy(false);
+                      }
+                    }}
+                  >
+                    Pay ₹{walletInfo.pendingDue} via UPI
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    disabled={actionBusy}
+                    onClick={async () => {
+                      setActionBusy(true);
+                      try {
+                        const w = await settleWalletDue('CARD_DEMO');
+                        setWalletInfo({ balance: w.balance, pendingDue: w.pendingDue });
+                        setSubmitError('');
+                      } catch (err) {
+                        setSubmitError(err.message);
+                      } finally {
+                        setActionBusy(false);
+                      }
+                    }}
+                  >
+                    Pay via Card
+                  </button>
+                </div>
+              </div>
+            )}
 
             {addressState.confirmed && (
               <div style={{ padding: '10px 14px', borderRadius: '10px', background: '#f0fdf4', border: '1px solid #bbf7d0', fontSize: '0.82rem' }}>
