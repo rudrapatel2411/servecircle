@@ -1,4 +1,5 @@
-import { PrismaClient, UserRole, ApplicationStatus, WorkerLevel, ApprovalDecision, AssessmentOutcome, SkillApprovalStatus, SubscriptionStatus, SubscriptionTier } from '@prisma/client';
+import 'dotenv/config';
+import { PrismaClient, AccountStatus, UserRole, ApplicationStatus, WorkerLevel, ApprovalDecision, AssessmentOutcome, SkillApprovalStatus, SubscriptionStatus, SubscriptionTier } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { seedBookingAndSubscriptionSystem } from './seedCatalogData.js';
 
@@ -627,6 +628,180 @@ async function main() {
         approvedById: admin.id,
       },
     });
+  }
+
+  // 8. Seed all 26 portal accounts (Admin, B2B, 5 Customers, 19 Category Workers)
+  const portalAdminHash = await bcrypt.hash('Admin@123', 10);
+  const portalB2bHash = await bcrypt.hash('B2B@123', 10);
+  const portalCustomerHash = await bcrypt.hash('customer123', 10);
+  const portalWorkerHash = await bcrypt.hash('worker123', 10);
+
+  await prisma.user.upsert({
+    where: { email: 'admin2@gmail.com' },
+    update: { fullName: 'Admin System', passwordHash: portalAdminHash, role: UserRole.ADMIN, accountStatus: AccountStatus.ACTIVE },
+    create: {
+      fullName: 'Admin System',
+      email: 'admin2@gmail.com',
+      phone: '9876501000',
+      passwordHash: portalAdminHash,
+      role: UserRole.ADMIN,
+      city: 'Ahmedabad',
+    },
+  });
+
+  await prisma.user.upsert({
+    where: { email: 'b2b@gmail.com' },
+    update: { fullName: 'Green Valley Manager', passwordHash: portalB2bHash, role: UserRole.B2B, accountStatus: AccountStatus.ACTIVE },
+    create: {
+      fullName: 'Green Valley Manager',
+      email: 'b2b@gmail.com',
+      phone: '9876501099',
+      passwordHash: portalB2bHash,
+      role: UserRole.B2B,
+      city: 'Ahmedabad',
+      address: 'Green Valley Residency, Ahmedabad',
+    },
+  });
+
+  const portalCustomers = [
+    { fullName: 'Rahul Shah', email: 'rahul.shah@gmail.com', phone: '9876501001' },
+    { fullName: 'Priya Patel', email: 'priya.patel@gmail.com', phone: '9876501002' },
+    { fullName: 'Amit Mehta', email: 'amit.mehta@gmail.com', phone: '9876501003' },
+    { fullName: 'Neha Desai', email: 'neha.desai@gmail.com', phone: '9876501004' },
+    { fullName: 'Krunal Joshi', email: 'krunal.joshi@gmail.com', phone: '9876501005' },
+  ];
+
+  const freePlanForPortal = plans.get(SubscriptionTier.FREE);
+  for (const cust of portalCustomers) {
+    const savedCust = await prisma.user.upsert({
+      where: { email: cust.email },
+      update: { fullName: cust.fullName, passwordHash: portalCustomerHash, role: UserRole.CUSTOMER, accountStatus: AccountStatus.ACTIVE },
+      create: {
+        fullName: cust.fullName,
+        email: cust.email,
+        phone: cust.phone,
+        passwordHash: portalCustomerHash,
+        role: UserRole.CUSTOMER,
+        city: 'Ahmedabad',
+        address: 'Satellite, Ahmedabad',
+      },
+    });
+    if (freePlanForPortal) {
+      const existingSub = await prisma.customerSubscription.findFirst({
+        where: { userId: savedCust.id, status: SubscriptionStatus.ACTIVE },
+      });
+      if (!existingSub) {
+        await prisma.customerSubscription.create({
+          data: {
+            userId: savedCust.id,
+            planId: freePlanForPortal.id,
+            status: SubscriptionStatus.ACTIVE,
+            expiresAt: new Date(Date.now() + 3650 * 24 * 60 * 60 * 1000),
+            isDemo: true,
+            switchReason: 'Seeded portal customer FREE plan',
+          },
+        });
+      }
+    }
+  }
+
+  const portalWorkers = [
+    { categorySlug: 'home-repairs', fullName: 'Home Repairs Specialist', email: 'homerepairs.worker@gmail.com', phone: '9876502001', code: 'SC-W-2001' },
+    { categorySlug: 'vehicle-services', fullName: 'Vehicle Services Specialist', email: 'vehicleservices.worker@gmail.com', phone: '9876502002', code: 'SC-W-2002' },
+    { categorySlug: 'cleaning-hygiene', fullName: 'Cleaning & Hygiene Specialist', email: 'cleaninghygiene.worker@gmail.com', phone: '9876502003', code: 'SC-W-2003' },
+    { categorySlug: 'home-it-smart-devices', fullName: 'Home IT Specialist', email: 'homeit.worker@gmail.com', phone: '9876502004', code: 'SC-W-2004' },
+    { categorySlug: 'care-family', fullName: 'Care & Family Specialist', email: 'carefamily.worker@gmail.com', phone: '9876502005', code: 'SC-W-2005' },
+    { categorySlug: 'utility-daily-help', fullName: 'Utility & Daily Help Specialist', email: 'dailyhelp.worker@gmail.com', phone: '9876502006', code: 'SC-W-2006' },
+    { categorySlug: 'learning-support', fullName: 'Learning & Support Specialist', email: 'learningsupport.worker@gmail.com', phone: '9876502007', code: 'SC-W-2007' },
+    { categorySlug: 'property-society', fullName: 'Property & Society Specialist', email: 'propertysociety.worker@gmail.com', phone: '9876502008', code: 'SC-W-2008' },
+    { categorySlug: 'seasonal-festive', fullName: 'Seasonal & Festive Specialist', email: 'seasonalworker@gmail.com', phone: '9876502009', code: 'SC-W-2009' },
+    { categorySlug: 'furniture-decor', fullName: 'Furniture & Decor Specialist', email: 'furnituredecor.worker@gmail.com', phone: '9876502010', code: 'SC-W-2010' },
+    { categorySlug: 'garden-outdoor', fullName: 'Garden & Outdoor Specialist', email: 'gardenoutdoor.worker@gmail.com', phone: '9876502011', code: 'SC-W-2011' },
+    { categorySlug: 'packers-movers', fullName: 'Packers & Movers Specialist', email: 'packersmovers.worker@gmail.com', phone: '9876502012', code: 'SC-W-2012' },
+    { categorySlug: 'health-wellness', fullName: 'Health & Wellness Specialist', email: 'healthwellness.worker@gmail.com', phone: '9876502013', code: 'SC-W-2013' },
+    { categorySlug: 'kids-elderly-care', fullName: 'Kids & Elderly Care Specialist', email: 'familycare.worker@gmail.com', phone: '9876502014', code: 'SC-W-2014' },
+    { categorySlug: 'pet-services', fullName: 'Pet Services Specialist', email: 'petservices.worker@gmail.com', phone: '9876502015', code: 'SC-W-2015' },
+    { categorySlug: 'food-kitchen', fullName: 'Food Kitchen Specialist', email: 'foodkitchen.worker@gmail.com', phone: '9876502016', code: 'SC-W-2016' },
+    { categorySlug: 'travel-commute', fullName: 'Travel & Commute Specialist', email: 'travelcommute.worker@gmail.com', phone: '9876502017', code: 'SC-W-2017' },
+    { categorySlug: 'society-management', fullName: 'Society Management Specialist', email: 'societymanagement.worker@gmail.com', phone: '9876502018', code: 'SC-W-2018' },
+    { categorySlug: 'events-hub', fullName: 'Events Hub Specialist', email: 'eventshub.worker@gmail.com', phone: '9876502019', code: 'SC-W-2019' },
+  ];
+
+  for (let i = 0; i < portalWorkers.length; i++) {
+    const pw = portalWorkers[i];
+    const workerUser = await prisma.user.upsert({
+      where: { email: pw.email },
+      update: { fullName: pw.fullName, passwordHash: portalWorkerHash, role: UserRole.WORKER, accountStatus: AccountStatus.ACTIVE },
+      create: {
+        fullName: pw.fullName,
+        email: pw.email,
+        phone: pw.phone,
+        passwordHash: portalWorkerHash,
+        role: UserRole.WORKER,
+        city: 'Ahmedabad',
+        address: 'Navrangpura, Ahmedabad',
+      },
+    });
+
+    const workerProf = await prisma.workerProfile.upsert({
+      where: { userId: workerUser.id },
+      update: { isApprovedWorker: true, profileCompleted: true, qrActive: true },
+      create: {
+        userId: workerUser.id,
+        workerCode: pw.code,
+        city: 'Ahmedabad',
+        address: 'Navrangpura, Ahmedabad',
+        bio: `${pw.fullName} — Verified Senior Professional`,
+        experienceBand: '5_plus',
+        yearsOfExperience: 5,
+        profileCompleted: true,
+        isApprovedWorker: true,
+        latitude: 23.0225 + (i % 5) * 0.004,
+        longitude: 72.5714 + (i % 4) * 0.004,
+        locationUpdatedAt: new Date(),
+        qrToken: `SCQR-${pw.code}`,
+        qrActive: true,
+      },
+    });
+
+    const catWithSkills = await prisma.serviceCategory.findUnique({
+      where: { slug: pw.categorySlug },
+      include: { skills: true },
+    });
+    if (catWithSkills) {
+      for (let skillIdx = 0; skillIdx < catWithSkills.skills.length; skillIdx++) {
+        const sk = catWithSkills.skills[skillIdx];
+        const app = await prisma.workerSkillApplication.upsert({
+          where: { workerProfileId_skillId: { workerProfileId: workerProf.id, skillId: sk.id } },
+          update: { status: ApplicationStatus.APPROVED },
+          create: {
+            applicationCode: `APP-2026-${pw.code.slice(-4)}-${String(skillIdx + 1).padStart(2, '0')}`,
+            workerProfileId: workerProf.id,
+            skillId: sk.id,
+            experienceYears: 5,
+            experienceNotes: `Seeded verified ${catWithSkills.name} specialist`,
+            status: ApplicationStatus.APPROVED,
+            reviewedById: admin.id,
+            reviewedAt: new Date(),
+          },
+        });
+        await prisma.workerApprovedSkill.upsert({
+          where: { workerProfileId_skillId: { workerProfileId: workerProf.id, skillId: sk.id } },
+          update: { approvalStatus: SkillApprovalStatus.ACTIVE, currentLevel: WorkerLevel.SENIOR, trainingCompleted: true },
+          create: {
+            workerProfileId: workerProf.id,
+            skillId: sk.id,
+            applicationId: app.id,
+            currentLevel: WorkerLevel.SENIOR,
+            approvalStatus: SkillApprovalStatus.ACTIVE,
+            supervisedJobsRequired: 0,
+            supervisedJobsCompleted: 0,
+            trainingCompleted: true,
+            approvedById: admin.id,
+          },
+        });
+      }
+    }
   }
 
   console.log('Seed completed successfully.');

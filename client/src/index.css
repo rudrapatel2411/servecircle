@@ -348,6 +348,13 @@ a:hover {
   white-space: nowrap;
 }
 
+.btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}
+
 .btn-lg {
   padding: 12px 24px;
   font-size: 0.95rem;

@@ -65,3 +65,23 @@
 - `npm --prefix server test`: **3 test files passed (22/22 tests)** — `workerOnboarding.test.ts` (9), `bookingMatchingSystem.test.ts` (10), `locationSystem.test.ts` (3 tests covering all 14 Customer Address & Worker GPS scenarios).
 - Live Headless Chromium (`verify_location_ui.mjs`): verified zero hardcoded Ahmedabad/city defaults, compulsory address confirmation gate, GPS denied fallback + Leaflet map-pin selection, worker GPS permission block + `Retry GPS`, and live GPS lock + `Go Offline` stop.
 - Browser limitation: `navigator.geolocation.watchPosition` runs while the worker portal tab stays active; browsers suspend or throttle background tabs without a native mobile wrapper.
+
+## Working Plan — Full-Stack `npm run dev` Setup
+1. Update root `package.json` so `npm run dev` runs both `dev:server` and `dev:client` concurrently via `concurrently`, and ensure `install:all` installs root, `client`, and `server` dependencies plus generates Prisma Client.
+2. Install all workspace dependencies (`root`, `client`, `server`) and run `prisma generate`.
+3. Verify `npm run dev` launches both the Express/Socket.IO backend (port 5000) and Vite frontend (port 5173), and check PostgreSQL / `server/.env` readiness (noting PostgreSQL 18 on localhost:8887).
+4. Update `PROJECT_BRAIN/brain.md` journal with exact verification results and any remaining DB credential/migration steps needed.
+
+## Full-Stack `npm run dev` Verification & Handoff
+- Updated root `package.json`: added `concurrently` (`^8.2.2`) to `devDependencies`, updated `dev` to `node scripts/dev.mjs`, and updated `install:all` to `npm install && cd client && npm install && cd ../server && npm install && npm run prisma:generate`.
+- Added `scripts/dev.mjs` and `.pgdata/` (gitignored in `.gitignore`): initialized self-contained PostgreSQL 18.6 cluster in `d:\copy\.pgdata` (port `5432`, database `servecircle`) and created gitignored `server/.env` pointing to `postgresql://postgres:postgres@localhost:5432/servecircle?schema=public`. `scripts/dev.mjs` automatically starts `.pgdata` if port `5432` is closed, launches `SERVER` + `CLIENT` via `concurrently`, and stops `.pgdata` on exit if it started it.
+- Added `import 'dotenv/config';` to `server/prisma/seed.ts` so `npm --prefix server run prisma:seed` loads `server/.env` directly under `tsx`.
+- Ran `npx prisma migrate deploy` (all 3 migrations applied) and `npm --prefix server run prisma:seed` (seeded 114 service catalog items and 4 subscription plans).
+- Ran `npm run build`: `vite build` (641 modules) and `tsc` both exited 0.
+- Smoke-tested `npm run dev`: `[DB]` started `.pgdata` on `5432`, `[SERVER]` listened on `5000` (`/api/health` returned `ok: true`), `[CLIENT]` listened on `5173` (UI HTTP 200 and proxied `/api/catalog/categories` returned HTTP 200 with 63,489 bytes) with zero Prisma/scheduler errors.
+- Note: `npm --prefix server test` (`vitest run`) is currently blocked by Windows Application Control (`ERR_DLOPEN_FAILED`) on `server/node_modules/@rollup/rollup-win32-x64-msvc/rollup.win32-x64-msvc.node`.
+- Fixed `WorkerRegister.jsx` (`Next: Select Skills ->` button): removed silent `disabled={!canProceedToStep2}` block (which made the button appear clickable with no feedback when e.g. password < 8 chars), added `validateStep1()` / `handleNextStep()` error feedback, inline password length hint (`< 8` chars), Step 1 Enter-key handling, Step 2 skill selection error feedback, and `.btn:disabled` styling in `client/src/index.css`.
+- Removed hardcoded demo login credentials (`demoEmail`/`demoPass`, `fillDemoCredentials`, and Quick-Fill test account buttons) from `client/src/pages/auth/LoginPage.jsx`.
+- Restored screenshot-aligned `LoginPage.jsx` with 4 role tabs (`Customer`, `Worker`, `Admin`, `B2B`), 1-Click Customer Profiles (5 accounts), 19 Worker Service Domain selector, Admin (`admin2@gmail.com`) & B2B (`b2b@gmail.com`) autofill, and right-side role/demo profile cards wired to real `POST /api/auth/login` JWT sessions (no fake `demo-token-*` fallback).
+- Seeded all 26 accounts in `server/prisma/seed.ts` (`admin2@gmail.com`, `b2b@gmail.com`, 5 customers with `customer123`, and 19 verified Senior workers across all 19 service categories with `worker123`) and verified `26/26` live logins via `/api/auth/login`.
+- Enhanced `WorkerRegister.jsx` with the full 2-column onboarding layout: Step progress indicator (`1 Basic Info` -> `2 Skills & Experience`), right-side 5-step `How the Process Works` panel + `100% Secure` badge, searchable skill registry across all 19 live catalog categories with icons & selected counts, clickable Experience Level cards, Step 3 `What Happens Next?` + Hub details, and full real backend `/api/auth/register/worker` integration.
