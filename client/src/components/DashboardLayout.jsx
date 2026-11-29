@@ -4,6 +4,7 @@ import Sidebar from './Sidebar';
 import DashboardNavbar from './DashboardNavbar';
 import CallMeBackWidget from './CallMeBackWidget';
 import WorkerCallWidget from './WorkerCallWidget';
+import WorkerFastPopupOverlay from './WorkerFastPopupOverlay';
 import GlobalServiceSearch from './GlobalServiceSearch';
 import ErrorBoundary from './ErrorBoundary';
 import { getSession, roleHome } from '../utils/authSession.js';
@@ -80,6 +81,7 @@ const DashboardLayout = ({ panel }) => {
 
       {panel === 'customer' && <CallMeBackWidget />}
       {panel === 'worker' && <WorkerCallWidget />}
+      {panel === 'worker' && <WorkerFastPopupOverlay />}
     </div>
   );
 };

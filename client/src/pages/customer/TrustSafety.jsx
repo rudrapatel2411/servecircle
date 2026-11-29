@@ -185,26 +185,6 @@ const TrustSafety = () => {
 
             <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
 
-              <Link
-                to="/customer/ai-chat"
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '12px',
-                  padding: '12px',
-                  border: '1px solid var(--glass-edge)',
-                  borderRadius: 'var(--radius-md)',
-                  cursor: 'pointer',
-                  textDecoration: 'none'
-                }}
-              >
-                <HiOutlineChatBubbleLeftRight style={{ color: 'var(--primary-600)', fontSize: '1.25rem' }} />
-                <div>
-                  <h4 style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--navy-800)' }}>Live Trust Chat</h4>
-                  <p style={{ fontSize: '0.7rem', color: 'var(--gray-400)', marginTop: '2px' }}>Instant response with Trust AI Assistant</p>
-                </div>
-              </Link>
-
               <a
                 href="tel:18002477233"
                 style={{

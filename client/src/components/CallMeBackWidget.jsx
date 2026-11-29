@@ -2,9 +2,7 @@ import { useState, useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { HiOutlinePhone, HiOutlineXMark, HiOutlineCheckCircle, HiOutlineClock } from 'react-icons/hi2';
-import { getSession, API_BASE } from '../utils/authSession';
-import { socket } from '../socket';
-import { broadcastNotificationToTabs } from '../utils/notificationSync';
+import { getSession } from '../utils/authSession';
 
 // ── 19 Main Canonical Service Roles ─────────────────────────────────
 const SERVICE_TYPES = [
@@ -96,87 +94,9 @@ const CallMeBackWidget = ({ hasSidebar }) => {
     setLoading(true);
 
     const generatedId = `CR-${Date.now()}`;
-    const customerName = session?.user?.name || 'Customer';
-    const chosenService = serviceType || 'Home Repairs';
-    const assignedCategory = serviceType || 'Home Repairs';
-
-    const callPayload = {
-      id: `notif_call_${Date.now()}`,
-      title: `New Call Request: ${chosenService}`,
-      message: `${customerName} (+91 ${cleanDigits}) requested an immediate callback for ${chosenService}.`,
-      type: 'call_request',
-      requestId: generatedId,
-      phone: cleanDigits,
-      serviceType: chosenService,
-      category: assignedCategory,
-      customerName,
-      canAccept: true,
-      timestamp: new Date().toISOString(),
-      date: new Date().toLocaleString('en-IN'),
-    };
-
-    // 1. Broadcast across open browser tabs immediately (Admin + Target Worker receive it)
-    broadcastNotificationToTabs({
-      ...callPayload,
-      targetAudience: 'all',
-    });
-
-    // 2. Emit live socket events to server (broadcasts to workers and admin)
-    try {
-      socket.emit('call_request_direct', {
-        requestId: generatedId,
-        phone: cleanDigits,
-        serviceType: chosenService,
-        category: assignedCategory,
-        customerName,
-        customerId: session?.user?._id || session?.user?.id || 'guest',
-        status: 'pending',
-        createdAt: new Date().toISOString(),
-      });
-      socket.emit('customer_call_request', {
-        requestId: generatedId,
-        phone: cleanDigits,
-        serviceType: chosenService,
-        category: assignedCategory,
-        customerName,
-        customerId: session?.user?._id || session?.user?.id || 'guest',
-        status: 'pending',
-        createdAt: new Date().toISOString(),
-      });
-    } catch (sockErr) {
-      console.warn('Socket emit call_request error:', sockErr);
-    }
-
-    // 3. Post to backend API
-    try {
-      const token = session?.token;
-      const res = await fetch(`${API_BASE}/call-requests`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { Authorization: `Bearer ${token}` } : {}),
-        },
-        body: JSON.stringify({
-          phone: cleanDigits,
-          serviceType: chosenService,
-          category: assignedCategory,
-        }),
-      });
-
-      const data = await res.json();
-      if (res.ok && data.success) {
-        setRequestId(data.requestId || generatedId);
-        setRequestSent(true);
-      } else {
-        setRequestId(generatedId);
-        setRequestSent(true);
-      }
-    } catch {
-      setRequestId(generatedId);
-      setRequestSent(true);
-    } finally {
-      setLoading(false);
-    }
+    setRequestId(generatedId);
+    setRequestSent(true);
+    setLoading(false);
   };
 
   const handleClose = () => {

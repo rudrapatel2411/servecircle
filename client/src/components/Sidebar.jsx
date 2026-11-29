@@ -61,14 +61,12 @@ const generalServicesCategories = generalServicesData.map(c => ({
    ===================================================== */
 const sidebarConfig = {
   worker: [
-    { path: '/worker', icon: <HiOutlineHome />, labelKey: 'worker.dashboard', end: true },
-    { path: '/worker/jobs', icon: <HiOutlineBriefcase />, labelKey: 'worker.jobRequests' },
-    { path: '/worker/schedule', icon: <HiOutlineClipboardDocumentList />, labelKey: 'worker.mySchedule' },
-    { path: '/worker/earnings', icon: <HiOutlineBanknotes />, labelKey: 'worker.earnings' },
-    { path: '/worker/training', icon: <HiOutlineAcademicCap />, labelKey: 'worker.training' },
-    { path: '/worker/profile', icon: <HiOutlineUserCircle />, labelKey: 'worker.profile' },
-    { path: '/worker/activity', icon: <HiOutlineClock />, labelKey: 'worker.activity', fallbackLabel: 'Your Activity' },
-    { path: '/worker/become-a-pro', icon: <HiOutlineAcademicCap style={{ color: '#d97706' }} />, labelKey: 'customer.becomeAPro', fallbackLabel: 'Become a Pro' },
+    { path: '/worker', menuKey: 'dashboard', icon: <HiOutlineHome />, labelKey: 'worker.dashboard', fallbackLabel: 'Onboarding & Home', end: true },
+    { path: '/worker/jobs', menuKey: 'jobs', icon: <HiOutlineBriefcase />, labelKey: 'worker.jobRequests', fallbackLabel: 'Job Requests' },
+    { path: '/worker/schedule', menuKey: 'schedule', icon: <HiOutlineClipboardDocumentList />, labelKey: 'worker.mySchedule', fallbackLabel: 'My Schedule' },
+    { path: '/worker/earnings', menuKey: 'earnings', icon: <HiOutlineBanknotes />, labelKey: 'worker.earnings', fallbackLabel: 'Earnings' },
+    { path: '/worker/training', menuKey: 'training', icon: <HiOutlineAcademicCap />, labelKey: 'worker.training', fallbackLabel: 'Training' },
+    { path: '/worker/profile', menuKey: 'profile', icon: <HiOutlineUserCircle />, labelKey: 'worker.profile', fallbackLabel: 'Profile & Skills' },
   ],
   admin: [
     { path: '/admin', icon: <HiOutlineHome />, labelKey: 'admin.dashboard', end: true },
@@ -145,29 +143,6 @@ const GeneralServicesSidebar = () => {
               </span>
               <span className="category-sidebar-link-text">My Home Cockpit</span>
               <span className="pill s-info" style={{ marginLeft: 'auto', fontSize: '0.65rem' }}>Hub</span>
-            </>
-          )}
-        </NavLink>
-        <NavLink
-          to="/customer/ordered-services"
-          end
-          className={({ isActive: navActive }) =>
-            `category-sidebar-link${navActive ? ' category-sidebar-link--active' : ''}`
-          }
-        >
-          {({ isActive: navActive }) => (
-            <>
-              {navActive && (
-                <motion.span
-                  layoutId="category-sidebar-active-pill"
-                  className="category-sidebar-active-pill"
-                  transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-                />
-              )}
-              <span className="category-sidebar-link-icon" style={{ color: 'var(--blue)' }}>
-                <HiOutlineSparkles size={18} />
-              </span>
-              <span className="category-sidebar-link-text">Ordered Services (Live)</span>
             </>
           )}
         </NavLink>
@@ -250,15 +225,19 @@ const Sidebar = ({ panel }) => {
       const wSession = getWorkerSession();
       const gSession = getSession();
       workerUser = wSession?.user || gSession?.user || null;
-      workerCat = getWorkerCategory(workerUser);
+      const allowedMenus = workerUser?.workerAccess?.allowedMenus || ['dashboard', 'profile'];
+      const approvedCategories = workerUser?.workerAccess?.approvedCategories || [];
 
-      const assignedSpecialized = SPECIALIZED_NAV_MAP[workerCat] || null;
-      if (assignedSpecialized) {
-        // Replace generic "Job Requests" menu with the dedicated specialized operations console
+      links = links.filter((l) => !l.menuKey || allowedMenus.includes(l.menuKey));
+
+      workerCat = approvedCategories[0] || getWorkerCategory(workerUser);
+      const assignedSpecialized = approvedCategories.length > 0 ? SPECIALIZED_NAV_MAP[workerCat] || null : null;
+      if (assignedSpecialized && allowedMenus.includes('jobs')) {
         links = links.map((l) =>
           l.path === '/worker/jobs'
             ? {
                 path: assignedSpecialized.path,
+                menuKey: 'jobs',
                 icon: assignedSpecialized.icon,
                 labelKey: `worker.${(assignedSpecialized.label || '').toLowerCase().replace(/[^a-z]/g, '')}`,
                 fallbackLabel: assignedSpecialized.label,

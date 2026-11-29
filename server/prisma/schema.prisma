@@ -1,6 +1,3 @@
-// server/prisma/schema.prisma
-// ServeCircle Core Relational Architecture
-
 generator client {
   provider = "prisma-client-js"
 }
@@ -17,60 +14,92 @@ enum UserRole {
   B2B
 }
 
-enum WorkerStatus {
-  PENDING_INTERVIEW
-  INTERVIEW_DONE
-  APPROVED_ROOKIE
-  APPROVED_JUNIOR
-  APPROVED_SENIOR
-  REJECTED
+enum AccountStatus {
+  ACTIVE
+  PENDING_VERIFICATION
+  SUSPENDED
+  DEACTIVATED
 }
 
-enum DutyStatus {
-  ONLINE
-  OFFLINE
-  PAUSED
+enum WorkerLevel {
+  ROOKIE
+  JUNIOR
+  SENIOR
 }
 
-enum ProofType {
-  BEFORE_WORK
-  AFTER_WORK
-}
-
-enum RevisionStatus {
-  PENDING
+enum ApplicationStatus {
+  SUBMITTED
+  UNDER_REVIEW
+  INFO_REQUESTED
+  APPROVED_FOR_ASSESSMENT
+  ASSESSMENT_SCHEDULED
+  ASSESSMENT_COMPLETED
   APPROVED
   REJECTED
+  RETEST_REQUIRED
 }
 
-enum PayoutType {
-  BANK_ACCOUNT
-  UPI
-}
-
-enum PayoutStatus {
-  PENDING
-  PROCESSING
+enum AppointmentStatus {
+  PENDING_SCHEDULING
+  SCHEDULED
+  RESCHEDULED
+  CONFIRMED
   COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+enum AttendanceStatus {
+  PENDING
+  PRESENT
+  ABSENT
+  NO_SHOW
+}
+
+enum AssessmentOutcome {
+  PASS
+  FAIL
+  NEEDS_IMPROVEMENT
+  RETEST_REQUIRED
+}
+
+enum ApprovalDecision {
+  APPROVED
   REJECTED
+  RETEST_REQUIRED
+  TRAINING_REQUIRED
 }
 
-enum SosSeverity {
-  HIGH
-  CRITICAL
-}
-
-enum SosStatus {
+enum SkillApprovalStatus {
   ACTIVE
-  ACKNOWLEDGED
-  RESOLVED
+  SUSPENDED
+  REVOKED
 }
 
-enum SubscriptionPlan {
-  BASIC
-  SILVER
-  GOLD
-  PLATINUM
+enum TrainingStatus {
+  ASSIGNED
+  IN_PROGRESS
+  COMPLETED
+}
+
+enum NotificationChannel {
+  IN_APP
+  PUSH
+  EMAIL
+}
+
+enum NotificationPriority {
+  URGENT
+  HIGH
+  NORMAL
+  LOW
+}
+
+enum SubscriptionTier {
+  FREE
+  PLUS
+  PRO
+  ULTRA
 }
 
 enum SubscriptionStatus {
@@ -79,945 +108,1003 @@ enum SubscriptionStatus {
   CANCELLED
 }
 
-enum ContractType {
-  MONTHLY_CLEANING
-  QUARTERLY_MAINTENANCE
-  WEEKLY_SERVICES
-  ANNUAL_PACKAGE
-  CUSTOM
-}
-
-enum ContractStatus {
-  DRAFT
-  ACTIVE
-  RENEWAL_DUE
-  EXPIRED
-  CANCELLED
+enum BookingMode {
+  FAST
+  ADVANCE
 }
 
 enum BookingStatus {
-  PENDING
+  SEARCHING
+  NO_WORKER_FOUND
+  PENDING_WORKER_ACCEPTANCE
+  WORKER_REJECTED
+  AWAITING_PAYMENT
+  CONFIRMED
   ASSIGNED
   ACCEPTED
   EN_ROUTE
   ARRIVED
-  STARTED
+  OTP_VERIFIED
+  IN_PROGRESS
   COMPLETED
-  PAID
   CLOSED
+  CANCELLED
+}
+
+enum BookingPaymentStatus {
+  UNPAID
+  DEPOSIT_PAID
+  PAID
+  FAILED
+  REFUNDED
+  CASH_PENDING
+  CASH_COLLECTED
+}
+
+enum MatchingSessionStatus {
+  ACTIVE
+  MATCHED
+  EXPIRED_NO_WORKER
+  CANCELLED
+}
+
+enum WorkerRequestStatus {
+  PENDING
+  ACCEPTED
+  IGNORED
+  EXPIRED
+  SUPERSEDED
   CANCELLED
   REJECTED
 }
 
-enum PaymentStatus {
+enum OutboxStatus {
   PENDING
-  PAID
+  DELIVERED
+  FAILED
+  DEAD
+}
+
+enum QuotationStatus {
+  PENDING
+  APPROVED
+  REJECTED
+  SUPERSEDED
+}
+
+enum DemoPaymentPurpose {
+  ADVANCE_DEPOSIT
+  FINAL_SETTLEMENT
+  FULL_PREPAY
+}
+
+enum DemoPaymentMethod {
+  ONLINE_DEMO
+  CASH_DEMO
+}
+
+enum DemoPaymentStatus {
+  PENDING
+  SUCCEEDED
+  FAILED
   REFUNDED
 }
 
-enum TransactionType {
-  TOPUP
-  PAYMENT
-  REFUND
-  EARNING
-  WITHDRAWAL
-  BONUS
-  COMMISSION
-}
-
-enum TransactionStatus {
-  PENDING
-  COMPLETED
-  FAILED
-}
-
-enum ComplaintCategory {
-  SERVICE_QUALITY
-  PAYMENT
-  WORKER_BEHAVIOUR
-  DELAY
-  DAMAGE
-  FRAUD
-  OTHER
-}
-
-enum ComplaintPriority {
-  LOW
-  MEDIUM
-  HIGH
-  CRITICAL
-}
-
-enum ComplaintStatus {
-  OPEN
-  IN_PROGRESS
-  RESOLVED
-  ESCALATED
-  CLOSED
-}
-
-enum InvoiceStatus {
-  DRAFT
-  SENT
-  PAID
-  OVERDUE
-  CANCELLED
-}
-
-enum DiscountType {
-  PERCENTAGE
-  FLAT
-}
-
-// ==========================================
-// 1. USER & AUTHENTICATION
-// ==========================================
 model User {
-  id             String    @id @default(uuid())
-  name           String
-  email          String    @unique
-  phone          String?
-  password       String
-  role           UserRole  @default(CUSTOMER)
-  avatar         String?
-  city           String?   @default("Mumbai")
-  walletBalance  Float     @default(0.0)
-  isDeleted      Boolean   @default(false)
-  deletedAt      DateTime?
-  createdAt      DateTime  @default(now())
-  updatedAt      DateTime  @updatedAt
+  id                String        @id @default(uuid())
+  fullName          String
+  email             String        @unique
+  phone             String        @unique
+  passwordHash      String
+  role              UserRole      @default(CUSTOMER)
+  accountStatus     AccountStatus @default(ACTIVE)
+  city              String?
+  address           String?
+  avatarUrl         String?
+  notificationPrefs Json?
+  createdAt         DateTime      @default(now())
+  updatedAt         DateTime      @updatedAt
 
-  // 1-to-1 Worker Profile
-  workerProfile  WorkerProfile?
+  sessions              UserSession[]
+  workerProfile         WorkerProfile?
+  notifications         Notification[]
+  notificationOutbox    NotificationOutbox[]
+  reviewedApplications  WorkerSkillApplication[] @relation("ApplicationReviewer")
+  assignedAssessments   AssessmentAppointment[]  @relation("AssessmentAssessor")
+  createdAppointments   AssessmentAppointment[]  @relation("AppointmentCreator")
+  assessedResults       AssessmentResult[]       @relation("ResultAssessor")
+  approvedSkillsGranted WorkerApprovedSkill[]    @relation("SkillApprover")
+  assignedTrainings     WorkerTrainingProgress[] @relation("TrainingAssigner")
+  levelChangesMade      WorkerLevelHistory[]     @relation("LevelChanger")
+  adminAuditLogs        AdminAuditLog[]          @relation("AuditAdmin")
+  customerSubscriptions CustomerSubscription[]
+  customerBookings      Booking[]                @relation("BookingCustomer")
+  bookingStatusChanges  BookingStatusHistory[]
+  quotationsCreated     BookingQuotation[]       @relation("QuotationCreator")
+  quotationsDecided     BookingQuotation[]       @relation("QuotationDecider")
+  uploadedProofs        BookingProof[]
+  demoPayments          DemoPayment[]
+  bookingReviews        BookingReview[]          @relation("ReviewCustomer")
+  bookingCancellations  BookingCancellation[]
+  complaintsFiled       SupportComplaint[]       @relation("ComplaintReporter")
+  complaintsResolved    SupportComplaint[]       @relation("ComplaintResolver")
+  savedAddresses        CustomerSavedAddress[]
 
-  // Bookings relations
-  customerBookings Booking[] @relation("CustomerBookings")
-  workerBookings   Booking[] @relation("WorkerBookings")
-  traineeBookings  Booking[] @relation("TraineeBookings")
-
-  // Financial relations
-  walletTransactions WalletTransaction[]
-
-  // Reviews
-  customerReviews Review[] @relation("CustomerReviews")
-  workerReviews   Review[] @relation("WorkerReviews")
-
-  // Complaints
-  filedComplaints    Complaint[] @relation("FiledComplaints")
-  assignedComplaints Complaint[] @relation("AgainstUserComplaints")
-  resolvedComplaints Complaint[] @relation("ResolvedByAdminComplaints")
-
-  // Subscriptions & B2B Contracts
-  subscriptions Subscription[]
-  contracts     Contract[]     @relation("PartnerContracts")
-  invoices      Invoice[]      @relation("PartnerInvoices")
-
-  // Coupons created
-  createdCoupons Coupon[] @relation("AdminCoupons")
-
-  // M2: In-app chat messages
-  sentBookingMessages BookingMessage[] @relation("SentMessages")
-
-  // M3: Proof submissions
-  submittedProofs BookingProof[]
-
-  // M5: Payout requests
-  payoutRequests PayoutRequest[]
-
-  // M6: SOS incidents & 2-way reviews
-  sosIncidents WorkerSosIncident[]
-  workerCustomerRatingsGiven WorkerCustomerRating[] @relation("WorkerGivesRating")
-  customerRatingsReceived WorkerCustomerRating[] @relation("CustomerGetsRating")
-
-  // Partners & Notifications
-  partners Partner[]
-  sentNotifications Notification[] @relation("SentNotifications")
-
-  // Worker Duty Activity Sessions
-  workerDutySessions WorkerDutySession[] @relation("WorkerDutySessions")
-
-  @@index([role, isDeleted])
-  @@index([email])
+  @@index([role, accountStatus])
+  @@map("users")
 }
 
-// ==========================================
-// 2. WORKER / PARTNER PROFILE
-// ==========================================
+model UserSession {
+  id        String    @id @default(uuid())
+  userId    String
+  jti       String    @unique
+  expiresAt DateTime
+  revokedAt DateTime?
+  userAgent String?
+  ipAddress String?
+  createdAt DateTime  @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, revokedAt])
+  @@map("user_sessions")
+}
+
 model WorkerProfile {
-  id              String       @id @default(uuid())
-  userId          String       @unique
-  user            User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  id                     String    @id @default(uuid())
+  userId                 String    @unique
+  workerCode             String    @unique
+  bio                    String?
+  city                   String
+  address                String?
+  experienceBand         String    @default("fresher")
+  yearsOfExperience      Int       @default(0)
+  profileCompleted       Boolean   @default(false)
+  isApprovedWorker       Boolean   @default(false)
+  dutyStatus             String    @default("offline")
+  isReadyToGo            Boolean   @default(false)
+  latitude                Float?
+  longitude               Float?
+  locationAccuracyM       Float?
+  locationUpdatedAt       DateTime?
+  locationPermissionState String    @default("unknown")
+  lastHeartbeatAt        DateTime?
+  presenceExpiresAt      DateTime?
+  socketConnected        Boolean   @default(false)
+  isOccupied             Boolean   @default(false)
+  activeFastBookingId    String?   @unique
+  ratingAvg              Float     @default(5.0)
+  ratingCount            Int       @default(0)
+  completedBookingsCount Int       @default(0)
+  notificationPrefs      Json?
+  qrToken                String    @unique
+  qrActive               Boolean   @default(true)
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
 
-  skills          String[]     @default([])
-  serviceCategory String?      // e.g. 'Home Repairs', 'Vehicle Services'
-  idProof         String?
-  experience      String?      // e.g. 'Fresher', '1-2 Years', '3+ Years'
+  user               User                     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  skillApplications  WorkerSkillApplication[]
+  appointments       AssessmentAppointment[]
+  assessmentResults  AssessmentResult[]
+  approvedSkills     WorkerApprovedSkill[]
+  trainingProgress   WorkerTrainingProgress[]
+  levelHistory       WorkerLevelHistory[]
+  assignedBookings   Booking[]                @relation("BookingPrimaryWorker")
+  supervisedBookings Booking[]                @relation("BookingSupervisedJunior")
+  bookingRequests    WorkerBookingRequest[]
+  availabilitySlots  WorkerAvailabilitySlot[]
+  leaves             WorkerLeave[]
+  earningLedger      WorkerEarningLedger[]
+  payoutAccount      WorkerPayoutAccount?
+  reviewsReceived    BookingReview[]          @relation("ReviewWorker")
+  complaintsAgainst  SupportComplaint[]       @relation("ComplaintWorker")
 
-  workerStatus    WorkerStatus @default(PENDING_INTERVIEW)
-  workerAdminNote String?
-  isVerified      Boolean      @default(false)
-
-  completedJobs   Int          @default(0)
-  shadowJobsDone  Int          @default(0)
-  rating          Float        @default(0.0)
-  isProBadge      Boolean      @default(false)
-  earnings        Float        @default(0.0)
-
-  // QR & Offline Verification
-  workerIdCode    String?      @unique
-  qrToken         String?      @unique
-  qrActive        Boolean      @default(true)
-  qrGeneratedAt   DateTime?
-
-  certificates    String[]     @default([])
-  languages       String[]     @default(["English", "Hindi"])
-
-  // Geo Location & Availability
-  latitude            Float?
-  longitude           Float?
-  isAvailable         Boolean               @default(true)
-  dutyStatus          DutyStatus            @default(OFFLINE)
-  dutyStatusUpdatedAt DateTime?             @default(now())
-  serviceRadius       Int                   @default(25) // km coverage radius
-  lastAssignedAt      DateTime?
-
-  // Services offered by this worker
-  services            WorkerService[]
-  availabilities      WorkerAvailability[]
-  leaves              WorkerLeave[]
-  payoutAccount       WorkerPayoutAccount?
-  certifications      WorkerCertification[]
-
-  createdAt       DateTime     @default(now())
-  updatedAt       DateTime     @updatedAt
-
-  @@index([workerStatus, isVerified, serviceCategory])
+  @@index([city, isApprovedWorker])
+  @@index([dutyStatus, isReadyToGo, isApprovedWorker, isOccupied, presenceExpiresAt])
   @@index([latitude, longitude])
+  @@map("worker_profiles")
 }
 
-// ==========================================
-// 3. SERVICE CATALOG (~110 SERVICES) & VECTOR RAG
-// ==========================================
-model Service {
-  id                String          @id @default(uuid())
-  serviceId         String          @unique // e.g. 'ac-repair', 'plumbing-fix'
-  name              String
-  category          String          // e.g. 'Home Repairs', 'Cleaning & Hygiene'
-  subCategory       String?
-  description       String?
-  basePrice         Float
-  estimatedDuration Int             @default(60) // minutes
-  isActive          Boolean         @default(true)
-  icon              String          @default("🔧")
-  image             String          @default("")
-  tags              String[]        @default([])
-  serviceRadius     Int             @default(20) // km
+model ServiceCategory {
+  id          String   @id @default(uuid())
+  slug        String   @unique
+  name        String   @unique
+  description String?
+  sortOrder   Int      @default(0)
+  isActive    Boolean  @default(true)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-  // 768-dim embedding array (nomic-embed-text)
-  embedding         Float[]         @default([])
-  // In-memory / JSON fallback embedding cache
-  embeddingJson     String?         @db.Text
+  skills       ServiceSkill[]
+  catalogItems ServiceCatalogItem[]
+  bookings     Booking[]
 
-  isDeleted         Boolean         @default(false)
-  deletedAt         DateTime?
-  createdAt         DateTime        @default(now())
-  updatedAt         DateTime        @updatedAt
+  @@map("service_categories")
+}
 
-  // Many-to-Many Worker relation
-  workers           WorkerService[]
+model ServiceSkill {
+  id                     String   @id @default(uuid())
+  categoryId             String
+  slug                   String   @unique
+  name                   String
+  description            String?
+  requiresPracticalTest  Boolean  @default(true)
+  assessmentRubricSchema Json?
+  isActive               Boolean  @default(true)
+  createdAt              DateTime @default(now())
+  updatedAt              DateTime @updatedAt
+
+  category          ServiceCategory          @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  applications      WorkerSkillApplication[]
+  appointments      AssessmentAppointment[]
+  assessmentResults AssessmentResult[]
+  approvedWorkers   WorkerApprovedSkill[]
+  trainingProgress  WorkerTrainingProgress[]
+  levelHistory      WorkerLevelHistory[]
+  catalogItems      ServiceCatalogItem[]
   bookings          Booking[]
 
-  @@index([category, isActive])
-  @@index([serviceId])
-  @@index([name])
+  @@unique([categoryId, name])
+  @@index([categoryId, isActive])
+  @@map("service_skills")
 }
 
-// ==========================================
-// 4. WORKER-SERVICE JUNCTION (CUSTOM PRICING)
-// ==========================================
-model WorkerService {
-  id              String        @id @default(uuid())
-  workerProfileId String
-  workerProfile   WorkerProfile @relation(fields: [workerProfileId], references: [id], onDelete: Cascade)
+model PlatformConfig {
+  key           String   @id
+  value         Json
+  description   String?
+  isDemoSetting Boolean  @default(true)
+  updatedById   String?
+  updatedAt     DateTime @updatedAt
 
-  serviceId       String
-  service         Service       @relation(fields: [serviceId], references: [id], onDelete: Cascade)
-
-  customPrice     Float?        // Override of basePrice if applicable
-  isApproved      Boolean       @default(true)
-  isActive        Boolean       @default(true)
-
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
-
-  @@unique([workerProfileId, serviceId])
-  @@index([serviceId])
-  @@index([workerProfileId])
+  @@map("platform_configs")
 }
 
-// ==========================================
-// 4b. WORKER AVAILABILITY & LEAVE (FEATURE 11 DATA CONTRACT)
-// ==========================================
-model WorkerAvailability {
-  id              String        @id @default(uuid())
+model ServiceCatalogItem {
+  id                   String      @id @default(uuid())
+  slug                 String      @unique
+  name                 String
+  description          String?
+  categoryId           String
+  requiredSkillId      String
+  basePrice            Int
+  standardPrice        Int
+  premiumPrice         Int
+  defaultBookingMode   BookingMode @default(FAST)
+  allowFast            Boolean     @default(true)
+  allowAdvance         Boolean     @default(true)
+  isAdvanceOriented    Boolean     @default(false)
+  isEmergencyEligible  Boolean     @default(false)
+  estimatedDurationMin Int         @default(60)
+  workflowKey          String      @default("common")
+  workflowConfig       Json?
+  tags                 Json?
+  isActive             Boolean     @default(true)
+  createdAt            DateTime    @default(now())
+  updatedAt            DateTime    @updatedAt
+
+  category         ServiceCategory          @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  requiredSkill    ServiceSkill             @relation(fields: [requiredSkillId], references: [id], onDelete: Restrict)
+  planEntitlements PlanServiceEntitlement[]
+  bookings         Booking[]
+
+  @@index([categoryId, isActive])
+  @@index([requiredSkillId])
+  @@map("service_catalog_items")
+}
+
+model SubscriptionPlan {
+  id                    String           @id @default(uuid())
+  code                  SubscriptionTier @unique
+  name                  String
+  tagline               String?
+  monthlyPriceInr       Int
+  durationDays          Int              @default(30)
+  discountPct           Float            @default(0)
+  platformFeePct        Float            @default(5)
+  defaultAllowFast      Boolean          @default(true)
+  defaultAllowAdvance   Boolean          @default(true)
+  matchingPriority      Int              @default(0)
+  allowSeniorPreference Boolean          @default(false)
+  warrantyDays          Int              @default(7)
+  supportTier           String           @default("STANDARD")
+  perks                 Json?
+  isDemoPlan            Boolean          @default(true)
+  isActive              Boolean          @default(true)
+  createdAt             DateTime         @default(now())
+  updatedAt             DateTime         @updatedAt
+
+  serviceEntitlements PlanServiceEntitlement[]
+  subscriptions       CustomerSubscription[]
+
+  @@map("subscription_plans")
+}
+
+model PlanServiceEntitlement {
+  id                            String   @id @default(uuid())
+  planId                        String
+  serviceId                     String
+  canAccessService              Boolean  @default(true)
+  allowFast                     Boolean  @default(true)
+  allowAdvance                  Boolean  @default(true)
+  ultraFastUnlocked             Boolean  @default(false)
+  matchingPriorityOverride      Int?
+  allowSeniorPreferenceOverride Boolean?
+  discountPctOverride           Float?
+  platformFeePctOverride        Float?
+  warrantyDaysOverride          Int?
+  notes                         String?
+  updatedAt                     DateTime @updatedAt
+
+  plan    SubscriptionPlan   @relation(fields: [planId], references: [id], onDelete: Cascade)
+  service ServiceCatalogItem @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+
+  @@unique([planId, serviceId])
+  @@index([serviceId])
+  @@map("plan_service_entitlements")
+}
+
+model CustomerSubscription {
+  id           String             @id @default(uuid())
+  userId       String
+  planId       String
+  status       SubscriptionStatus @default(ACTIVE)
+  startedAt    DateTime           @default(now())
+  expiresAt    DateTime
+  cancelledAt  DateTime?
+  isDemo       Boolean            @default(true)
+  switchReason String?
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+
+  user User             @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+
+  @@index([userId, status, expiresAt])
+  @@map("customer_subscriptions")
+}
+
+model Booking {
+  id                      String               @id @default(uuid())
+  bookingCode             String               @unique
+  idempotencyKey          String?              @unique
+  customerId              String
+  serviceId               String
+  categoryId              String
+  requiredSkillId         String
+  bookingMode             BookingMode
+  serviceTier             String               @default("standard")
+  status                  BookingStatus
+  paymentStatus           BookingPaymentStatus @default(UNPAID)
+  city                    String
+  address                 String
+  landmark                String?
+  addressComponents       Json?
+  locationConfirmed       Boolean              @default(true)
+  latitude                Float
+  longitude               Float
+  problemDescription      String
+  serviceRequirements     Json?
+  workflowState           Json?
+  scheduledDate           DateTime?
+  scheduledStartAt        DateTime?
+  scheduledEndAt          DateTime?
+  assignedWorkerId        String?
+  supervisedJuniorId      String?
+  preferredWorkerLevel    WorkerLevel?
+  preferredWorkerId       String?
+  subscriptionSnapshot    Json
+  baseAmount              Int
+  requirementsDelta       Int                  @default(0)
+  discountAmount          Int                  @default(0)
+  platformFee             Int                  @default(0)
+  extraWorkAmount         Int                  @default(0)
+  totalAmount             Int
+  depositRequired         Int                  @default(0)
+  depositPaid             Int                  @default(0)
+  workerContactUnlocked   Boolean              @default(false)
+  customerContactUnlocked Boolean              @default(false)
+  estimatedDistanceKm     Float?
+  estimatedArrivalNote    String?
+  assignedAt              DateTime?
+  acceptedAt              DateTime?
+  enRouteAt               DateTime?
+  arrivedAt               DateTime?
+  otpVerifiedAt           DateTime?
+  startedAt               DateTime?
+  completedAt             DateTime?
+  closedAt                DateTime?
+  cancelledAt             DateTime?
+  cancellationReason      String?
+  createdAt               DateTime             @default(now())
+  updatedAt               DateTime             @updatedAt
+
+  customer         User                   @relation("BookingCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  service          ServiceCatalogItem     @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  category         ServiceCategory        @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  requiredSkill    ServiceSkill           @relation(fields: [requiredSkillId], references: [id], onDelete: Restrict)
+  assignedWorker   WorkerProfile?         @relation("BookingPrimaryWorker", fields: [assignedWorkerId], references: [id], onDelete: SetNull)
+  supervisedJunior WorkerProfile?         @relation("BookingSupervisedJunior", fields: [supervisedJuniorId], references: [id], onDelete: SetNull)
+  statusHistory    BookingStatusHistory[]
+  matchingSession  MatchingSession?
+  workerRequests   WorkerBookingRequest[]
+  otpRecord        BookingOtpRecord?
+  proofs           BookingProof[]
+  quotations       BookingQuotation[]
+  payments         DemoPayment[]
+  earningLedger    WorkerEarningLedger?
+  review           BookingReview?
+  cancellation     BookingCancellation?
+  complaints       SupportComplaint[]
+
+  @@index([customerId, status, createdAt])
+  @@index([assignedWorkerId, status])
+  @@index([bookingMode, status])
+  @@index([scheduledStartAt, scheduledEndAt])
+  @@map("bookings")
+}
+
+model BookingStatusHistory {
+  id         String         @id @default(uuid())
+  bookingId  String
+  fromStatus BookingStatus?
+  toStatus   BookingStatus
+  actorId    String?
+  actorRole  String?
+  note       String?
+  metadata   Json?
+  createdAt  DateTime       @default(now())
+
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  actor   User?   @relation(fields: [actorId], references: [id], onDelete: SetNull)
+
+  @@index([bookingId, createdAt])
+  @@map("booking_status_history")
+}
+
+model MatchingSession {
+  id              String                @id @default(uuid())
+  bookingId       String                @unique
+  status          MatchingSessionStatus @default(ACTIVE)
+  currentStage    Int                   @default(1)
+  currentRadiusKm Float                 @default(4)
+  stageConfig     Json
+  startedAt       DateTime              @default(now())
+  nextExpansionAt DateTime
+  deadlineAt      DateTime
+  endedAt         DateTime?
+  endReason       String?
+  diagnostics     Json?
+  createdAt       DateTime              @default(now())
+  updatedAt       DateTime              @updatedAt
+
+  booking  Booking                @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  requests WorkerBookingRequest[]
+
+  @@index([status, nextExpansionAt, deadlineAt])
+  @@map("matching_sessions")
+}
+
+model WorkerBookingRequest {
+  id                  String              @id @default(uuid())
+  bookingId           String
+  matchingSessionId   String?
+  workerProfileId     String
+  bookingMode         BookingMode
+  stageNumber         Int                 @default(1)
+  radiusKm            Float               @default(4)
+  distanceKm          Float?
+  estimatedEarning    Int
+  status              WorkerRequestStatus @default(PENDING)
+  notifiedAt          DateTime            @default(now())
+  deliveredAt         DateTime?
+  expiresAt           DateTime
+  respondedAt         DateTime?
+  responseNote        String?
+  eligibilitySnapshot Json?
+
+  booking         Booking          @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  matchingSession MatchingSession? @relation(fields: [matchingSessionId], references: [id], onDelete: SetNull)
+  workerProfile   WorkerProfile    @relation(fields: [workerProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([bookingId, workerProfileId])
+  @@index([workerProfileId, status, expiresAt])
+  @@index([bookingId, status])
+  @@map("worker_booking_requests")
+}
+
+model NotificationOutbox {
+  id          String               @id @default(uuid())
+  userId      String
+  bookingId   String?
+  eventType   String
+  room        String
+  priority    NotificationPriority @default(NORMAL)
+  payload     Json
+  dedupeKey   String               @unique
+  status      OutboxStatus         @default(PENDING)
+  attempts    Int                  @default(0)
+  maxAttempts Int                  @default(5)
+  nextRetryAt DateTime             @default(now())
+  deliveredAt DateTime?
+  lastError   String?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status, nextRetryAt])
+  @@index([userId, status])
+  @@map("notification_outbox")
+}
+
+model WorkerAvailabilitySlot {
+  id              String  @id @default(uuid())
   workerProfileId String
-  workerProfile   WorkerProfile @relation(fields: [workerProfileId], references: [id], onDelete: Cascade)
+  dayOfWeek       Int
+  startTime       String
+  endTime         String
+  isActive        Boolean @default(true)
 
-  dayOfWeek       Int           // 0 = Sunday, 1 = Monday, ... 6 = Saturday
-  startTime       String        // e.g. "09:00"
-  endTime         String        // e.g. "18:00"
-  isActive        Boolean       @default(true)
-
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  workerProfile WorkerProfile @relation(fields: [workerProfileId], references: [id], onDelete: Cascade)
 
   @@unique([workerProfileId, dayOfWeek])
-  @@index([workerProfileId])
+  @@map("worker_availability_slots")
 }
 
 model WorkerLeave {
-  id              String        @id @default(uuid())
+  id              String   @id @default(uuid())
   workerProfileId String
-  workerProfile   WorkerProfile @relation(fields: [workerProfileId], references: [id], onDelete: Cascade)
-
   startDate       DateTime
   endDate         DateTime
-  reason          String?
-  isApproved      Boolean       @default(true)
+  reason          String
+  createdAt       DateTime @default(now())
 
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  workerProfile WorkerProfile @relation(fields: [workerProfileId], references: [id], onDelete: Cascade)
 
   @@index([workerProfileId, startDate, endDate])
+  @@map("worker_leaves")
 }
 
-// ==========================================
-// 5. BOOKINGS & SECURE OTP LIFECYCLE
-// ==========================================
-model Booking {
-  id                        String        @id @default(uuid())
-  bookingId                 String        @unique // e.g. 'BK-17182939'
-  customerId                String
-  customer                  User          @relation("CustomerBookings", fields: [customerId], references: [id])
+model BookingOtpRecord {
+  id           String    @id @default(uuid())
+  bookingId    String    @unique
+  otpHash      String
+  otpEncrypted String
+  attempts     Int       @default(0)
+  maxAttempts  Int       @default(5)
+  lockedUntil  DateTime?
+  expiresAt    DateTime
+  verifiedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
-  workerId                  String?
-  worker                    User?         @relation("WorkerBookings", fields: [workerId], references: [id])
+  booking Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
 
-  traineeId                 String?
-  trainee                   User?         @relation("TraineeBookings", fields: [traineeId], references: [id])
-
-  serviceId                 String?
-  serviceRef                Service?      @relation(fields: [serviceId], references: [id])
-  serviceName               String
-  category                  String
-  description               String?
-
-  scheduledDate             DateTime
-  scheduledTime             String?
-  address                   String
-  city                      String        @default("Mumbai")
-
-  status                    BookingStatus @default(PENDING)
-
-  // Lifecycle Timestamps & History
-  assignedAt                DateTime?
-  acceptedAt                DateTime?
-  enRouteAt                 DateTime?
-  arrivedAt                 DateTime?
-  startedAt                 DateTime?
-  completedAt               DateTime?
-  cancelledAt               DateTime?
-  cancelReason              String?
-  cancelledBy               String?
-
-  amount                    Float
-  platformCommission        Float         @default(0.0)
-  workerEarnings            Float         @default(0.0)
-  pricingBreakdown          Json?
-
-  paymentStatus             PaymentStatus @default(PENDING)
-  paymentMethod             String?
-
-  // Trust & Safety Worker Verification before OTP
-  isWorkerVerifiedBeforeOtp Boolean       @default(false)
-  workerVerifiedAt          DateTime?
-
-  // Destination Pin Coordinates (M2 Navigation)
-  destinationLat            Float?
-  destinationLng            Float?
-
-  // Photo Proof flags (M3)
-  hasBeforeProof            Boolean       @default(false)
-  hasAfterProof             Boolean       @default(false)
-
-  // COD Collection flags (M5)
-  isCodCollected            Boolean       @default(false)
-  codCollectedAt            DateTime?
-  codAmountCollected        Float?
-
-  // Secure OTP lifecycle
-  startOtp                  String?
-  endOtp                    String?
-  startOtpVerified          Boolean       @default(false)
-  endOtpVerified            Boolean       @default(false)
-  startOtpExpiresAt         DateTime?
-  endOtpExpiresAt           DateTime?
-  startOtpAttempts          Int           @default(0)
-  endOtpAttempts            Int           @default(0)
-  startOtpLocked            Boolean       @default(false)
-  endOtpLocked              Boolean       @default(false)
-
-  createdAt                 DateTime      @default(now())
-  updatedAt                 DateTime      @updatedAt
-
-  transactions              WalletTransaction[]
-  reviews                   Review[]
-  complaints                Complaint[]
-  messages                  BookingMessage[]
-  proofs                    BookingProof[]
-  quoteRevisions            QuoteRevision[]
-  sosIncidents              WorkerSosIncident[]
-  workerCustomerRating      WorkerCustomerRating?
-
-  @@index([customerId, status])
-  @@index([workerId, status])
-  @@index([scheduledDate])
+  @@map("booking_otp_records")
 }
 
-// ==========================================
-// 6. WALLET TRANSACTIONS & ACID FINANCIAL LOGS
-// ==========================================
-model WalletTransaction {
-  id            String            @id @default(uuid())
-  userId        String
-  user          User              @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  type          TransactionType
-  amount        Float
-  balanceAfter  Float
-  description   String
-  reference     String?           // bookingId, orderId, refundRef
-
-  bookingId     String?
-  booking       Booking?          @relation(fields: [bookingId], references: [id])
-
-  status        TransactionStatus @default(COMPLETED)
-  paymentMethod String?
-
-  createdAt     DateTime          @default(now())
-  updatedAt     DateTime          @updatedAt
-
-  @@index([userId, createdAt])
-  @@index([bookingId])
-}
-
-// ==========================================
-// 7. SUBSCRIPTIONS & B2B CONTRACTS
-// ==========================================
-model Subscription {
-  id          String             @id @default(uuid())
-  userId      String
-  user        User               @relation(fields: [userId], references: [id], onDelete: Cascade)
-
-  plan        SubscriptionPlan   @default(BASIC)
-  price       Float              @default(0.0)
-  startDate   DateTime           @default(now())
-  endDate     DateTime
-  status      SubscriptionStatus @default(ACTIVE)
-  autoRenew   Boolean            @default(false)
-
-  createdAt   DateTime           @default(now())
-  updatedAt   DateTime           @updatedAt
-
-  @@index([userId, status])
-}
-
-model Contract {
-  id           String         @id @default(uuid())
-  contractId   String         @unique
-  partnerId    String
-  partner      User           @relation("PartnerContracts", fields: [partnerId], references: [id], onDelete: Cascade)
-  partnerName  String
-  contractType ContractType
-  services     Json           // [{ name, frequency, pricePerUnit }]
-  locations    Json           // [{ name, address, city }]
-  totalValue   Float
-  startDate    DateTime
-  endDate      DateTime
-  status       ContractStatus @default(DRAFT)
-  autoRenew    Boolean        @default(false)
-  notes        String?
-
-  invoices     Invoice[]
-
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
-
-  @@index([partnerId, status])
-}
-
-model Invoice {
-  id          String        @id @default(uuid())
-  invoiceId   String        @unique
-  contractId  String?
-  contract    Contract?     @relation(fields: [contractId], references: [id])
-
-  partnerId   String
-  partner     User          @relation("PartnerInvoices", fields: [partnerId], references: [id])
-
-  items       Json          // [{ description, quantity, unitPrice, total }]
-  subtotal    Float
-  tax         Float         @default(0.0)
-  discount    Float         @default(0.0)
-  totalAmount Float
-  dueDate     DateTime
-  paidDate    DateTime?
-  status      InvoiceStatus @default(DRAFT)
-  paymentMethod String?
-  notes       String?
-
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
-
-  @@index([partnerId, status])
-  @@index([contractId])
-}
-
-// ==========================================
-// 8. REVIEWS, COMPLAINTS, COUPONS
-// ==========================================
-model Review {
-  id         String    @id @default(uuid())
-  bookingId  String
-  booking    Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
-
-  customerId String
-  customer   User      @relation("CustomerReviews", fields: [customerId], references: [id])
-
-  workerId   String
-  worker     User      @relation("WorkerReviews", fields: [workerId], references: [id])
-
-  service    String
-  rating     Int       // 1 - 5
-  comment    String?
-  reply      String?
-  isEdited   Boolean   @default(false)
-  isDeleted  Boolean   @default(false)
-  deletedAt  DateTime?
-
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
-
-  @@unique([bookingId, customerId])
-  @@index([workerId, isDeleted])
-}
-
-model Complaint {
-  id          String            @id @default(uuid())
-  complaintId String            @unique
-  bookingId   String?
-  booking     Booking?          @relation(fields: [bookingId], references: [id])
-
-  filedById   String
-  filedBy     User              @relation("FiledComplaints", fields: [filedById], references: [id])
-
-  againstUserId String?
-  againstUser User?             @relation("AgainstUserComplaints", fields: [againstUserId], references: [id])
-
-  subject     String
-  description String
-  category    ComplaintCategory @default(OTHER)
-  priority    ComplaintPriority @default(MEDIUM)
-  status      ComplaintStatus   @default(OPEN)
-
-  resolution  String?
-  resolvedById String?
-  resolvedBy  User?             @relation("ResolvedByAdminComplaints", fields: [resolvedById], references: [id])
-  resolvedAt  DateTime?
-  attachments String[]          @default([])
-
-  createdAt   DateTime          @default(now())
-  updatedAt   DateTime          @updatedAt
-
-  @@index([filedById, status])
-  @@index([againstUserId])
-}
-
-model Coupon {
-  id                   String           @id @default(uuid())
-  code                 String           @unique
-  description          String?
-  discountType         DiscountType     @default(PERCENTAGE)
-  discountValue        Float
-  minOrderAmount       Float            @default(0.0)
-  maxDiscount          Float?
-  usageLimit           Int              @default(100)
-  usedCount            Int              @default(0)
-  validFrom            DateTime         @default(now())
-  validUntil           DateTime
-  applicableCategories String[]         @default([])
-  applicablePlans      SubscriptionPlan[] @default([])
-  isActive             Boolean          @default(true)
-
-  createdById          String?
-  createdBy            User?            @relation("AdminCoupons", fields: [createdById], references: [id])
-
-  createdAt            DateTime         @default(now())
-  updatedAt            DateTime         @updatedAt
-
-  @@index([code, isActive])
-}
-
-// ==========================================
-// 9. WORKER OPERATIONS EXTENSIONS (MILESTONES M2–M6)
-// ==========================================
-
-// M2: Booking-scoped chat & messages
-model BookingMessage {
-  id        String   @id @default(uuid())
-  bookingId String
-  booking   Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
-
-  senderId  String
-  sender    User     @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
-
-  text      String
-  read      Boolean  @default(false)
-
-  createdAt DateTime @default(now())
-
-  @@index([bookingId, createdAt])
-}
-
-// M3: Before / After Work Photos
 model BookingProof {
-  id        String    @id @default(uuid())
-  bookingId String
-  booking   Booking   @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  id           String   @id @default(uuid())
+  bookingId    String
+  uploadedById String
+  stage        String
+  imageUrl     String
+  caption      String?
+  createdAt    DateTime @default(now())
 
-  workerId  String
-  worker    User      @relation(fields: [workerId], references: [id])
+  booking    Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  uploadedBy User    @relation(fields: [uploadedById], references: [id], onDelete: Restrict)
 
-  type      ProofType
-  imageUrl  String
-  notes     String?
-
-  createdAt DateTime  @default(now())
-
-  @@index([bookingId, type])
+  @@index([bookingId, stage])
+  @@map("booking_proofs")
 }
 
-// M4: Quote Revisions (Spare parts / extra materials)
-model QuoteRevision {
-  id           String         @id @default(uuid())
-  bookingId    String
-  booking      Booking        @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+model BookingQuotation {
+  id             String          @id @default(uuid())
+  bookingId      String
+  version        Int
+  reason         String
+  items          Json
+  originalAmount Int
+  extraAmount    Int
+  revisedTotal   Int
+  evidenceUrls   Json?
+  status         QuotationStatus @default(PENDING)
+  createdById    String
+  decidedById    String?
+  decisionNote   String?
+  decidedAt      DateTime?
+  createdAt      DateTime        @default(now())
+  updatedAt      DateTime        @updatedAt
 
-  requestedBy  String         // worker user id
-  items        Json           // array of { name, quantity, unitPrice, amount }
-  totalAmount  Float
-  status       RevisionStatus @default(PENDING)
-  notes        String?
-  customerNote String?
-  decidedAt    DateTime?
+  booking   Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  createdBy User    @relation("QuotationCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  decidedBy User?   @relation("QuotationDecider", fields: [decidedById], references: [id], onDelete: SetNull)
 
-  createdAt    DateTime       @default(now())
-  updatedAt    DateTime       @updatedAt
+  @@unique([bookingId, version])
+  @@index([bookingId, status])
+  @@map("booking_quotations")
+}
+
+model DemoPayment {
+  id            String             @id @default(uuid())
+  bookingId     String
+  customerId    String
+  purpose       DemoPaymentPurpose
+  method        DemoPaymentMethod
+  amount        Int
+  status        DemoPaymentStatus
+  isDemo        Boolean            @default(true)
+  referenceCode String             @unique
+  failureReason String?
+  refundedAt    DateTime?
+  refundAmount  Int?
+  metadata      Json?
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+
+  booking  Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  customer User    @relation(fields: [customerId], references: [id], onDelete: Restrict)
 
   @@index([bookingId, status])
+  @@index([customerId, createdAt])
+  @@map("demo_payments")
 }
 
-// M4: Worker Payout Account Destination (Masked / Protected)
+model WorkerEarningLedger {
+  id                       String            @id @default(uuid())
+  bookingId                String            @unique
+  workerProfileId          String
+  grossAmount              Int
+  platformCommissionPct    Float
+  platformCommissionAmount Int
+  passThroughAmount        Int               @default(0)
+  workerNetAmount          Int
+  paymentMethod            DemoPaymentMethod
+  cashCollectedByWorker    Int               @default(0)
+  cashDueToPlatform        Int               @default(0)
+  status                   String            @default("CREDITED")
+  isDemo                   Boolean           @default(true)
+  createdAt                DateTime          @default(now())
+  updatedAt                DateTime          @updatedAt
+
+  booking       Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  workerProfile WorkerProfile @relation(fields: [workerProfileId], references: [id], onDelete: Cascade)
+
+  @@index([workerProfileId, createdAt])
+  @@map("worker_earning_ledger")
+}
+
 model WorkerPayoutAccount {
-  id              String        @id @default(uuid())
-  workerProfileId String        @unique
-  workerProfile   WorkerProfile @relation(fields: [workerProfileId], references: [id], onDelete: Cascade)
+  id                String   @id @default(uuid())
+  workerProfileId   String   @unique
+  payoutType        String
+  upiId             String?
+  accountNumber     String?
+  ifscCode          String?
+  accountHolderName String?
+  isVerified        Boolean  @default(true)
+  updatedAt         DateTime @updatedAt
 
-  type            PayoutType    @default(UPI)
-  accountNumber   String?       // encrypted / masked (e.g. "******1234")
-  ifscCode        String?
-  upiId           String?       // e.g. "worker@upi"
-  accountHolder   String?
-  isVerified      Boolean       @default(false)
+  workerProfile WorkerProfile @relation(fields: [workerProfileId], references: [id], onDelete: Cascade)
 
-  createdAt       DateTime      @default(now())
-  updatedAt       DateTime      @updatedAt
+  @@map("worker_payout_accounts")
 }
 
-// M5: Payout Withdrawal Requests & Ledger
-model PayoutRequest {
-  id          String        @id @default(uuid())
-  workerId    String
-  worker      User          @relation(fields: [workerId], references: [id])
+model BookingReview {
+  id              String   @id @default(uuid())
+  bookingId       String   @unique
+  customerId      String
+  workerProfileId String
+  rating          Int
+  comment         String?
+  isVisible       Boolean  @default(true)
+  moderatedById   String?
+  moderationNote  String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
-  amount      Float
-  fee         Float         @default(0.0)
-  netAmount   Float
-  payoutType  PayoutType
-  destination String        // Masked VPA or bank destination
-  status      PayoutStatus  @default(PENDING)
-  utr         String?
-  notes       String?
+  booking       Booking       @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  customer      User          @relation("ReviewCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  workerProfile WorkerProfile @relation("ReviewWorker", fields: [workerProfileId], references: [id], onDelete: Cascade)
 
-  createdAt   DateTime      @default(now())
-  updatedAt   DateTime      @updatedAt
-
-  @@index([workerId, status])
+  @@index([workerProfileId, createdAt])
+  @@map("booking_reviews")
 }
 
-// M6: Emergency Worker SOS Incidents
-model WorkerSosIncident {
-  id         String      @id @default(uuid())
-  workerId   String
-  worker     User        @relation(fields: [workerId], references: [id])
+model BookingCancellation {
+  id              String   @id @default(uuid())
+  bookingId       String   @unique
+  cancelledById   String
+  cancelledByRole String
+  reason          String
+  cancellationFee Int      @default(0)
+  refundAmount    Int      @default(0)
+  refundStatus    String   @default("NONE")
+  createdAt       DateTime @default(now())
 
-  bookingId  String?
-  booking    Booking?    @relation(fields: [bookingId], references: [id])
+  booking     Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  cancelledBy User    @relation(fields: [cancelledById], references: [id], onDelete: Restrict)
 
-  latitude   Float?
-  longitude  Float?
-  severity   SosSeverity @default(HIGH)
-  status     SosStatus   @default(ACTIVE)
-  adminNote  String?
-  resolvedAt DateTime?
+  @@map("booking_cancellations")
+}
 
-  createdAt  DateTime    @default(now())
-  updatedAt  DateTime    @updatedAt
+model SupportComplaint {
+  id              String    @id @default(uuid())
+  complaintCode   String    @unique
+  bookingId       String?
+  reporterId      String
+  againstWorkerId String?
+  category        String
+  priority        String    @default("MEDIUM")
+  subject         String
+  description     String
+  status          String    @default("OPEN")
+  resolutionNote  String?
+  resolvedById    String?
+  resolvedAt      DateTime?
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  booking       Booking?       @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  reporter      User           @relation("ComplaintReporter", fields: [reporterId], references: [id], onDelete: Restrict)
+  againstWorker WorkerProfile? @relation("ComplaintWorker", fields: [againstWorkerId], references: [id], onDelete: SetNull)
+  resolvedBy    User?          @relation("ComplaintResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
 
   @@index([status, createdAt])
+  @@index([reporterId])
+  @@map("support_complaints")
 }
 
-// M6: Worker Skill Certifications
-model WorkerCertification {
-  id              String        @id @default(uuid())
+model AssessmentCentre {
+  id        String   @id @default(uuid())
+  name      String
+  city      String
+  address   String
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  appointments AssessmentAppointment[]
+
+  @@unique([name, city])
+  @@map("assessment_centres")
+}
+
+model WorkerSkillApplication {
+  id                 String            @id @default(uuid())
+  applicationCode    String            @unique
+  workerProfileId    String
+  skillId            String
+  experienceYears    Int               @default(0)
+  experienceNotes    String?
+  status             ApplicationStatus @default(SUBMITTED)
+  adminInstructions  String?
+  infoRequestMessage String?
+  workerInfoResponse String?
+  rejectionReason    String?
+  submittedAt        DateTime          @default(now())
+  reviewedById       String?
+  reviewedAt         DateTime?
+  updatedAt          DateTime          @updatedAt
+
+  workerProfile     WorkerProfile           @relation(fields: [workerProfileId], references: [id], onDelete: Cascade)
+  skill             ServiceSkill            @relation(fields: [skillId], references: [id], onDelete: Restrict)
+  reviewedBy        User?                   @relation("ApplicationReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  appointments      AssessmentAppointment[]
+  assessmentResults AssessmentResult[]
+  approvedSkill     WorkerApprovedSkill?
+
+  @@unique([workerProfileId, skillId])
+  @@index([status, submittedAt])
+  @@index([workerProfileId, status])
+  @@map("worker_skill_applications")
+}
+
+model AssessmentAppointment {
+  id                 String            @id @default(uuid())
+  applicationId      String
+  workerProfileId    String
+  skillId            String
+  centreId           String
+  assessorId         String
+  scheduledDate      DateTime
+  startTime          DateTime
+  endTime            DateTime
+  status             AppointmentStatus @default(SCHEDULED)
+  instructions       String?
+  rescheduleCount    Int               @default(0)
+  rescheduleHistory  Json?
+  cancellationReason String?
+  attendanceStatus   AttendanceStatus  @default(PENDING)
+  attendanceMarkedAt DateTime?
+  createdById        String
+  createdAt          DateTime          @default(now())
+  updatedAt          DateTime          @updatedAt
+
+  application      WorkerSkillApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  workerProfile    WorkerProfile          @relation(fields: [workerProfileId], references: [id], onDelete: Cascade)
+  skill            ServiceSkill           @relation(fields: [skillId], references: [id], onDelete: Restrict)
+  centre           AssessmentCentre       @relation(fields: [centreId], references: [id], onDelete: Restrict)
+  assessor         User                   @relation("AssessmentAssessor", fields: [assessorId], references: [id], onDelete: Restrict)
+  createdBy        User                   @relation("AppointmentCreator", fields: [createdById], references: [id], onDelete: Restrict)
+  assessmentResult AssessmentResult?
+
+  @@index([assessorId, startTime, endTime])
+  @@index([centreId, startTime, endTime])
+  @@index([workerProfileId, status])
+  @@index([applicationId])
+  @@map("assessment_appointments")
+}
+
+model AssessmentResult {
+  id                    String            @id @default(uuid())
+  applicationId         String
+  appointmentId         String?           @unique
+  workerProfileId       String
+  skillId               String
+  assessorId            String
+  assessedAt            DateTime          @default(now())
+  attendance            AttendanceStatus  @default(PRESENT)
+  practicalObservations String
+  safetyScore           Int
+  qualityScore          Int
+  technicalScore        Int
+  skillCriteriaScores   Json?
+  outcome               AssessmentOutcome
+  assignedLevel         WorkerLevel?
+  approvalDecision      ApprovalDecision
+  trainingRequired      Boolean           @default(false)
+  trainingNotes         String?
+  retestRequired        Boolean           @default(false)
+  adminNotes            String?
+  attemptNumber         Int               @default(1)
+  createdAt             DateTime          @default(now())
+
+  application   WorkerSkillApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  appointment   AssessmentAppointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  workerProfile WorkerProfile          @relation(fields: [workerProfileId], references: [id], onDelete: Cascade)
+  skill         ServiceSkill           @relation(fields: [skillId], references: [id], onDelete: Restrict)
+  assessor      User                   @relation("ResultAssessor", fields: [assessorId], references: [id], onDelete: Restrict)
+  levelHistory  WorkerLevelHistory[]
+
+  @@index([applicationId, attemptNumber])
+  @@index([workerProfileId, skillId])
+  @@map("assessment_results")
+}
+
+model WorkerApprovedSkill {
+  id                      String              @id @default(uuid())
+  workerProfileId         String
+  skillId                 String
+  applicationId           String              @unique
+  currentLevel            WorkerLevel
+  approvalStatus          SkillApprovalStatus @default(ACTIVE)
+  supervisedJobsRequired  Int                 @default(0)
+  supervisedJobsCompleted Int                 @default(0)
+  trainingCompleted       Boolean             @default(false)
+  mentorNotes             String?
+  approvedById            String
+  approvedAt              DateTime            @default(now())
+  createdAt               DateTime            @default(now())
+  updatedAt               DateTime            @updatedAt
+
+  workerProfile WorkerProfile          @relation(fields: [workerProfileId], references: [id], onDelete: Cascade)
+  skill         ServiceSkill           @relation(fields: [skillId], references: [id], onDelete: Restrict)
+  application   WorkerSkillApplication @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  approvedBy    User                   @relation("SkillApprover", fields: [approvedById], references: [id], onDelete: Restrict)
+
+  @@unique([workerProfileId, skillId])
+  @@index([workerProfileId, approvalStatus])
+  @@map("worker_approved_skills")
+}
+
+model WorkerTrainingProgress {
+  id              String         @id @default(uuid())
   workerProfileId String
-  workerProfile   WorkerProfile @relation(fields: [workerProfileId], references: [id], onDelete: Cascade)
+  skillId         String?
+  moduleCode      String
+  moduleTitle     String
+  categorySlug    String?
+  status          TrainingStatus @default(ASSIGNED)
+  assignedById    String?
+  completedAt     DateTime?
+  certificateCode String?        @unique
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
 
-  moduleName      String
-  score           Int           @default(100)
-  certificateCode String        @unique
-  issuedAt        DateTime      @default(now())
+  workerProfile WorkerProfile @relation(fields: [workerProfileId], references: [id], onDelete: Cascade)
+  skill         ServiceSkill? @relation(fields: [skillId], references: [id], onDelete: SetNull)
+  assignedBy    User?         @relation("TrainingAssigner", fields: [assignedById], references: [id], onDelete: SetNull)
 
-  @@index([workerProfileId])
+  @@unique([workerProfileId, moduleCode])
+  @@index([workerProfileId, status])
+  @@map("worker_training_progress")
 }
 
-// M6: Worker-to-Customer Reviews (Two-way Rating)
-model WorkerCustomerRating {
-  id         String   @id @default(uuid())
-  bookingId  String   @unique
-  booking    Booking  @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+model WorkerLevelHistory {
+  id                 String       @id @default(uuid())
+  workerProfileId    String
+  skillId            String
+  previousLevel      WorkerLevel?
+  newLevel           WorkerLevel
+  reason             String
+  changedById        String
+  assessmentResultId String?
+  createdAt          DateTime     @default(now())
 
-  workerId   String
-  worker     User     @relation("WorkerGivesRating", fields: [workerId], references: [id])
+  workerProfile    WorkerProfile     @relation(fields: [workerProfileId], references: [id], onDelete: Cascade)
+  skill            ServiceSkill      @relation(fields: [skillId], references: [id], onDelete: Restrict)
+  changedBy        User              @relation("LevelChanger", fields: [changedById], references: [id], onDelete: Restrict)
+  assessmentResult AssessmentResult? @relation(fields: [assessmentResultId], references: [id], onDelete: SetNull)
 
-  customerId String
-  customer   User     @relation("CustomerGetsRating", fields: [customerId], references: [id])
-
-  rating     Int      // 1 to 5
-  tags       String[] @default([])
-  comment    String?
-
-  createdAt  DateTime @default(now())
-
-  @@index([customerId])
-  @@index([workerId])
-}
-
-// ==========================================
-// 10. PARTNERS, NOTIFICATIONS & SYSTEM LOGS (POSTGRES UNIFICATION)
-// ==========================================
-
-enum PartnerType {
-  NGO
-  GOVERNMENT
-  CORPORATE
-  SOCIETY
-  OTHER
-}
-
-enum PartnershipType {
-  TRAINING
-  EMPLOYMENT
-  SERVICE_PROVIDER
-  BULK_CLIENT
-  SOCIAL_IMPACT
-}
-
-enum PartnerStatus {
-  ACTIVE
-  INACTIVE
-  PENDING
-}
-
-model Partner {
-  id              String          @id @default(uuid())
-  name            String
-  type            PartnerType     @default(OTHER)
-  contactPerson   String
-  email           String
-  phone           String?
-  description     String?
-  website         String?
-  address         String?
-  city            String?
-  partnershipType PartnershipType @default(SERVICE_PROVIDER)
-  status          PartnerStatus   @default(PENDING)
-  startDate       DateTime?
-  logo            String?
-  linkedUserId    String?
-  linkedUser      User?           @relation(fields: [linkedUserId], references: [id])
-  createdAt       DateTime        @default(now())
-  updatedAt       DateTime        @updatedAt
-
-  @@index([status, type])
-}
-
-enum NotificationType {
-  BROADCAST
-  PERSONAL
-  BOOKING_UPDATE
-  PROMOTION
-  ALERT
-  SYSTEM
-}
-
-enum NotificationAudience {
-  ALL
-  CUSTOMERS
-  WORKERS
-  B2B
-  SPECIFIC
+  @@index([workerProfileId, skillId, createdAt])
+  @@map("worker_level_history")
 }
 
 model Notification {
-  id             String               @id @default(uuid())
-  title          String
-  message        String
-  type           NotificationType     @default(PERSONAL)
-  targetAudience NotificationAudience @default(ALL)
-  targetUsers    String[]             @default([]) // user IDs
-  readBy         String[]             @default([]) // user IDs
-  sentById       String?
-  sentBy         User?                @relation("SentNotifications", fields: [sentById], references: [id])
-  isActive       Boolean              @default(true)
-  expiresAt      DateTime?
-  createdAt      DateTime             @default(now())
-  updatedAt      DateTime             @updatedAt
-
-  @@index([targetAudience, isActive])
-}
-
-// ==========================================
-// WORKER DUTY ACTIVITY SESSIONS
-// ==========================================
-model WorkerDutySession {
-  id              String     @id @default(uuid())
-  workerId        String
-  worker          User       @relation("WorkerDutySessions", fields: [workerId], references: [id], onDelete: Cascade)
-  startedAt       DateTime   @default(now())
-  endedAt         DateTime?
-  status          DutyStatus @default(ONLINE)
-  durationSeconds Int        @default(0)
-  jobsCompleted   Int        @default(0)
-  earnings        Float      @default(0)
-  createdAt       DateTime   @default(now())
-  updatedAt       DateTime   @updatedAt
-
-  @@index([workerId, startedAt])
-}
-
-model ActivityLog {
-  id         String   @id @default(uuid())
-  userId     String?
-  role       String?
-  action     String
-  module     String?
-  targetId   String?
-  targetRef  String?
-  duration   Int?
-  device     String?
-  platform   String?
-  browser    String?
-  userAgent  String?
-  country    String?
-  city       String?
-  requestId  String?
-  ipAddress  String?
-  timestamp  DateTime @default(now())
-
-  @@index([userId, timestamp])
-  @@index([action, module])
-}
-
-model EventLog {
-  id            String   @id @default(uuid())
-  eventId       String   @unique
-  eventType     String
-  entityType    String
-  entityId      String?
-  actorId       String?
-  actorRole     String?
-  bookingId     String?
-  serviceId     String?
-  customerId    String?
-  workerId      String?
-  timestamp     DateTime @default(now())
-  previousState String?
-  currentState  String?
-  metadata      Json?    @default("{}")
-  requestId     String?
-  ipAddress     String?
-  userAgent     String?
-
-  @@index([eventType, entityType])
-  @@index([bookingId])
-  @@index([timestamp])
-}
-
-model AIAnalysis {
-  id          String   @id @default(uuid())
-  analysisId  String   @unique
-  requestId   String?
-  provider    String   @default("gemini")
-  model       String   @default("gemini-2.0-flash")
-  feature     String
+  id          String               @id @default(uuid())
+  userId      String
+  type        String
+  title       String
+  message     String
+  metadata    Json?
+  channel     NotificationChannel  @default(IN_APP)
+  priority    NotificationPriority @default(NORMAL)
   bookingId   String?
-  customerId  String?
-  workerId    String?
-  language    String   @default("English")
-  imageHash   String?
-  rawResponse Json?
-  result      Json?
-  createdAt   DateTime @default(now())
+  category    String?
+  actionUrl   String?
+  expiresAt   DateTime?
+  dismissedAt DateTime?
+  isRead      Boolean              @default(false)
+  readAt      DateTime?
+  createdAt   DateTime             @default(now())
 
-  @@index([analysisId])
-  @@index([feature, createdAt])
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, isRead, createdAt])
+  @@index([bookingId])
+  @@map("notifications")
 }
 
-model DocumentHistory {
+model AdminAuditLog {
   id            String   @id @default(uuid())
-  collection    String
-  documentId    String
-  version       Int
-  changedFields String[] @default([])
-  oldValues     Json?    @default("{}")
-  newValues     Json?    @default("{}")
-  snapshot      Json?    @default("{}")
-  changedById   String?
-  changedByRole String?
-  changeReason  String?
-  timestamp     DateTime @default(now())
+  adminId       String
+  action        String
+  targetType    String
+  targetId      String
+  previousState Json?
+  newState      Json?
+  note          String?
+  createdAt     DateTime @default(now())
 
-  @@index([collection, documentId])
+  admin User @relation("AuditAdmin", fields: [adminId], references: [id], onDelete: Restrict)
+
+  @@index([targetType, targetId, createdAt])
+  @@index([adminId, createdAt])
+  @@map("admin_audit_logs")
 }
 
-model AnalyticsRecord {
-  id         String   @id @default(uuid())
-  metricType String   // 'CUSTOMER_METRIC', 'WORKER_METRIC', 'TRUST_PROFILE', 'DEMAND_HISTORY', etc.
-  entityId   String?
-  data       Json
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
+model CustomerSavedAddress {
+  id               String   @id @default(uuid())
+  userId           String
+  label            String   @default("Home")
+  houseNumber      String?
+  streetArea       String?
+  city             String
+  state            String?
+  pinCode          String?
+  landmark         String?
+  formattedAddress String
+  latitude         Float
+  longitude        Float
+  isDefault        Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
 
-  @@index([metricType, entityId])
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("customer_saved_addresses")
 }

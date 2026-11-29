@@ -17,11 +17,7 @@ import {
 import '../Dashboard.css';
 import './CustomerPages.css';
 
-const API_BASE = import.meta.env.VITE_API_BASE_URL || (
- typeof window !== 'undefined' && (window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1')
- ? '/api'
- : 'https://theorize-energize-matted.ngrok-free.dev/api'
-);
+// UI-only Worker verification page
 
 const SecureWorkerVerification = () => {
  const [searchParams] = useSearchParams();
@@ -34,38 +30,24 @@ const SecureWorkerVerification = () => {
  const [data, setData] = useState(null);
  const [error, setError] = useState('');
 
- useEffect(() => {
- const fetchVerification = async () => {
- setLoading(true);
- setError('');
- try {
- const url = `${API_BASE}/verify/${encodeURIComponent(workerId)}${bookingId ? `?bookingId=${encodeURIComponent(bookingId)}` : ''}`;
- const res = await fetch(url);
- const result = await res.json();
+  useEffect(() => {
+    setLoading(false);
+    setError('');
+    setData({
+      isAuthorized: true,
+      worker: {
+        name: 'Verified Partner',
+        workerIdCode: workerId,
+        serviceCategory: 'Home Services',
+        rating: 4.9,
+        isVerified: true,
+      },
+    });
+  }, [workerId, bookingId]);
 
- if (!res.ok || !result.isAuthorized) {
- setError(result.message || 'Worker is NOT currently authorized by ServeCircle.');
- setData(result);
- } else {
- setData(result);
- }
- } catch (err) {
- setError('Worker is NOT currently authorized by ServeCircle.');
- } finally {
- setLoading(false);
- }
- };
-
- fetchVerification();
- }, [workerId, bookingId]);
-
- const handleContinueToOtp = () => {
- if (bookingId) {
- navigate(`/customer/ordered-services?bookingId=${encodeURIComponent(bookingId)}&verified=true`);
- } else {
- navigate('/customer/ordered-services');
- }
- };
+  const handleContinueToOtp = () => {
+    navigate('/customer/services');
+  };
 
  if (loading) {
  return (

@@ -1,0 +1,457 @@
+import crypto from 'node:crypto';
+import { Router } from 'express';
+import rateLimit from 'express-rate-limit';
+import { z } from 'zod';
+import {
+  BookingMode,
+  BookingStatus,
+  DemoPaymentMethod,
+  UserRole,
+  WorkerLevel,
+} from '@prisma/client';
+import { prisma } from '../lib/prisma.js';
+import { AppError, asyncHandler } from '../lib/errors.js';
+import { requireAuth, requireRole } from '../middleware/auth.js';
+import { env } from '../config/env.js';
+import {
+  cancelBooking,
+  createBooking,
+  reassignOrRescheduleAdvanceBooking,
+} from '../services/bookingService.js';
+import {
+  decideExtraWorkQuotation,
+  decryptOtpForCustomer,
+  regenerateBookingOtp,
+  submitBookingReview,
+} from '../services/executionService.js';
+import { processDemoPayment } from '../services/paymentService.js';
+
+export const bookingRouter = Router();
+
+bookingRouter.use(requireAuth);
+
+const bookingCreateLimiter = rateLimit({
+  windowMs: 60 * 1000,
+  max: env.nodeEnv === 'test' ? 500 : 20,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many booking requests. Please wait a moment.', code: 'RATE_LIMITED' },
+});
+
+const createBookingSchema = z.object({
+  serviceSlugOrId: z.string().min(1),
+  bookingMode: z.nativeEnum(BookingMode),
+  serviceTier: z.enum(['standard', 'premium']).optional(),
+  city: z.string().trim().min(2).max(80),
+  address: z.string().trim().min(4).max(300),
+  landmark: z.string().trim().max(150).optional(),
+  addressComponents: z.record(z.string(), z.unknown()).optional(),
+  addressConfirmed: z.boolean().optional(),
+  latitude: z.number().min(-90).max(90).optional(),
+  longitude: z.number().min(-180).max(180).optional(),
+  problemDescription: z.string().trim().min(3).max(1500),
+  serviceRequirements: z.record(z.string(), z.unknown()).optional(),
+  requirementsDelta: z.number().min(0).max(100000).optional(),
+  scheduledStartAt: z.string().datetime().optional(),
+  preferredWorkerLevel: z.nativeEnum(WorkerLevel).nullable().optional(),
+  preferredWorkerId: z.string().uuid().optional(),
+  idempotencyKey: z.string().trim().min(6).max(120).optional(),
+});
+
+function sanitizeBookingForViewer(booking: any, viewerId: string, viewerRole: UserRole) {
+  const isAdmin = viewerRole === UserRole.ADMIN;
+  const isCustomer = booking.customerId === viewerId;
+  const isAssignedWorker = booking.assignedWorker?.userId === viewerId;
+
+  const showWorkerContact = isAdmin || isAssignedWorker || (isCustomer && booking.workerContactUnlocked);
+  const showCustomerContact = isAdmin || isCustomer || (isAssignedWorker && booking.customerContactUnlocked);
+
+  let otpPlain: string | null = null;
+  if (
+    isCustomer &&
+    booking.status === BookingStatus.ARRIVED &&
+    booking.otpRecord &&
+    !booking.otpRecord.verifiedAt &&
+    booking.otpRecord.otpEncrypted
+  ) {
+    try {
+      otpPlain = decryptOtpForCustomer(booking.otpRecord.otpEncrypted);
+    } catch {
+      otpPlain = null;
+    }
+  }
+
+  const activeTrackingStatuses: BookingStatus[] = [
+    BookingStatus.ACCEPTED,
+    BookingStatus.CONFIRMED,
+    BookingStatus.EN_ROUTE,
+    BookingStatus.ARRIVED,
+    BookingStatus.OTP_VERIFIED,
+    BookingStatus.IN_PROGRESS,
+  ];
+  const canSeeLiveWorkerLocation =
+    (isCustomer || isAdmin) &&
+    Boolean(booking.assignedWorker) &&
+    activeTrackingStatuses.includes(booking.status);
+
+  let workerLiveLocation: {
+    status: 'LIVE' | 'UNAVAILABLE';
+    latitude: number | null;
+    longitude: number | null;
+    accuracyM: number | null;
+    updatedAt: string | null;
+  } | null = null;
+
+  if (canSeeLiveWorkerLocation && booking.assignedWorker) {
+    const w = booking.assignedWorker;
+    const freshLoc =
+      w.latitude != null &&
+      w.longitude != null &&
+      w.locationPermissionState !== 'denied' &&
+      w.locationPermissionState !== 'unavailable' &&
+      w.locationUpdatedAt &&
+      Date.now() - new Date(w.locationUpdatedAt).getTime() <= 180_000;
+
+    workerLiveLocation = freshLoc
+      ? {
+          status: 'LIVE',
+          latitude: w.latitude,
+          longitude: w.longitude,
+          accuracyM: w.locationAccuracyM ?? null,
+          updatedAt: new Date(w.locationUpdatedAt).toISOString(),
+        }
+      : {
+          status: 'UNAVAILABLE',
+          latitude: null,
+          longitude: null,
+          accuracyM: null,
+          updatedAt: w.locationUpdatedAt ? new Date(w.locationUpdatedAt).toISOString() : null,
+        };
+  }
+
+  return {
+    ...booking,
+    workerLiveLocation,
+    otpRecord: booking.otpRecord
+      ? {
+          expiresAt: booking.otpRecord.expiresAt,
+          verifiedAt: booking.otpRecord.verifiedAt,
+          attempts: booking.otpRecord.attempts,
+          maxAttempts: booking.otpRecord.maxAttempts,
+          lockedUntil: booking.otpRecord.lockedUntil,
+          otp: otpPlain,
+        }
+      : null,
+    customer: booking.customer
+      ? {
+          id: booking.customer.id,
+          fullName: booking.customer.fullName,
+          phone: showCustomerContact ? booking.customer.phone : null,
+        }
+      : undefined,
+    assignedWorker: booking.assignedWorker
+      ? {
+          id: booking.assignedWorker.id,
+          workerCode: booking.assignedWorker.workerCode,
+          ratingAvg: booking.assignedWorker.ratingAvg,
+          ratingCount: booking.assignedWorker.ratingCount,
+          completedBookingsCount: booking.assignedWorker.completedBookingsCount,
+          user: booking.assignedWorker.user
+            ? {
+                id: booking.assignedWorker.user.id,
+                fullName: booking.assignedWorker.user.fullName,
+                phone: showWorkerContact ? booking.assignedWorker.user.phone : null,
+              }
+            : undefined,
+        }
+      : null,
+  };
+}
+
+bookingRouter.post(
+  '/',
+  requireRole(UserRole.CUSTOMER, UserRole.B2B),
+  bookingCreateLimiter,
+  asyncHandler(async (req, res) => {
+    const data = createBookingSchema.parse(req.body);
+    const result = await createBooking(req.auth!.userId, data);
+    const sanitized = sanitizeBookingForViewer(result.booking, req.auth!.userId, req.auth!.role);
+    res.status(result.deduplicated ? 200 : 201).json({
+      booking: sanitized,
+      deduplicated: result.deduplicated,
+    });
+  })
+);
+
+bookingRouter.get(
+  '/',
+  requireRole(UserRole.CUSTOMER, UserRole.B2B),
+  asyncHandler(async (req, res) => {
+    const bookings = await prisma.booking.findMany({
+      where: { customerId: req.auth!.userId },
+      include: {
+        service: true,
+        category: true,
+        requiredSkill: true,
+        assignedWorker: {
+          include: { user: { select: { id: true, fullName: true, phone: true } } },
+        },
+        matchingSession: true,
+        otpRecord: true,
+        quotations: { orderBy: { version: 'desc' } },
+        proofs: { orderBy: { createdAt: 'asc' } },
+        payments: { orderBy: { createdAt: 'desc' } },
+        review: true,
+        cancellation: true,
+        statusHistory: { orderBy: { createdAt: 'asc' } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    res.json({
+      bookings: bookings.map((b) => sanitizeBookingForViewer(b, req.auth!.userId, req.auth!.role)),
+    });
+  })
+);
+
+// Complaints (placed before /:id so 'complaints' isn't captured as :id)
+bookingRouter.get(
+  '/complaints/mine',
+  asyncHandler(async (req, res) => {
+    const complaints = await prisma.supportComplaint.findMany({
+      where: { reporterId: req.auth!.userId },
+      include: {
+        booking: { select: { id: true, bookingCode: true, service: { select: { name: true } } } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json({ complaints });
+  })
+);
+
+const complaintSchema = z.object({
+  bookingId: z.string().uuid().optional(),
+  category: z.string().trim().min(2).max(60),
+  priority: z.enum(['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']).default('MEDIUM'),
+  subject: z.string().trim().min(4).max(150),
+  description: z.string().trim().min(5).max(2000),
+});
+
+bookingRouter.post(
+  '/complaints',
+  asyncHandler(async (req, res) => {
+    const data = complaintSchema.parse(req.body);
+    let againstWorkerId: string | null = null;
+    if (data.bookingId) {
+      const b = await prisma.booking.findUnique({ where: { id: data.bookingId } });
+      if (!b) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
+      againstWorkerId = b.assignedWorkerId ?? null;
+    }
+
+    const complaint = await prisma.supportComplaint.create({
+      data: {
+        complaintCode: `CMP-${new Date().getFullYear()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`,
+        bookingId: data.bookingId ?? null,
+        reporterId: req.auth!.userId,
+        againstWorkerId,
+        category: data.category,
+        priority: data.priority,
+        subject: data.subject,
+        description: data.description,
+      },
+    });
+    res.status(201).json({ complaint });
+  })
+);
+
+bookingRouter.get(
+  '/:id',
+  asyncHandler(async (req, res) => {
+    const bookingId = String(req.params.id);
+    const booking = await prisma.booking.findUnique({
+      where: { id: bookingId },
+      include: {
+        service: true,
+        category: true,
+        requiredSkill: true,
+        customer: { select: { id: true, fullName: true, phone: true } },
+        assignedWorker: {
+          include: { user: { select: { id: true, fullName: true, phone: true } } },
+        },
+        supervisedJunior: {
+          include: { user: { select: { id: true, fullName: true } } },
+        },
+        matchingSession: true,
+        otpRecord: true,
+        quotations: { orderBy: { version: 'desc' } },
+        proofs: { orderBy: { createdAt: 'asc' } },
+        payments: { orderBy: { createdAt: 'desc' } },
+        earningLedger: true,
+        review: true,
+        cancellation: true,
+        statusHistory: { orderBy: { createdAt: 'asc' } },
+      },
+    });
+
+    if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
+    const isAllowed =
+      req.auth!.role === UserRole.ADMIN ||
+      booking.customerId === req.auth!.userId ||
+      booking.assignedWorker?.userId === req.auth!.userId;
+    if (!isAllowed) {
+      throw new AppError(403, 'You do not have permission to view this booking', 'FORBIDDEN');
+    }
+
+    res.json({ booking: sanitizeBookingForViewer(booking, req.auth!.userId, req.auth!.role) });
+  })
+);
+
+bookingRouter.post(
+  '/:id/cancel',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({ reason: z.string().trim().min(3).max(500).default('Cancelled by user') });
+    const { reason } = schema.parse(req.body || {});
+    const updated = await cancelBooking({
+      bookingId: String(req.params.id),
+      actorId: req.auth!.userId,
+      actorRole: req.auth!.role,
+      reason,
+    });
+    res.json({ booking: updated });
+  })
+);
+
+bookingRouter.post(
+  '/:id/reassign',
+  requireRole(UserRole.CUSTOMER, UserRole.B2B, UserRole.ADMIN),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      scheduledStartAt: z.string().datetime().optional(),
+      targetWorkerId: z.string().uuid().optional(),
+    });
+    const data = schema.parse(req.body || {});
+    const updated = await reassignOrRescheduleAdvanceBooking({
+      bookingId: String(req.params.id),
+      actorId: req.auth!.userId,
+      actorRole: req.auth!.role,
+      scheduledStartAt: data.scheduledStartAt,
+      targetWorkerId: data.targetWorkerId,
+    });
+    res.json({ booking: updated });
+  })
+);
+
+bookingRouter.post(
+  '/:id/convert-to-advance',
+  requireRole(UserRole.CUSTOMER, UserRole.B2B),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      scheduledStartAt: z.string().datetime(),
+      preferredWorkerId: z.string().uuid().optional(),
+    });
+    const data = schema.parse(req.body);
+    const oldBooking = await prisma.booking.findUnique({
+      where: { id: String(req.params.id) },
+      include: { service: true },
+    });
+    if (!oldBooking || oldBooking.customerId !== req.auth!.userId) {
+      throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
+    }
+    if (oldBooking.bookingMode !== BookingMode.FAST || oldBooking.status !== BookingStatus.NO_WORKER_FOUND) {
+      throw new AppError(409, 'Only expired FAST bookings can be converted explicitly to ADVANCE', 'INVALID_STATE');
+    }
+
+    const result = await createBooking(req.auth!.userId, {
+      serviceSlugOrId: oldBooking.serviceId,
+      bookingMode: BookingMode.ADVANCE,
+      serviceTier: oldBooking.serviceTier === 'premium' ? 'premium' : 'standard',
+      city: oldBooking.city,
+      address: oldBooking.address,
+      landmark: oldBooking.landmark ?? undefined,
+      latitude: oldBooking.latitude,
+      longitude: oldBooking.longitude,
+      problemDescription: oldBooking.problemDescription,
+      serviceRequirements: (oldBooking.serviceRequirements as Record<string, unknown>) ?? undefined,
+      requirementsDelta: oldBooking.requirementsDelta,
+      scheduledStartAt: data.scheduledStartAt,
+      preferredWorkerId: data.preferredWorkerId,
+    });
+
+    res.status(201).json({
+      booking: sanitizeBookingForViewer(result.booking, req.auth!.userId, req.auth!.role),
+      previousBookingCode: oldBooking.bookingCode,
+    });
+  })
+);
+
+bookingRouter.post(
+  '/:id/otp/regenerate',
+  requireRole(UserRole.CUSTOMER, UserRole.B2B),
+  asyncHandler(async (req, res) => {
+    const result = await regenerateBookingOtp(req.auth!.userId, String(req.params.id));
+    res.json(result);
+  })
+);
+
+bookingRouter.post(
+  '/:id/quotations/:quoteId/decide',
+  requireRole(UserRole.CUSTOMER, UserRole.B2B),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      decision: z.enum(['APPROVED', 'REJECTED']),
+      note: z.string().trim().max(500).optional(),
+    });
+    const data = schema.parse(req.body);
+    const quotation = await decideExtraWorkQuotation({
+      customerId: req.auth!.userId,
+      bookingId: String(req.params.id),
+      quotationId: String(req.params.quoteId),
+      decision: data.decision,
+      note: data.note,
+    });
+    res.json({ quotation });
+  })
+);
+
+bookingRouter.post(
+  '/:id/demo-payment',
+  requireRole(UserRole.CUSTOMER, UserRole.B2B),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      method: z.nativeEnum(DemoPaymentMethod),
+      simulateOutcome: z.enum(['SUCCESS', 'FAIL']).default('SUCCESS'),
+      failureReason: z.string().trim().max(300).optional(),
+    });
+    const data = schema.parse(req.body);
+    const result = await processDemoPayment({
+      customerId: req.auth!.userId,
+      bookingId: String(req.params.id),
+      method: data.method,
+      simulateOutcome: data.simulateOutcome,
+      failureReason: data.failureReason,
+    });
+    res.json({
+      isDemo: true,
+      ...result,
+    });
+  })
+);
+
+bookingRouter.post(
+  '/:id/review',
+  requireRole(UserRole.CUSTOMER, UserRole.B2B),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      rating: z.number().int().min(1).max(5),
+      comment: z.string().trim().max(1000).optional(),
+    });
+    const data = schema.parse(req.body);
+    const review = await submitBookingReview({
+      customerId: req.auth!.userId,
+      bookingId: String(req.params.id),
+      rating: data.rating,
+      comment: data.comment,
+    });
+    res.status(201).json({ review });
+  })
+);

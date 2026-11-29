@@ -1,18 +1,15 @@
-import { useEffect, useState } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useState } from 'react';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import {
- HiOutlineArrowRight,
- HiOutlineEnvelope,
- HiOutlineLockClosed,
- HiOutlineExclamationCircle,
- HiOutlineUser,
- HiOutlineBriefcase,
- HiOutlineShieldCheck,
- HiOutlineBuildingOffice2,
- HiOutlineCheckCircle,
- HiOutlineSparkles,
- HiOutlineMapPin,
- HiOutlineCreditCard,
+  HiOutlineArrowRight,
+  HiOutlineUser,
+  HiOutlineBriefcase,
+  HiOutlineShieldCheck,
+  HiOutlineBuildingOffice2,
+  HiOutlineEnvelope,
+  HiOutlineLockClosed,
+  HiOutlineEye,
+  HiOutlineEyeSlash,
 } from 'react-icons/hi2';
 import { useTranslation } from 'react-i18next';
 import { requestAuth, roleHome, saveSession } from '../../utils/authSession.js';
@@ -20,672 +17,375 @@ import { setWorkerSession } from '../worker/workerApi.js';
 import LanguageToggle from '../../components/LanguageToggle';
 import './AuthPages.css';
 
-// ── 5 Customer Accounts ─────────────────────────────────────────────
-const CUSTOMER_OPTIONS = [
- { name: 'Rahul Shah', email: 'rahul.shah@gmail.com', password: 'customer123', balance: '₹2,450' },
- { name: 'Priya Patel', email: 'priya.patel@gmail.com', password: 'customer123', balance: '₹1,800' },
- { name: 'Amit Mehta', email: 'amit.mehta@gmail.com', password: 'customer123', balance: '₹3,200' },
- { name: 'Neha Desai', email: 'neha.desai@gmail.com', password: 'customer123', balance: '₹950' },
- { name: 'Krunal Joshi', email: 'krunal.joshi@gmail.com', password: 'customer123', balance: '₹4,100' },
-];
-
-// ── 19 Worker Accounts (All 19 Services) ────────────────────────────
-const WORKER_OPTIONS = [
- { num: 1, service: 'Home Repairs', email: 'homerepairs.worker@gmail.com', password: 'worker123' },
- { num: 2, service: 'Vehicle Services', email: 'vehicleservices.worker@gmail.com', password: 'worker123' },
- { num: 3, service: 'Cleaning & Hygiene', email: 'cleaninghygiene.worker@gmail.com', password: 'worker123' },
- { num: 4, service: 'Home IT & Smart Devices', email: 'homeit.worker@gmail.com', password: 'worker123' },
- { num: 5, service: 'Care & Family', email: 'carefamily.worker@gmail.com', password: 'worker123' },
- { num: 6, service: 'Utility & Daily Help', email: 'dailyhelp.worker@gmail.com', password: 'worker123' },
- { num: 7, service: 'Learning & Support', email: 'learningsupport.worker@gmail.com', password: 'worker123' },
- { num: 8, service: 'Property & Society', email: 'propertysociety.worker@gmail.com', password: 'worker123' },
- { num: 9, service: 'Seasonal & Festive', email: 'seasonalworker@gmail.com', password: 'worker123' },
- { num: 10, service: 'Furniture & Decor', email: 'furnituredecor.worker@gmail.com', password: 'worker123' },
- { num: 11, service: 'Garden & Outdoor', email: 'gardenoutdoor.worker@gmail.com', password: 'worker123' },
- { num: 12, service: 'Packers & Movers', email: 'packersmovers.worker@gmail.com', password: 'worker123' },
- { num: 13, service: 'Health & Wellness', email: 'healthwellness.worker@gmail.com', password: 'worker123' },
- { num: 14, service: 'Kids & Elderly Care', email: 'familycare.worker@gmail.com', password: 'worker123' },
- { num: 15, service: 'Pet Services', email: 'petservices.worker@gmail.com', password: 'worker123' },
- { num: 16, service: 'Food Kitchen', email: 'foodkitchen.worker@gmail.com', password: 'worker123' },
- { num: 17, service: 'Travel & Commute', email: 'travelcommute.worker@gmail.com', password: 'worker123' },
- { num: 18, service: 'Society Management', email: 'societymanagement.worker@gmail.com', password: 'worker123' },
- { num: 19, service: 'Events Hub', email: 'eventshub.worker@gmail.com', password: 'worker123' },
-];
-
-const ADMIN_OPTION = { name: 'Admin', email: 'admin2@gmail.com', password: 'Admin@123' };
-const B2B_OPTION = { name: 'B2B Partner', email: 'b2b@gmail.com', password: 'B2B@123' };
+const ROLE_CARDS = {
+  customer: {
+    title: 'Customer Portal',
+    desc: 'Browse 110+ home & lifestyle services across 19 categories.',
+    points: [
+      'Explore all services with transparent pricing',
+      'Track bookings and verified professionals',
+      'Access your customer dashboard',
+    ],
+    demoEmail: 'customer@servecircle.in',
+    demoPass: 'Customer@123',
+  },
+  worker: {
+    title: 'Worker Portal',
+    desc: 'Skill application, practical assessment tracking, training & work console.',
+    points: [
+      'Track your skill applications and assessment dates',
+      'View practical test results & assigned worker level',
+      'Access training and operational menus as unlocked',
+    ],
+    demoEmail: 'karan.worker@servecircle.in',
+    demoPass: 'Worker@123',
+  },
+  admin: {
+    title: 'Administrator Portal',
+    desc: 'Worker verification, practical assessment scheduling & platform governance.',
+    points: [
+      'Review worker skill applications & request info',
+      'Schedule practical assessments with conflict checks',
+      'Record results, assign levels & approve skills',
+    ],
+    demoEmail: 'admin@servecircle.in',
+    demoPass: 'Admin@123',
+  },
+  b2b: {
+    title: 'B2B & Society Portal',
+    desc: 'Dedicated portal for residential societies and enterprises.',
+    points: [
+      'Browse society services and contracts',
+      'Manage locations, team accounts, and invoices',
+      'View service history and support',
+    ],
+    demoEmail: 'b2b@servecircle.in',
+    demoPass: 'B2b@123',
+  },
+};
 
 const LoginPage = () => {
- const navigate = useNavigate();
- const { t } = useTranslation();
- const [searchParams] = useSearchParams();
- const [sessionExpiredNotice, setSessionExpiredNotice] = useState(
- searchParams.get('expired') === 'true'
- );
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { t } = useTranslation();
 
- const [role, setRole] = useState('customer');
- const [email, setEmail] = useState(CUSTOMER_OPTIONS[0].email);
- const [password, setPassword] = useState(CUSTOMER_OPTIONS[0].password);
- const [selectedWorkerId, setSelectedWorkerId] = useState(WORKER_OPTIONS[0].email);
- const [selectedCustomerId, setSelectedCustomerId] = useState(CUSTOMER_OPTIONS[0].email);
+  const [roleTab, setRoleTab] = useState('worker');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
 
- const [error, setError] = useState('');
- const [isSubmitting, setIsSubmitting] = useState(false);
+  const handleSubmit = async (event) => {
+    event.preventDefault();
+    setError('');
+    setLoading(true);
+    try {
+      const data = await requestAuth('/api/auth/login', {
+        email: email.trim(),
+        password,
+      });
 
- useEffect(() => {
- const handleExpired = () => {
- setSessionExpiredNotice(true);
- };
- window.addEventListener('servecircle:session-expired', handleExpired);
- return () => window.removeEventListener('servecircle:session-expired', handleExpired);
- }, []);
+      const sessionData = {
+        token: data.token,
+        user: data.user,
+      };
+      saveSession(sessionData);
+      if (data.user?.role === 'worker') {
+        setWorkerSession(sessionData);
+      }
 
- const handleSelectPanel = (panelRole) => {
- setRole(panelRole);
- setError('');
- if (panelRole === 'customer') {
- const c = CUSTOMER_OPTIONS.find((item) => item.email === selectedCustomerId) || CUSTOMER_OPTIONS[0];
- setEmail(c.email);
- setPassword(c.password);
- } else if (panelRole === 'worker') {
- const w = WORKER_OPTIONS.find((item) => item.email === selectedWorkerId) || WORKER_OPTIONS[0];
- setEmail(w.email);
- setPassword(w.password);
- } else if (panelRole === 'admin') {
- setEmail(ADMIN_OPTION.email);
- setPassword(ADMIN_OPTION.password);
- } else if (panelRole === 'b2b') {
- setEmail(B2B_OPTION.email);
- setPassword(B2B_OPTION.password);
- }
- };
+      const target = location.state?.from && location.state.from.startsWith(`/${data.user.role}`)
+        ? location.state.from
+        : roleHome[data.user.role] || '/';
+      navigate(target, { replace: true });
+    } catch (err) {
+      setError(err.message || 'Sign in failed. Please check your credentials.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
- const handleCustomerOptionChange = (selectedEmail) => {
- setSelectedCustomerId(selectedEmail);
- const item = CUSTOMER_OPTIONS.find((c) => c.email === selectedEmail);
- if (item) {
- setEmail(item.email);
- setPassword(item.password);
- }
- };
+  const fillDemoCredentials = (selectedRole) => {
+    setRoleTab(selectedRole);
+    const card = ROLE_CARDS[selectedRole];
+    if (card) {
+      setEmail(card.demoEmail);
+      setPassword(card.demoPass);
+      setError('');
+    }
+  };
 
- const handleWorkerOptionChange = (selectedEmail) => {
- setSelectedWorkerId(selectedEmail);
- const item = WORKER_OPTIONS.find((w) => w.email === selectedEmail);
- if (item) {
- setEmail(item.email);
- setPassword(item.password);
- }
- };
+  const activeInfo = ROLE_CARDS[roleTab];
 
- const handleSubmit = async (event) => {
- event.preventDefault();
- if (!email || !password) {
- setError(t('login.validationError', 'Email and password are required'));
- return;
- }
+  return (
+    <div className="auth-page">
+      <header className="auth-top-bar">
+        <div className="container auth-top-bar-inner">
+          <Link to="/" className="navbar-logo" style={{ textDecoration: 'none' }}>
+            <div
+              className="navbar-logo-icon"
+              style={{
+                width: '34px',
+                height: '34px',
+                borderRadius: '10px',
+                background: 'var(--sc-dark-accent, #1E40AF)',
+                color: 'white',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v10" />
+                <path d="M8 12h8" />
+              </svg>
+            </div>
+            <span className="logo-text" style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--sc-dark-accent, #1E40AF)' }}>
+              ServeCircle
+            </span>
+          </Link>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+            <LanguageToggle />
+            <Link to="/" className="btn btn-outline btn-sm" style={{ borderRadius: '20px', padding: '6px 16px', fontWeight: 600, fontSize: '0.82rem' }}>
+              ← Back to Home
+            </Link>
+          </div>
+        </div>
+      </header>
 
- setError('');
- setIsSubmitting(true);
- try {
- const data = await requestAuth('/auth/login', { email, password });
- const userRole = data?.user?.role || role;
- saveSession({ token: data.token, user: data.user });
- if (userRole === 'worker') {
- setWorkerSession({ token: data.token, user: data.user });
- }
- const redirectTo = searchParams.get('redirect');
- if (redirectTo && redirectTo.startsWith('/')) {
- navigate(redirectTo, { replace: true });
- } else {
- navigate(roleHome[userRole] || `/${userRole}`, { replace: true });
- }
- } catch (submitError) {
- // Demo accounts fallback handling
- if (role === 'worker') {
- const foundWorker = WORKER_OPTIONS.find((w) => w.email === email);
- const fallbackSession = {
- token: 'demo-token-worker',
- user: {
- id: '4598d0d1-0679-414a-97a5-343e6c1d54ce',
- _id: '4598d0d1-0679-414a-97a5-343e6c1d54ce',
- name: foundWorker ? `${foundWorker.service} Specialist` : 'Ramesh Kumar',
- email,
- phone: '9876500001',
- role: 'worker',
- skills: [foundWorker?.service || 'Home Repairs'],
- serviceCategory: foundWorker?.service || 'Home Repairs',
- workerStatus: 'approved_senior',
- isVerified: true,
- walletBalance: 3200,
- },
- };
- saveSession(fallbackSession);
- setWorkerSession(fallbackSession);
- navigate('/worker', { replace: true });
- return;
- }
- if (role === 'customer') {
- const foundCust = CUSTOMER_OPTIONS.find((c) => c.email === email);
- const fallbackSession = {
- token: 'demo-token-customer',
- user: {
- id: '4eb42f8b-45ec-4357-bc06-2872df2dd772',
- _id: '4eb42f8b-45ec-4357-bc06-2872df2dd772',
- name: foundCust?.name || 'Rahul Shah',
- email,
- phone: '9876543210',
- role: 'customer',
- subscription: 'gold',
- walletBalance: 2450,
- },
- };
- saveSession(fallbackSession);
- navigate('/customer', { replace: true });
- return;
- }
- if (role === 'admin') {
- const fallbackSession = {
- token: 'demo-token-admin',
- user: {
- id: 'demo-admin-001',
- name: 'Platform Administrator',
- email: ADMIN_OPTION.email,
- role: 'admin',
- isVerified: true,
- },
- };
- saveSession(fallbackSession);
- navigate('/admin', { replace: true });
- return;
- }
- if (role === 'b2b') {
- const fallbackSession = {
- token: 'demo-token-b2b',
- user: {
- id: 'demo-b2b-001',
- name: 'ServeCircle Society Partner',
- email: B2B_OPTION.email,
- role: 'b2b',
- organizationName: 'Green Valley Residency',
- isVerified: true,
- },
- };
- saveSession(fallbackSession);
- navigate('/b2b', { replace: true });
- return;
- }
- setError(submitError.message || t('login.error', 'Unable to sign in'));
- } finally {
- setIsSubmitting(false);
- }
- };
+      <div className="container auth-grid">
+        <section className="auth-panel">
+          <span className="auth-kicker">{t('login.kicker', 'ServeCircle Access')}</span>
+          <h1 className="auth-title">{t('login.title', 'Sign In')}</h1>
+          <p className="auth-subtitle">Sign in with your ServeCircle account credentials.</p>
 
- return (
- <div className="auth-page">
- {/* ── Standalone Auth Header (Clean & Separated) ── */}
- <header className="auth-top-bar">
- <div className="container auth-top-bar-inner">
- <Link to="/" className="navbar-logo" style={{ textDecoration: 'none' }}>
- <div className="navbar-logo-icon" style={{ width: '34px', height: '34px', borderRadius: '10px', background: 'var(--sc-dark-accent, #1E40AF)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
- <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
- <circle cx="12" cy="12" r="9" />
- <path d="M12 7v10" />
- <path d="M8 12h8" />
- </svg>
- </div>
- <span className="logo-text" style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--sc-dark-accent, #1E40AF)' }}>ServeCircle</span>
- </Link>
- <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
- <LanguageToggle />
- <Link to="/" className="btn btn-outline btn-sm" style={{ borderRadius: '20px', padding: '6px 16px', fontWeight: 600, fontSize: '0.82rem' }}>
- ← Back to Home
- </Link>
- </div>
- </div>
- </header>
+          <div
+            style={{
+              display: 'grid',
+              gridTemplateColumns: 'repeat(4, 1fr)',
+              gap: '6px',
+              background: 'var(--sc-surface-secondary, #E2E8F0)',
+              padding: '5px',
+              borderRadius: '16px',
+              marginTop: '20px',
+              marginBottom: '20px',
+            }}
+          >
+            {[
+              { id: 'customer', label: 'Customer', icon: HiOutlineUser },
+              { id: 'worker', label: 'Worker', icon: HiOutlineBriefcase },
+              { id: 'admin', label: 'Admin', icon: HiOutlineShieldCheck },
+              { id: 'b2b', label: 'B2B', icon: HiOutlineBuildingOffice2 },
+            ].map((item) => {
+              const Icon = item.icon;
+              const active = roleTab === item.id;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => setRoleTab(item.id)}
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    gap: '5px',
+                    padding: '10px 4px',
+                    borderRadius: '12px',
+                    border: 'none',
+                    cursor: 'pointer',
+                    fontSize: '0.84rem',
+                    fontWeight: active ? 700 : 600,
+                    background: active ? 'var(--sc-dark-accent, #1E40AF)' : 'transparent',
+                    color: active ? '#FFFFFF' : 'var(--sc-text-secondary, #6B665C)',
+                    boxShadow: active ? '0 2px 8px rgba(15, 23, 42, 0.16)' : 'none',
+                    transition: 'all 0.2s ease',
+                  }}
+                >
+                  <Icon size={16} />
+                  <span>{item.label}</span>
+                </button>
+              );
+            })}
+          </div>
 
- <div className="container auth-grid">
+          {error && (
+            <div style={{
+              background: '#fef2f2',
+              border: '1px solid #fecaca',
+              color: '#b91c1c',
+              padding: '10px 14px',
+              borderRadius: '10px',
+              fontSize: '0.86rem',
+              marginBottom: '16px',
+              fontWeight: 500,
+            }}>
+              {error}
+            </div>
+          )}
 
- {/* ── Left: Smart Login Form ── */}
- <section className="auth-panel">
- {sessionExpiredNotice && (
- <div style={{
- background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b',
- padding: '12px 16px', borderRadius: '10px', marginBottom: '16px',
- fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '8px',
- }}>
- <HiOutlineExclamationCircle style={{ fontSize: '1.2rem', flexShrink: 0 }} />
- <span>Your session has expired. Please sign in again to continue.</span>
- </div>
- )}
+          <form onSubmit={handleSubmit}>
+            <div style={{ marginBottom: '16px' }}>
+              <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '6px', color: 'var(--navy-800)' }}>
+                Email Address
+              </label>
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+                borderRadius: '10px',
+                border: '1px solid #cbd5e1',
+                padding: '0 12px',
+                background: '#ffffff',
+              }}>
+                <HiOutlineEnvelope size={18} style={{ color: '#64748b', flexShrink: 0 }} />
+                <input
+                  type="email"
+                  required
+                  className="sc-clean-input"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    padding: '11px 0',
+                    border: 'none',
+                    outline: 'none',
+                    background: 'transparent',
+                    fontSize: '0.94rem',
+                    boxShadow: 'none',
+                  }}
+                />
+              </div>
+            </div>
 
- <span className="auth-kicker">{t('login.kicker', 'ServeCircle Access')}</span>
- <h1 className="auth-title">{t('login.title', 'Sign In')}</h1>
- <p className="auth-subtitle">Select your portal role to quickly log in with demo credentials or enter custom details.</p>
+            <div style={{ marginBottom: '20px' }}>
+              <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, marginBottom: '6px', color: 'var(--navy-800)' }}>
+                Password
+              </label>
+              <div style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '10px',
+                borderRadius: '10px',
+                border: '1px solid #cbd5e1',
+                padding: '0 12px',
+                background: '#ffffff',
+              }}>
+                <HiOutlineLockClosed size={18} style={{ color: '#64748b', flexShrink: 0 }} />
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  required
+                  className="sc-clean-input"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  placeholder="Enter your password"
+                  style={{
+                    flex: 1,
+                    minWidth: 0,
+                    padding: '11px 0',
+                    border: 'none',
+                    outline: 'none',
+                    background: 'transparent',
+                    fontSize: '0.94rem',
+                    boxShadow: 'none',
+                  }}
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((p) => !p)}
+                  aria-label="Toggle password visibility"
+                  style={{
+                    background: 'none',
+                    border: 'none',
+                    cursor: 'pointer',
+                    color: '#64748b',
+                    padding: '4px',
+                    display: 'flex',
+                    alignItems: 'center',
+                    flexShrink: 0,
+                  }}
+                >
+                  {showPassword ? <HiOutlineEyeSlash size={18} /> : <HiOutlineEye size={18} />}
+                </button>
+              </div>
+            </div>
 
- <form onSubmit={handleSubmit} style={{ marginTop: '20px' }}>
- {/* Smart Segmented Role Selector */}
- <div style={{
- display: 'grid',
- gridTemplateColumns: 'repeat(4, 1fr)',
- gap: '6px',
- background: 'var(--sc-surface-secondary, #E2E8F0)',
- padding: '5px',
- borderRadius: '16px',
- marginBottom: '20px',
- }}>
- {[
- { id: 'customer', label: 'Customer', icon: HiOutlineUser },
- { id: 'worker', label: 'Worker', icon: HiOutlineBriefcase },
- { id: 'admin', label: 'Admin', icon: HiOutlineShieldCheck },
- { id: 'b2b', label: 'B2B', icon: HiOutlineBuildingOffice2 },
- ].map((item) => {
- const Icon = item.icon;
- const active = role === item.id;
- return (
- <button
- key={item.id}
- type="button"
- onClick={() => handleSelectPanel(item.id)}
- style={{
- display: 'flex',
- alignItems: 'center',
- justifyContent: 'center',
- gap: '5px',
- padding: '9px 4px',
- borderRadius: '12px',
- border: 'none',
- cursor: 'pointer',
- fontSize: '0.82rem',
- fontWeight: active ? 700 : 600,
- background: active ? 'var(--sc-dark-accent, #1E40AF)' : 'transparent',
- color: active ? '#FFFFFF' : 'var(--sc-text-secondary, #6B665C)',
- boxShadow: active ? '0 2px 8px rgba(15, 23, 42, 0.16)' : 'none',
- transition: 'all 0.2s ease',
- }}
- >
- <Icon size={16} />
- <span>{item.label}</span>
- </button>
- );
- })}
- </div>
+            <button
+              type="submit"
+              disabled={loading}
+              className="btn btn-primary"
+              style={{
+                width: '100%',
+                padding: '13px',
+                borderRadius: '12px',
+                fontSize: '0.98rem',
+                fontWeight: 700,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                gap: '8px',
+              }}
+            >
+              <span>{loading ? 'Signing In...' : 'Sign In'}</span>
+              <HiOutlineArrowRight size={18} />
+            </button>
+          </form>
 
- {/* Smart Demo Profiles Switcher */}
- <div style={{
- background: 'rgba(226, 232, 240, 0.4)',
- border: '1px solid var(--sc-surface-secondary, #E2E8F0)',
- borderRadius: '14px',
- padding: '14px',
- marginBottom: '20px',
- }}>
- {role === 'customer' && (
- <>
- <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
- <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--sc-dark-accent, #1E40AF)' }}>
- 1-Click Customer Profiles:
- </span>
- <span style={{ fontSize: '0.72rem', color: 'var(--sc-text-secondary, #6B665C)', fontWeight: 600 }}>
- Pass: <code style={{ color: 'var(--sc-primary-accent, #536D57)', fontWeight: 700 }}>customer123</code>
- </span>
- </div>
- <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
- {CUSTOMER_OPTIONS.map((c) => {
- const selected = email === c.email;
- return (
- <button
- key={c.email}
- type="button"
- onClick={() => handleCustomerOptionChange(c.email)}
- style={{
- padding: '5px 12px',
- borderRadius: '20px',
- fontSize: '0.75rem',
- fontWeight: selected ? 700 : 600,
- border: `1px solid ${selected ? 'var(--sc-dark-accent, #1E40AF)' : 'var(--sc-surface-tertiary, #CBD5E1)'}`,
- background: selected ? 'var(--sc-dark-accent, #1E40AF)' : '#FFFFFF',
- color: selected ? '#FFFFFF' : 'var(--sc-text-main, #0F172A)',
- cursor: 'pointer',
- transition: 'all 0.15s ease',
- }}
- >
- {c.name}
- </button>
- );
- })}
- </div>
- </>
- )}
+          <div style={{ marginTop: '16px', padding: '12px', borderRadius: '10px', background: '#f8fafc', border: '1px solid #e2e8f0', fontSize: '0.8rem' }}>
+            <div style={{ fontWeight: 700, color: '#334155', marginBottom: '6px' }}>Quick-Fill Seeded Test Accounts:</div>
+            <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => fillDemoCredentials('worker')}>
+                Applicant Worker
+              </button>
+              <button
+                type="button"
+                className="btn btn-outline btn-sm"
+                onClick={() => {
+                  setRoleTab('worker');
+                  setEmail('ramesh.worker@servecircle.in');
+                  setPassword('Worker@123');
+                  setError('');
+                }}
+              >
+                Senior Worker
+              </button>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => fillDemoCredentials('admin')}>
+                Admin
+              </button>
+              <button type="button" className="btn btn-outline btn-sm" onClick={() => fillDemoCredentials('customer')}>
+                Customer
+              </button>
+            </div>
+          </div>
 
- {role === 'worker' && (
- <>
- <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
- <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--sc-dark-accent, #1E40AF)' }}>
- Select Worker Domain (All 19 Services):
- </span>
- <span style={{ fontSize: '0.72rem', color: 'var(--sc-text-secondary, #6B665C)', fontWeight: 600 }}>
- Pass: <code style={{ color: 'var(--sc-primary-accent, #536D57)', fontWeight: 700 }}>worker123</code>
- </span>
- </div>
- <select
- className="input-field"
- value={email}
- onChange={(e) => handleWorkerOptionChange(e.target.value)}
- style={{ background: '#FFFFFF', fontWeight: 600, fontSize: '0.82rem', borderColor: 'var(--sc-surface-secondary, #E2E8F0)', borderRadius: '10px' }}
- >
- {WORKER_OPTIONS.map((w) => (
- <option key={w.email} value={w.email}>
- {w.num}. {w.service} — {w.email}
- </option>
- ))}
- </select>
- </>
- )}
+          <div style={{ marginTop: '18px', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', fontSize: '0.85rem' }}>
+            <span>
+              Want to join as a pro?{' '}
+              <Link to="/worker-register" style={{ fontWeight: 700, color: 'var(--sc-dark-accent, #1E40AF)' }}>
+                Worker Registration →
+              </Link>
+            </span>
+            <Link to="/register" style={{ color: '#64748b' }}>
+              Customer Sign Up
+            </Link>
+          </div>
+        </section>
 
- {role === 'admin' && (
- <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
- <div>
- <div style={{ fontWeight: 700, fontSize: '0.82rem', color: 'var(--sc-dark-accent, #1E40AF)' }}>
- Platform Administrator
- </div>
- <div style={{ fontSize: '0.75rem', color: 'var(--sc-text-secondary, #6B665C)' }}>
- admin2@gmail.com (Password: Admin@123)
- </div>
- </div>
- <button
- type="button"
- onClick={() => { setEmail(ADMIN_OPTION.email); setPassword(ADMIN_OPTION.password); }}
- style={{
- padding: '5px 14px',
- borderRadius: '16px',
- background: 'var(--sc-dark-accent, #1E40AF)',
- color: '#ffffff',
- border: 'none',
- fontSize: '0.75rem',
- fontWeight: 700,
- cursor: 'pointer',
- }}
- >
- Autofill
- </button>
- </div>
- )}
-
- {role === 'b2b' && (
- <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
- <div>
- <div style={{ fontWeight: 700, fontSize: '0.82rem', color: 'var(--sc-dark-accent, #1E40AF)' }}>
- Society & B2B Partner
- </div>
- <div style={{ fontSize: '0.75rem', color: 'var(--sc-text-secondary, #6B665C)' }}>
- b2b@gmail.com (Password: B2B@123)
- </div>
- </div>
- <button
- type="button"
- onClick={() => { setEmail(B2B_OPTION.email); setPassword(B2B_OPTION.password); }}
- style={{
- padding: '5px 14px',
- borderRadius: '16px',
- background: 'var(--sc-dark-accent, #1E40AF)',
- color: '#ffffff',
- border: 'none',
- fontSize: '0.75rem',
- fontWeight: 700,
- cursor: 'pointer',
- }}
- >
- Autofill
- </button>
- </div>
- )}
- </div>
-
- <div className="input-group">
- <label htmlFor="login-email"><HiOutlineEnvelope style={{ verticalAlign: 'middle' }} /> {t('login.email', 'Email Address')}</label>
- <input
- id="login-email"
- type="email"
- className="input-field"
- placeholder="you@example.com"
- value={email}
- onChange={(event) => setEmail(event.target.value)}
- autoComplete="username"
- />
- </div>
-
- <div className="input-group">
- <label htmlFor="login-password"><HiOutlineLockClosed style={{ verticalAlign: 'middle' }} /> {t('login.password', 'Password')}</label>
- <input
- id="login-password"
- type="password"
- className="input-field"
- placeholder={t('login.enterPassword', 'Enter password')}
- value={password}
- onChange={(event) => setPassword(event.target.value)}
- autoComplete="current-password"
- />
- </div>
-
- {error && <p className="auth-error">{error}</p>}
-
- <div style={{ marginTop: '24px' }}>
- <button
- className="btn btn-primary"
- type="submit"
- disabled={isSubmitting}
- style={{
- width: '100%',
- padding: '14px',
- borderRadius: '14px',
- fontSize: '0.95rem',
- fontWeight: 700,
- background: 'var(--sc-dark-accent, #1E40AF)',
- color: '#FFFFFF',
- boxShadow: '0 4px 14px rgba(15, 23, 42, 0.18)',
- display: 'flex',
- alignItems: 'center',
- justifyContent: 'center',
- gap: '8px',
- cursor: 'pointer',
- }}
- >
- {isSubmitting ? t('login.signingIn', 'Signing in...') : `Sign In to ${role === 'b2b' ? 'Society B2B' : role.charAt(0).toUpperCase() + role.slice(1)} Dashboard`}
- <HiOutlineArrowRight />
- </button>
-
- <div style={{ marginTop: '16px', textAlign: 'center', fontSize: '0.84rem', color: 'var(--sc-text-secondary, #6B665C)' }}>
- {role === 'worker' ? (
- <>Want to join as a service partner? <Link to="/worker-register" style={{ fontWeight: 700, color: 'var(--sc-primary-accent, #536D57)', textDecoration: 'none' }}>Register as Worker →</Link></>
- ) : (
- <>New to ServeCircle? <Link to="/register" style={{ fontWeight: 700, color: 'var(--sc-primary-accent, #536D57)', textDecoration: 'none' }}>Create an Account →</Link></>
- )}
- </div>
- </div>
- </form>
- </section>
-
- {/* ── Right: Context-Aware Smart Sidecard ── */}
- <aside className="auth-panel">
- {role === 'customer' && (
- <div>
- <h2 className="auth-side-title">Customer Demo Profiles</h2>
- <p style={{ fontSize: '0.82rem', color: 'var(--sc-text-secondary, #6B665C)', marginBottom: '14px' }}>
- Click any profile to immediately preview bookings, live tracking, and wallet features:
- </p>
- <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
- {CUSTOMER_OPTIONS.map((c) => {
- const active = email === c.email;
- return (
- <div
- key={c.email}
- onClick={() => handleCustomerOptionChange(c.email)}
- style={{
- padding: '10px 14px',
- borderRadius: '12px',
- background: active ? 'var(--sc-surface-secondary, #E2E8F0)' : '#FFFFFF',
- border: `1.5px solid ${active ? 'var(--sc-dark-accent, #1E40AF)' : 'var(--sc-surface-secondary, #E2E8F0)'}`,
- cursor: 'pointer',
- display: 'flex',
- alignItems: 'center',
- justifyContent: 'space-between',
- transition: 'all 0.15s ease',
- }}
- >
- <div>
- <div style={{ fontWeight: 700, fontSize: '0.85rem', color: 'var(--sc-dark-accent, #1E40AF)' }}>
- {c.name}
- </div>
- <div style={{ fontSize: '0.72rem', color: 'var(--sc-text-secondary, #6B665C)', fontFamily: 'monospace' }}>
- {c.email}
- </div>
- </div>
- <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
- <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--sc-primary-accent, #536D57)' }}>
- {c.balance}
- </span>
- {active && <HiOutlineCheckCircle style={{ color: 'var(--sc-dark-accent, #1E40AF)', fontSize: '1.1rem' }} />}
- </div>
- </div>
- );
- })}
- </div>
-
- <div style={{ marginTop: '18px', padding: '12px 14px', background: 'rgba(226, 232, 240, 0.45)', borderRadius: '12px', border: '1px solid var(--sc-surface-secondary, #E2E8F0)', fontSize: '0.78rem', color: 'var(--sc-text-main, #0F172A)' }}>
- <strong>Full Access</strong>: All 5 profiles have pre-loaded bookings, warranty items, and wallet credits ready for testing.
- </div>
- </div>
- )}
-
- {role === 'worker' && (
- <div>
- <h2 className="auth-side-title">19 Worker Services Network</h2>
- <p style={{ fontSize: '0.82rem', color: 'var(--sc-text-secondary, #6B665C)', marginBottom: '12px' }}>
- Direct access for all 19 service domains (Password: <code style={{ color: 'var(--sc-primary-accent, #536D57)', fontWeight: 800 }}>worker123</code>):
- </p>
- <div style={{ maxHeight: '350px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px', paddingRight: '4px' }}>
- {WORKER_OPTIONS.map((w) => {
- const active = email === w.email;
- return (
- <div
- key={w.email}
- onClick={() => handleWorkerOptionChange(w.email)}
- style={{
- padding: '8px 12px',
- borderRadius: '10px',
- background: active ? 'var(--sc-surface-secondary, #E2E8F0)' : '#FFFFFF',
- border: `1px solid ${active ? 'var(--sc-dark-accent, #1E40AF)' : 'var(--sc-surface-secondary, #E2E8F0)'}`,
- cursor: 'pointer',
- fontSize: '0.78rem',
- display: 'flex',
- justifyContent: 'space-between',
- alignItems: 'center',
- transition: 'all 0.15s ease',
- }}
- >
- <div>
- <strong style={{ color: 'var(--sc-dark-accent, #1E40AF)' }}>{w.num}. {w.service}</strong>
- <span style={{ display: 'block', fontSize: '0.7rem', color: 'var(--sc-text-secondary, #6B665C)', fontFamily: 'monospace' }}>{w.email}</span>
- </div>
- {active && <HiOutlineCheckCircle style={{ color: 'var(--sc-dark-accent, #1E40AF)', fontSize: '1.05rem' }} />}
- </div>
- );
- })}
- </div>
-
- <div style={{ marginTop: '14px', padding: '10px 12px', background: 'rgba(226, 232, 240, 0.45)', borderRadius: '10px', border: '1px solid var(--sc-surface-secondary, #E2E8F0)', fontSize: '0.75rem', color: 'var(--sc-text-main, #0F172A)' }}>
- <strong>Golden Worker Rule</strong>: Zero platform commission on pass-throughs (parts, tolls, stairs carry) + instant UPI payouts.
- </div>
- </div>
- )}
-
- {role === 'admin' && (
- <div>
- <h2 className="auth-side-title">Administrator Command Center</h2>
- <p style={{ fontSize: '0.82rem', color: 'var(--sc-text-secondary, #6B665C)', marginBottom: '16px' }}>
- Full system oversight with role-based governance across all platform operations:
- </p>
- <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
- <div style={{ padding: '12px', borderRadius: '12px', background: '#FFFFFF', border: '1px solid var(--sc-surface-secondary, #E2E8F0)' }}>
- <div style={{ fontWeight: 700, fontSize: '0.84rem', color: 'var(--sc-dark-accent, #1E40AF)', marginBottom: '2px' }}>
- 1. Worker Verification Desk
- </div>
- <div style={{ fontSize: '0.76rem', color: 'var(--sc-text-secondary, #6B665C)' }}>
- In-person interview logs, skill testing, and Rookie-to-Senior Pro badge promotions.
- </div>
- </div>
-
- <div style={{ padding: '12px', borderRadius: '12px', background: '#FFFFFF', border: '1px solid var(--sc-surface-secondary, #E2E8F0)' }}>
- <div style={{ fontWeight: 700, fontSize: '0.84rem', color: 'var(--sc-dark-accent, #1E40AF)', marginBottom: '2px' }}>
- 2. Dynamic Pricing Engine
- </div>
- <div style={{ fontSize: '0.76rem', color: 'var(--sc-text-secondary, #6B665C)' }}>
- 7 mathematical models with anti-tampering verification and 0% commission pass-through rules.
- </div>
- </div>
-
- <div style={{ padding: '12px', borderRadius: '12px', background: '#FFFFFF', border: '1px solid var(--sc-surface-secondary, #E2E8F0)' }}>
- <div style={{ fontWeight: 700, fontSize: '0.84rem', color: 'var(--sc-dark-accent, #1E40AF)', marginBottom: '2px' }}>
- 3. Live Dispatch Oversight
- </div>
- <div style={{ fontSize: '0.76rem', color: 'var(--sc-text-secondary, #6B665C)' }}>
- Real-time citywide tracking of assigned workers, routes, and OTP handoffs.
- </div>
- </div>
- </div>
-
- <div style={{ marginTop: '16px', padding: '10px 12px', background: 'rgba(226, 232, 240, 0.45)', borderRadius: '10px', border: '1px solid var(--sc-surface-secondary, #E2E8F0)', fontSize: '0.75rem', color: 'var(--sc-text-main, #0F172A)' }}>
- <strong>Admin Credentials</strong>: <code>admin2@gmail.com</code> / <code>Admin@123</code>
- </div>
- </div>
- )}
-
- {role === 'b2b' && (
- <div>
- <h2 className="auth-side-title">Society & B2B Partner Portal</h2>
- <p style={{ fontSize: '0.82rem', color: 'var(--sc-text-secondary, #6B665C)', marginBottom: '16px' }}>
- Dedicated management portal for residential societies, commercial complexes, and enterprises:
- </p>
- <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
- <div style={{ padding: '12px', borderRadius: '12px', background: '#FFFFFF', border: '1px solid var(--sc-surface-secondary, #E2E8F0)' }}>
- <div style={{ fontWeight: 700, fontSize: '0.84rem', color: 'var(--sc-dark-accent, #1E40AF)', marginBottom: '2px' }}>
- 1. Society AMC & Preventative Care
- </div>
- <div style={{ fontSize: '0.76rem', color: 'var(--sc-text-secondary, #6B665C)' }}>
- Annual maintenance contracts for water tanks, elevators, CCTV, and pest control.
- </div>
- </div>
-
- <div style={{ padding: '12px', borderRadius: '12px', background: '#FFFFFF', border: '1px solid var(--sc-surface-secondary, #E2E8F0)' }}>
- <div style={{ fontWeight: 700, fontSize: '0.84rem', color: 'var(--sc-dark-accent, #1E40AF)', marginBottom: '2px' }}>
- 2. Security & Facility Staffing
- </div>
- <div style={{ fontSize: '0.76rem', color: 'var(--sc-text-secondary, #6B665C)' }}>
- Deploy verified security guards, housekeeping, and facility attendants with digital attendance.
- </div>
- </div>
-
- <div style={{ padding: '12px', borderRadius: '12px', background: '#FFFFFF', border: '1px solid var(--sc-surface-secondary, #E2E8F0)' }}>
- <div style={{ fontWeight: 700, fontSize: '0.84rem', color: 'var(--sc-dark-accent, #1E40AF)', marginBottom: '2px' }}>
- 3. Consolidated Billing & Invoices
- </div>
- <div style={{ fontSize: '0.76rem', color: 'var(--sc-text-secondary, #6B665C)' }}>
- Monthly corporate billing with GST compliant invoicing and detailed work logs.
- </div>
- </div>
- </div>
-
- <div style={{ marginTop: '16px', padding: '10px 12px', background: 'rgba(226, 232, 240, 0.45)', borderRadius: '10px', border: '1px solid var(--sc-surface-secondary, #E2E8F0)', fontSize: '0.75rem', color: 'var(--sc-text-main, #0F172A)' }}>
- <strong>B2B Credentials</strong>: <code>b2b@gmail.com</code> / <code>B2B@123</code>
- </div>
- </div>
- )}
- </aside>
-
- </div>
- </div>
- );
+        <aside className="auth-side">
+          <span className="auth-kicker">{activeInfo.title}</span>
+          <h2 className="auth-side-title">{activeInfo.desc}</h2>
+          <ul className="auth-points" style={{ marginTop: '20px' }}>
+            {activeInfo.points.map((pt) => (
+              <li key={pt}>{pt}</li>
+            ))}
+          </ul>
+        </aside>
+      </div>
+    </div>
+  );
 };
 
 export default LoginPage;

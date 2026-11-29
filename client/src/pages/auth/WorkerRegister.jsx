@@ -1,453 +1,401 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
- HiOutlineArrowRight,
- HiOutlineArrowLeft,
- HiOutlineCheckCircle,
- HiOutlineWrenchScrewdriver,
- HiOutlineBolt,
- HiOutlineSparkles,
- HiOutlineTruck,
- HiOutlineHome,
- HiOutlineHeart,
- HiOutlineShieldCheck,
- HiOutlineMapPin,
- HiOutlineCalendarDays,
- HiOutlineTv,
- HiOutlineCube,
+  HiOutlineArrowRight,
+  HiOutlineArrowLeft,
+  HiOutlineCheckCircle,
+  HiOutlineMapPin,
 } from 'react-icons/hi2';
 import LanguageToggle from '../../components/LanguageToggle';
+import { requestApi, requestAuth, saveSession } from '../../utils/authSession';
+import { setWorkerSession } from '../worker/workerApi';
 import './AuthPages.css';
 
-const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-
-// ── Service Categories & Skills ─────────────────────────────────────
-const SERVICE_CATEGORIES = [
- {
- id: 'home_repairs',
- label: 'Home Repairs',
- icon: HiOutlineWrenchScrewdriver,
- skills: ['AC Repair & Service', 'Electrician', 'Plumber', 'Carpenter', 'Painter', 'Mason / Construction'],
- },
- {
- id: 'cleaning',
- label: 'Cleaning & Hygiene',
- icon: HiOutlineSparkles,
- skills: ['Home Deep Cleaning', 'Sofa / Carpet Cleaning', 'Pest Control', 'Water Tank Cleaning'],
- },
- {
- id: 'vehicle',
- label: 'Vehicle Services',
- icon: HiOutlineTruck,
- skills: ['Car Washing & Detailing', 'Bike Repair', 'Car Mechanic', 'Tyre Puncture'],
- },
- {
- id: 'beauty',
- label: 'Beauty & Wellness',
- icon: HiOutlineHeart,
- skills: ['Mens Salon / Barber', 'Ladies Beauty', 'Massage Therapy', 'Yoga Instructor'],
- },
- {
- id: 'appliances',
- label: 'Appliance Repair',
- icon: HiOutlineTv,
- skills: ['Washing Machine Repair', 'Refrigerator Repair', 'Microwave / Oven Repair', 'TV / LED Repair'],
- },
- {
- id: 'shifting',
- label: 'Shifting & Relocation',
- icon: HiOutlineCube,
- skills: ['Packer & Mover', 'Loading / Unloading', 'Furniture Assembly'],
- },
-];
-
 const EXPERIENCE_OPTIONS = [
- { value: 'fresher', label: 'Fresher (No experience — will learn)' },
- { value: '1_2_years', label: '⭐ 1–2 Years Experience' },
- { value: '3_5_years', label: '3–5 Years Experience' },
- { value: '5_plus', label: '5+ Years (Expert Level)' },
+  { value: 'fresher', label: 'Fresher (No experience — will learn)' },
+  { value: '1_2_years', label: '1–2 Years Experience' },
+  { value: '3_5_years', label: '3–5 Years Experience' },
+  { value: '5_plus', label: '5+ Years (Expert Level)' },
 ];
 
-// ── Main Component ──────────────────────────────────────────────────
 const WorkerRegister = () => {
- const navigate = useNavigate();
- const [step, setStep] = useState(1); // 1 = Basic Info, 2 = Skills, 3 = Success
- const [loading, setLoading] = useState(false);
- const [error, setError] = useState('');
+  const navigate = useNavigate();
+  const [step, setStep] = useState(1); // 1 = Basic Info, 2 = Skills, 3 = Success
+  const [categories, setCategories] = useState([]);
+  const [catalogLoading, setCatalogLoading] = useState(true);
+  const [activeCategoryId, setActiveCategoryId] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState('');
+  const [submittedResult, setSubmittedResult] = useState(null);
 
- const [form, setForm] = useState({
- name: '',
- email: '',
- phone: '',
- password: '',
- city: '',
- serviceCategory: '',
- skills: [],
- experience: '',
- });
+  const [form, setForm] = useState({
+    fullName: '',
+    email: '',
+    phone: '',
+    password: '',
+    city: '',
+    address: '',
+    skillIds: [],
+    experienceBand: 'fresher',
+    experienceNotes: '',
+  });
 
- const update = (key, value) => setForm((prev) => ({ ...prev, [key]: value }));
+  useEffect(() => {
+    let mounted = true;
+    requestApi('/api/catalog/categories')
+      .then((res) => {
+        if (!mounted) return;
+        const cats = res.categories || [];
+        setCategories(cats);
+        if (cats.length > 0) setActiveCategoryId(cats[0].id);
+      })
+      .catch((err) => {
+        if (mounted) setError(err.message || 'Failed to load service catalog');
+      })
+      .finally(() => {
+        if (mounted) setCatalogLoading(false);
+      });
+    return () => { mounted = false; };
+  }, []);
 
- const toggleSkill = (skill) => {
- setForm((prev) => ({
- ...prev,
- skills: prev.skills.includes(skill)
- ? prev.skills.filter((s) => s !== skill)
- : [...prev.skills, skill],
- }));
- };
+  const update = (key, value) => setForm((prev) => ({ ...prev, [key]: value }));
 
- const selectCategory = (catId) => {
- update('serviceCategory', catId);
- update('skills', []); // Reset skills on category change
- };
+  const toggleSkill = (skillId) => {
+    setForm((prev) => ({
+      ...prev,
+      skillIds: prev.skillIds.includes(skillId)
+        ? prev.skillIds.filter((s) => s !== skillId)
+        : [...prev.skillIds, skillId],
+    }));
+  };
 
- const selectedCategoryObj = SERVICE_CATEGORIES.find((c) => c.id === form.serviceCategory);
+  const selectedCategoryObj = categories.find((c) => c.id === activeCategoryId);
+  const selectedSkillObjects = categories
+    .flatMap((c) => c.skills || [])
+    .filter((s) => form.skillIds.includes(s.id));
 
- // ── Step 1 Validation ──
- const canProceedToStep2 = form.name && form.email && form.phone && form.password && form.city;
+  const canProceedToStep2 =
+    form.fullName.trim().length >= 2 &&
+    form.email.includes('@') &&
+    form.phone.replace(/\s+/g, '').length >= 10 &&
+    form.password.length >= 8 &&
+    form.city.trim().length >= 2;
 
- // ── Step 2 Validation ──
- const canSubmit = form.serviceCategory && form.skills.length > 0 && form.experience;
+  const canSubmit = form.skillIds.length > 0 && Boolean(form.experienceBand);
 
- const handleSubmit = async () => {
- setLoading(true);
- setError('');
- try {
- const response = await fetch(`${API_BASE}/auth/register`, {
- method: 'POST',
- headers: { 'Content-Type': 'application/json' },
- body: JSON.stringify({
- name: form.name,
- email: form.email,
- phone: form.phone,
- password: form.password,
- role: 'worker',
- city: form.city,
- serviceCategory: selectedCategoryObj?.label || form.serviceCategory,
- skills: form.skills,
- experience: EXPERIENCE_OPTIONS.find((e) => e.value === form.experience)?.label || form.experience,
- }),
- });
- const data = await response.json();
- if (!response.ok) throw new Error(data.message || 'Registration failed');
- setStep(3); // Show success screen
- } catch (err) {
- setError(err.message);
- } finally {
- setLoading(false);
- }
- };
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setLoading(true);
+    setError('');
+    try {
+      const data = await requestAuth('/api/auth/register/worker', {
+        fullName: form.fullName.trim(),
+        email: form.email.trim(),
+        phone: form.phone.trim(),
+        password: form.password,
+        city: form.city.trim(),
+        address: form.address.trim() || undefined,
+        experienceBand: form.experienceBand,
+        experienceNotes: form.experienceNotes.trim() || undefined,
+        skillIds: form.skillIds,
+      });
 
- // ── Step 3: Success Screen ──
- if (step === 3) {
- return (
- <div className="auth-page">
- <header className="auth-top-bar">
- <div className="container auth-top-bar-inner">
- <Link to="/" className="navbar-logo" style={{ textDecoration: 'none' }}>
- <div className="navbar-logo-icon" style={{ width: '34px', height: '34px', borderRadius: '10px', background: 'var(--sc-dark-accent, #1E40AF)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
- <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
- <circle cx="12" cy="12" r="9" />
- <path d="M12 7v10" />
- <path d="M8 12h8" />
- </svg>
- </div>
- <span className="logo-text" style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--sc-dark-accent, #1E40AF)' }}>ServeCircle</span>
- </Link>
- <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
- <LanguageToggle />
- <Link to="/" className="btn btn-outline btn-sm" style={{ borderRadius: '20px', padding: '6px 16px', fontWeight: 600, fontSize: '0.82rem' }}>
- ← Back to Home
- </Link>
- </div>
- </div>
- </header>
- <div className="container" style={{ maxWidth: '560px', textAlign: 'center', padding: '60px 20px' }}>
- <div style={{ fontSize: '3rem', marginBottom: '16px', color: 'var(--primary-600)' }}></div>
- <h1 style={{ fontSize: '1.8rem', fontWeight: 900, color: 'var(--navy-900)', marginBottom: '12px' }}>
- Application Submitted!
- </h1>
- <p style={{ color: 'var(--navy-500)', fontSize: '1rem', lineHeight: 1.7, marginBottom: '28px' }}>
- Your registration is received. The next step is to <strong>visit your nearest ServeCircle Hub/Office</strong> for a brief in-person interview and practical skill test.
- </p>
+      const sessionData = { token: data.token, user: data.user };
+      saveSession(sessionData);
+      setWorkerSession(sessionData);
+      setSubmittedResult(data);
+      setStep(3);
+    } catch (err) {
+      setError(err.message || 'Registration failed. Please check your details.');
+    } finally {
+      setLoading(false);
+    }
+  };
 
- <div style={{ background: '#fef3c7', border: '1px solid #fde68a', borderRadius: '12px', padding: '20px', marginBottom: '28px', textAlign: 'left' }}>
- <h3 style={{ fontWeight: 800, color: '#92400e', marginBottom: '12px', fontSize: '0.95rem' }}>What Happens Next?</h3>
- <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
- {[
- { emoji: '1⃣', text: 'Visit ServeCircle Hub with your Aadhar Card / ID proof.' },
- { emoji: '2⃣', text: 'You will have a short interview and skill demonstration.' },
- { emoji: '3⃣', text: 'Our team will activate your account within 24 hours of clearing the test.' },
- { emoji: '4⃣', text: 'If you are a Fresher, you will start as a "Rookie" and shadow a Senior Pro for your first 15 jobs.' },
- { emoji: '5⃣', text: 'After rookie training, you can take Solo jobs and earn on your own!' },
- ].map((item) => (
- <div key={item.emoji} style={{ display: 'flex', gap: '10px', alignItems: 'flex-start', fontSize: '0.85rem', color: '#78350f' }}>
- <span>{item.emoji}</span>
- <span>{item.text}</span>
- </div>
- ))}
- </div>
- </div>
+  if (step === 3) {
+    const apps = submittedResult?.applications || [];
+    return (
+      <div className="auth-page">
+        <header className="auth-top-bar">
+          <div className="container auth-top-bar-inner">
+            <Link to="/" className="navbar-logo" style={{ textDecoration: 'none' }}>
+              <div className="navbar-logo-icon" style={{ width: '34px', height: '34px', borderRadius: '10px', background: 'var(--sc-dark-accent, #1E40AF)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+                <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="12" cy="12" r="9" />
+                  <path d="M12 7v10" />
+                  <path d="M8 12h8" />
+                </svg>
+              </div>
+              <span className="logo-text" style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--sc-dark-accent, #1E40AF)' }}>ServeCircle</span>
+            </Link>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+              <LanguageToggle />
+              <Link to="/" className="btn btn-outline btn-sm" style={{ borderRadius: '20px', padding: '6px 16px', fontWeight: 600, fontSize: '0.82rem' }}>
+                ← Back to Home
+              </Link>
+            </div>
+          </div>
+        </header>
 
- <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '10px', padding: '16px', marginBottom: '28px', fontSize: '0.85rem', color: '#166534' }}>
- <HiOutlineMapPin style={{ verticalAlign: 'middle', marginRight: '6px' }} />
- <strong>ServeCircle Hub, {form.city || 'Ahmedabad'}</strong> — Our team will contact you on{' '}
- <strong>{form.phone}</strong> to schedule your visit slot.
- </div>
+        <div className="container" style={{ maxWidth: '620px', textAlign: 'center', padding: '48px 20px' }}>
+          <HiOutlineCheckCircle size={56} style={{ color: '#16a34a', marginBottom: '12px' }} />
+          <h1 style={{ fontSize: '1.8rem', fontWeight: 900, color: 'var(--navy-900)', marginBottom: '10px' }}>
+            Account Created & Skill Applications Submitted!
+          </h1>
+          <p style={{ color: 'var(--navy-500)', fontSize: '0.96rem', lineHeight: 1.6, marginBottom: '24px' }}>
+            Your worker profile (<strong>{submittedResult?.workerProfile?.workerCode}</strong>) is registered. Each selected skill will be reviewed and assessed independently before operational job access unlocks.
+          </p>
 
- <Link to="/login" className="btn btn-primary" style={{ fontSize: '1rem', padding: '14px 32px' }}>
- Go to Login <HiOutlineArrowRight style={{ marginLeft: '8px' }} />
- </Link>
- </div>
- </div>
- );
- }
+          <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px', marginBottom: '20px', textAlign: 'left' }}>
+            <h3 style={{ fontWeight: 800, fontSize: '0.9rem', marginBottom: '10px' }}>Submitted Skill Applications</h3>
+            {apps.map((app) => (
+              <div key={app.id} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 0', borderBottom: '1px solid #e2e8f0', fontSize: '0.86rem' }}>
+                <div>
+                  <strong>{app.skill?.name}</strong> <span style={{ color: '#64748b' }}>({app.skill?.category?.name})</span>
+                  <div style={{ fontSize: '0.76rem', color: '#64748b' }}>ID: {app.applicationCode}</div>
+                </div>
+                <span className="pill s-info" style={{ alignSelf: 'center' }}>{app.status}</span>
+              </div>
+            ))}
+          </div>
 
- return (
- <div className="auth-page">
- <header className="auth-top-bar">
- <div className="container auth-top-bar-inner">
- <Link to="/" className="navbar-logo" style={{ textDecoration: 'none' }}>
- <div className="navbar-logo-icon" style={{ width: '34px', height: '34px', borderRadius: '10px', background: 'var(--sc-dark-accent, #1E40AF)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
- <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
- <circle cx="12" cy="12" r="9" />
- <path d="M12 7v10" />
- <path d="M8 12h8" />
- </svg>
- </div>
- <span className="logo-text" style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--sc-dark-accent, #1E40AF)' }}>ServeCircle</span>
- </Link>
- <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
- <LanguageToggle />
- <Link to="/" className="btn btn-outline btn-sm" style={{ borderRadius: '20px', padding: '6px 16px', fontWeight: 600, fontSize: '0.82rem' }}>
- ← Back to Home
- </Link>
- </div>
- </div>
- </header>
- <div className="container auth-grid">
+          <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', borderRadius: '10px', padding: '14px', marginBottom: '24px', fontSize: '0.85rem', color: '#166534' }}>
+            <HiOutlineMapPin style={{ verticalAlign: 'middle', marginRight: '6px' }} />
+            <strong>Next Step:</strong> Track Admin review, practical test schedule, and results directly in your Worker Onboarding Dashboard.
+          </div>
 
- {/* LEFT: Form Panel */}
- <section className="auth-panel">
- {/* Progress Steps */}
- <div style={{ display: 'flex', gap: '8px', alignItems: 'center', marginBottom: '28px' }}>
- {[
- { n: 1, label: 'Basic Info' },
- { n: 2, label: 'Skills' },
- ].map((s, i) => (
- <div key={s.n} style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
- <div style={{
- width: '28px', height: '28px', borderRadius: '50%', display: 'flex', alignItems: 'center', justifyContent: 'center',
- fontWeight: 800, fontSize: '0.8rem',
- background: step >= s.n ? 'var(--primary-600)' : '#e2e8f0',
- color: step >= s.n ? 'white' : '#94a3b8',
- }}>
- {step > s.n ? '' : s.n}
- </div>
- <span style={{ fontSize: '0.78rem', fontWeight: 600, color: step >= s.n ? 'var(--navy-800)' : '#94a3b8' }}>{s.label}</span>
- {i < 1 && <div style={{ width: '32px', height: '2px', background: step > s.n ? 'var(--primary-500)' : '#e2e8f0' }} />}
- </div>
- ))}
- </div>
+          <button
+            type="button"
+            onClick={() => navigate('/worker', { replace: true })}
+            className="btn btn-primary"
+            style={{ fontSize: '1rem', padding: '14px 32px' }}
+          >
+            Go to Worker Onboarding Portal →
+          </button>
+        </div>
+      </div>
+    );
+  }
 
- {step === 1 && (
- <>
- <span className="auth-kicker">Join as a Worker</span>
- <h1 className="auth-title">Basic Information</h1>
- <p className="auth-subtitle">Enter your personal details to create your worker account.</p>
+  return (
+    <div className="auth-page">
+      <header className="auth-top-bar">
+        <div className="container auth-top-bar-inner">
+          <Link to="/" className="navbar-logo" style={{ textDecoration: 'none' }}>
+            <div className="navbar-logo-icon" style={{ width: '34px', height: '34px', borderRadius: '10px', background: 'var(--sc-dark-accent, #1E40AF)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+                <circle cx="12" cy="12" r="9" />
+                <path d="M12 7v10" />
+                <path d="M8 12h8" />
+              </svg>
+            </div>
+            <span className="logo-text" style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--sc-dark-accent, #1E40AF)' }}>ServeCircle</span>
+          </Link>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+            <LanguageToggle />
+            <Link to="/login" className="btn btn-outline btn-sm" style={{ borderRadius: '20px', padding: '6px 16px', fontWeight: 600, fontSize: '0.82rem' }}>
+              Already Registered? Sign In
+            </Link>
+          </div>
+        </div>
+      </header>
 
- <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', marginTop: '20px' }}>
- <div className="input-group">
- <label htmlFor="w-name">Full Name</label>
- <input id="w-name" className="input-field" placeholder="As on Aadhar Card" value={form.name} onChange={(e) => update('name', e.target.value)} />
- </div>
- <div className="input-group">
- <label htmlFor="w-email">Email Address</label>
- <input id="w-email" type="email" className="input-field" placeholder="you@example.com" value={form.email} onChange={(e) => update('email', e.target.value)} />
- </div>
- <div className="input-group">
- <label htmlFor="w-phone">Mobile Number</label>
- <input id="w-phone" className="input-field" placeholder="10-digit mobile" value={form.phone} onChange={(e) => update('phone', e.target.value)} />
- </div>
- <div className="input-group">
- <label htmlFor="w-city">Your City</label>
- <input id="w-city" className="input-field" placeholder="e.g. Ahmedabad, Surat, Vadodara" value={form.city} onChange={(e) => update('city', e.target.value)} />
- </div>
- <div className="input-group">
- <label htmlFor="w-pass">Password</label>
- <input id="w-pass" type="password" className="input-field" placeholder="Create a strong password" value={form.password} onChange={(e) => update('password', e.target.value)} />
- </div>
- </div>
+      <div className="container" style={{ maxWidth: '820px', padding: '32px 20px' }}>
+        <div className="auth-panel" style={{ padding: '28px' }}>
+          <span className="auth-kicker">Worker Onboarding</span>
+          <h1 className="auth-title" style={{ marginBottom: '6px' }}>Register & Apply for Skills</h1>
+          <p className="auth-subtitle" style={{ marginBottom: '20px' }}>
+            Step {step} of 2 — {step === 1 ? 'Personal & Contact Details' : 'Select Skills & Experience'}
+          </p>
 
- <div className="auth-form-footer" style={{ marginTop: '24px' }}>
- <button
- className="btn btn-primary"
- onClick={() => setStep(2)}
- disabled={!canProceedToStep2}
- style={{ opacity: canProceedToStep2 ? 1 : 0.5 }}
- >
- Next: Choose Skills <HiOutlineArrowRight />
- </button>
- <span className="auth-hint">
- Already registered? <Link to="/login" className="auth-alt-link">Sign in</Link>
- </span>
- </div>
- </>
- )}
+          {error && (
+            <div style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', padding: '10px 14px', borderRadius: '10px', marginBottom: '16px', fontSize: '0.88rem' }}>
+              {error}
+            </div>
+          )}
 
- {step === 2 && (
- <>
- <span className="auth-kicker">Step 2 of 2</span>
- <h1 className="auth-title">Your Skills & Services</h1>
- <p className="auth-subtitle">Choose your primary service category and the specific skills you can offer.</p>
+          <form onSubmit={handleSubmit}>
+            {step === 1 && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px' }}>
+                <div>
+                  <label className="form-label">Full Name *</label>
+                  <input
+                    className="form-input"
+                    required
+                    value={form.fullName}
+                    onChange={(e) => update('fullName', e.target.value)}
+                    placeholder="e.g., Karan Patel"
+                  />
+                </div>
+                <div>
+                  <label className="form-label">Email Address *</label>
+                  <input
+                    type="email"
+                    className="form-input"
+                    required
+                    value={form.email}
+                    onChange={(e) => update('email', e.target.value)}
+                    placeholder="karan@example.com"
+                  />
+                </div>
+                <div>
+                  <label className="form-label">Mobile Number *</label>
+                  <input
+                    className="form-input"
+                    required
+                    value={form.phone}
+                    onChange={(e) => update('phone', e.target.value)}
+                    placeholder="9876543210"
+                  />
+                </div>
+                <div>
+                  <label className="form-label">Password (min 8 chars) *</label>
+                  <input
+                    type="password"
+                    className="form-input"
+                    required
+                    minLength={8}
+                    value={form.password}
+                    onChange={(e) => update('password', e.target.value)}
+                    placeholder="Minimum 8 characters"
+                  />
+                </div>
+                <div>
+                  <label className="form-label">City *</label>
+                  <input
+                    className="form-input"
+                    required
+                    value={form.city}
+                    onChange={(e) => update('city', e.target.value)}
+                    placeholder="e.g., Ahmedabad"
+                  />
+                </div>
+                <div>
+                  <label className="form-label">Address (Optional)</label>
+                  <input
+                    className="form-input"
+                    value={form.address}
+                    onChange={(e) => update('address', e.target.value)}
+                    placeholder="Area / Street"
+                  />
+                </div>
+                <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end', marginTop: '8px' }}>
+                  <button
+                    type="button"
+                    disabled={!canProceedToStep2}
+                    onClick={() => { setError(''); setStep(2); }}
+                    className="btn btn-primary"
+                  >
+                    Next: Select Skills <HiOutlineArrowRight style={{ marginLeft: '6px' }} />
+                  </button>
+                </div>
+              </div>
+            )}
 
- {/* Service Category Selection */}
- <div style={{ marginTop: '20px', marginBottom: '16px' }}>
- <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--navy-700)', marginBottom: '10px', display: 'block' }}>
- Primary Service Category *
- </label>
- <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
- {SERVICE_CATEGORIES.map((cat) => (
- <button
- key={cat.id}
- type="button"
- onClick={() => selectCategory(cat.id)}
- style={{
- padding: '10px 14px',
- borderRadius: '10px',
- border: `2px solid ${form.serviceCategory === cat.id ? 'var(--primary-500)' : '#e2e8f0'}`,
- background: form.serviceCategory === cat.id ? 'var(--primary-50)' : 'white',
- cursor: 'pointer',
- textAlign: 'left',
- fontSize: '0.8rem',
- fontWeight: 700,
- color: form.serviceCategory === cat.id ? 'var(--primary-700)' : 'var(--navy-700)',
- transition: 'all 0.15s ease',
- display: 'flex',
- alignItems: 'center',
- gap: '8px',
- }}
- >
- <span style={{ fontSize: '1.1rem', display: 'flex', alignItems: 'center' }}><cat.icon size={20} /></span>
- {cat.label}
- </button>
- ))}
- </div>
- </div>
+            {step === 2 && (
+              <div>
+                <div style={{ marginBottom: '16px' }}>
+                  <label className="form-label">1. Browse Service Categories</label>
+                  {catalogLoading ? (
+                    <p style={{ fontSize: '0.88rem', color: '#64748b' }}>Loading service catalog...</p>
+                  ) : (
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '6px' }}>
+                      {categories.map((cat) => {
+                        const active = cat.id === activeCategoryId;
+                        return (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            onClick={() => setActiveCategoryId(cat.id)}
+                            className={`btn btn-sm ${active ? 'btn-primary' : 'btn-outline'}`}
+                          >
+                            {cat.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
 
- {/* Skills Selection */}
- {selectedCategoryObj && (
- <div style={{ marginBottom: '16px' }}>
- <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--navy-700)', marginBottom: '10px', display: 'block' }}>
- Specific Skills (Select all that apply) *
- </label>
- <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
- {selectedCategoryObj.skills.map((skill) => (
- <button
- key={skill}
- type="button"
- onClick={() => toggleSkill(skill)}
- style={{
- padding: '6px 14px',
- borderRadius: '100px',
- border: `2px solid ${form.skills.includes(skill) ? 'var(--primary-500)' : '#e2e8f0'}`,
- background: form.skills.includes(skill) ? 'var(--primary-500)' : 'white',
- color: form.skills.includes(skill) ? 'white' : 'var(--navy-700)',
- fontSize: '0.8rem',
- fontWeight: 700,
- cursor: 'pointer',
- transition: 'all 0.15s ease',
- display: 'flex',
- alignItems: 'center',
- gap: '4px',
- }}
- >
- {form.skills.includes(skill) && <HiOutlineCheckCircle style={{ fontSize: '0.85rem' }} />}
- {skill}
- </button>
- ))}
- </div>
- </div>
- )}
+                {selectedCategoryObj && (
+                  <div style={{ marginBottom: '18px', padding: '14px', borderRadius: '10px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                    <div style={{ fontWeight: 700, fontSize: '0.88rem', marginBottom: '8px' }}>
+                      2. Select Individual Skills in {selectedCategoryObj.name} (each skill is assessed separately)
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                      {(selectedCategoryObj.skills || []).map((skill) => {
+                        const selected = form.skillIds.includes(skill.id);
+                        return (
+                          <button
+                            key={skill.id}
+                            type="button"
+                            onClick={() => toggleSkill(skill.id)}
+                            style={{
+                              padding: '7px 12px',
+                              borderRadius: '20px',
+                              border: selected ? '2px solid #1E40AF' : '1px solid #cbd5e1',
+                              background: selected ? '#dbeafe' : 'white',
+                              color: selected ? '#1e3a8a' : '#334155',
+                              fontWeight: selected ? 700 : 500,
+                              fontSize: '0.82rem',
+                              cursor: 'pointer',
+                            }}
+                          >
+                            {selected ? '✓ ' : '+ '}
+                            {skill.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
- {/* Experience Level */}
- <div style={{ marginBottom: '16px' }}>
- <label style={{ fontSize: '0.85rem', fontWeight: 700, color: 'var(--navy-700)', marginBottom: '10px', display: 'block' }}>
- Your Experience Level *
- </label>
- <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
- {EXPERIENCE_OPTIONS.map((opt) => (
- <button
- key={opt.value}
- type="button"
- onClick={() => update('experience', opt.value)}
- style={{
- padding: '10px 16px',
- borderRadius: '10px',
- border: `2px solid ${form.experience === opt.value ? 'var(--primary-500)' : '#e2e8f0'}`,
- background: form.experience === opt.value ? 'var(--primary-50)' : 'white',
- cursor: 'pointer',
- textAlign: 'left',
- fontSize: '0.85rem',
- fontWeight: 700,
- color: form.experience === opt.value ? 'var(--primary-700)' : 'var(--navy-700)',
- transition: 'all 0.15s ease',
- }}
- >
- {opt.label}
- </button>
- ))}
- </div>
- </div>
+                {selectedSkillObjects.length > 0 && (
+                  <div style={{ marginBottom: '16px', fontSize: '0.84rem', color: '#1e3a8a' }}>
+                    <strong>Selected Skills ({selectedSkillObjects.length}):</strong>{' '}
+                    {selectedSkillObjects.map((s) => s.name).join(', ')}
+                  </div>
+                )}
 
- {error && <p style={{ color: '#dc2626', fontSize: '0.85rem', marginBottom: '12px' }}>{error}</p>}
+                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '16px', marginBottom: '18px' }}>
+                  <div>
+                    <label className="form-label">Experience Level *</label>
+                    <select
+                      className="form-input"
+                      value={form.experienceBand}
+                      onChange={(e) => update('experienceBand', e.target.value)}
+                    >
+                      {EXPERIENCE_OPTIONS.map((opt) => (
+                        <option key={opt.value} value={opt.value}>{opt.label}</option>
+                      ))}
+                    </select>
+                  </div>
+                  <div>
+                    <label className="form-label">Experience Summary (Optional)</label>
+                    <input
+                      className="form-input"
+                      value={form.experienceNotes}
+                      onChange={(e) => update('experienceNotes', e.target.value)}
+                      placeholder="Certifications, past work, tools you own..."
+                    />
+                  </div>
+                </div>
 
- <div style={{ display: 'flex', gap: '10px', marginTop: '20px' }}>
- <button className="btn btn-outline" onClick={() => setStep(1)} style={{ flex: 1 }}>
- <HiOutlineArrowLeft /> Back
- </button>
- <button
- className="btn btn-primary"
- onClick={handleSubmit}
- disabled={!canSubmit || loading}
- style={{ flex: 2, opacity: canSubmit && !loading ? 1 : 0.5 }}
- >
- {loading ? 'Submitting...' : 'Submit Application'} {!loading && <HiOutlineArrowRight />}
- </button>
- </div>
- </>
- )}
- </section>
-
- {/* RIGHT: Info Panel */}
- <aside className="auth-panel">
- <h2 className="auth-side-title">How the Process Works</h2>
- <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
- {[
- { icon: '1', title: 'Register Online', desc: 'Fill your details and choose your service category & skills.' },
- { icon: '2', title: 'Visit ServeCircle Hub', desc: 'Come to our office with your Aadhar Card for a short interview and skill test.' },
- { icon: '3', title: 'Get Approved', desc: 'Our team verifies your skills and activates your account within 24 hours.' },
- { icon: '4', title: 'Rookie Training (Freshers)', desc: 'If new, you\'ll shadow a Senior Pro for 15 jobs — you\'ll earn a small stipend during this phase.' },
- { icon: '5', title: 'Start Earning Solo', desc: 'Once training is done, you receive jobs directly and keep your earnings minus the platform commission.' },
- ].map((item) => (
- <div key={item.title} className="auth-role-card">
- <div className="auth-role-head">
- <span className="auth-role-name">{item.icon} {item.title}</span>
- </div>
- <p className="auth-role-text">{item.desc}</p>
- </div>
- ))}
- </div>
- <div style={{ marginTop: '16px', background: '#f0fdf4', borderRadius: '10px', padding: '14px', fontSize: '0.8rem', color: '#166534' }}>
- <HiOutlineShieldCheck style={{ verticalAlign: 'middle', marginRight: '4px' }} />
- <strong>100% Secure:</strong> Your data is encrypted. Aadhar verification done physically at our office only.
- </div>
- </aside>
-
- </div>
- </div>
- );
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '12px' }}>
+                  <button type="button" onClick={() => setStep(1)} className="btn btn-outline">
+                    <HiOutlineArrowLeft style={{ marginRight: '6px' }} /> Back
+                  </button>
+                  <button type="submit" disabled={!canSubmit || loading} className="btn btn-primary">
+                    {loading ? 'Submitting Application...' : 'Submit Application'}
+                  </button>
+                </div>
+              </div>
+            )}
+          </form>
+        </div>
+      </div>
+    </div>
+  );
 };
 
 export default WorkerRegister;

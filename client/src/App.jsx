@@ -27,6 +27,7 @@ import ImpactDetail from './pages/ImpactDetail';
 /* Customer */
 import CustomerDashboard from './pages/customer/CustomerDashboard';
 import BrowseServices from './pages/customer/BrowseServices';
+import ServiceBookingPage from './pages/customer/ServiceBookingPage';
 import GeneralServicesPage from './pages/customer/GeneralServicesPage';
 // RepairServicesComingSoon and CleaningServicesComingSoon replaced by real Hubs
 import CategoryHub from './pages/customer/CategoryHub';
@@ -36,17 +37,13 @@ import EventsHub from './pages/customer/EventsHub';
 import MyHomeDashboard from './pages/customer/MyHomeDashboard';
 import TrustSafety from './pages/customer/TrustSafety';
 import SecureWorkerVerification from './pages/customer/SecureWorkerVerification';
-import BookingFlow from './pages/customer/BookingFlow';
 import BookingHistory from './pages/customer/BookingHistory';
 import CustomerWallet from './pages/customer/CustomerWallet';
 import CustomerSubscriptions from './pages/customer/CustomerSubscriptions';
 import CustomerReviews from './pages/customer/CustomerReviews';
-import AISmartDiagnosis from './pages/customer/AISmartDiagnosis';
-import CustomerAIChat from './pages/customer/CustomerAIChat';
 import HomeFixrWarranty from './pages/customer/HomeFixrWarranty';
 import VideoConsultation from './pages/customer/VideoConsultation';
 import GroupBooking from './pages/customer/GroupBooking';
-import LiveTracking from './pages/customer/LiveTracking';
 import RelocationHub from './pages/customer/RelocationHub';
 import HealthWellnessHub from './pages/customer/HealthWellnessHub';
 import PetHub from './pages/customer/PetHub';
@@ -58,8 +55,6 @@ import VehicleServicesHub from './pages/customer/VehicleServicesHub';
 import CleaningHygieneHub from './pages/customer/CleaningHygieneHub';
 import FurnitureDecorHub from './pages/customer/FurnitureDecorHub';
 import GardenOutdoorHub from './pages/customer/GardenOutdoorHub';
-import PostServiceReview from './pages/customer/PostServiceReview';
-import OrderedServices from './pages/customer/OrderedServices';
 import PackersDemo from './pages/customer/PackersDemo';
 import PetRelocationDemo from './pages/customer/PetRelocationDemo';
 import VehicleRelocationDemo from './pages/customer/VehicleRelocationDemo';
@@ -77,7 +72,6 @@ import WorkerSchedule from './pages/worker/WorkerSchedule';
 import WorkerEarnings from './pages/worker/WorkerEarnings';
 import WorkerTraining from './pages/worker/WorkerTraining';
 import WorkerProfile from './pages/worker/WorkerProfile';
-import WorkerActivity from './pages/worker/WorkerActivity';
 import BecomeAProHub from './pages/worker/BecomeAProHub';
 import WorkerRelocation from './pages/worker/WorkerRelocation';
 import WorkerTravel from './pages/worker/WorkerTravel';
@@ -125,9 +119,6 @@ function App() {
         <Route path="/login" element={<LoginPage />} />
         <Route path="/register" element={<RegisterPage />} />
         <Route path="/worker-register" element={<WorkerRegister />} />
-        <Route path="/ai-chat" element={<Navigate to="/customer/ai-chat" replace />} />
-        <Route path="/chat" element={<Navigate to="/customer/ai-chat" replace />} />
-        <Route path="/ai-diagnosis" element={<Navigate to="/customer/ai-diagnosis" replace />} />
 
         <Route path="/customer" element={<DashboardLayout panel="customer" />}>
           <Route index element={<CustomerDashboard />} />
@@ -153,7 +144,6 @@ function App() {
           <Route path="relocation" element={<RelocationHub />} />
           <Route path="relocation-hub" element={<RelocationHub />} />
           <Route path="help" element={<TrustSafety />} />
-          <Route path="orders" element={<OrderedServices />} />
 
           {/* Legacy category routes under services */}
           <Route path="services/home-repairs" element={<HomeRepairsHub />} />
@@ -165,21 +155,16 @@ function App() {
           <Route path="services/:category/:serviceId" element={<ServiceDetail />} />
 
           {/* Account & tools */}
+          <Route path="book" element={<ServiceBookingPage />} />
           <Route path="my-home" element={<MyHomeDashboard />} />
           <Route path="trust-safety" element={<TrustSafety />} />
-          <Route path="book" element={<BookingFlow />} />
           <Route path="bookings" element={<BookingHistory />} />
           <Route path="wallet" element={<CustomerWallet />} />
           <Route path="subscriptions" element={<CustomerSubscriptions />} />
           <Route path="reviews" element={<CustomerReviews />} />
-          <Route path="ai-diagnosis" element={<AISmartDiagnosis />} />
-          <Route path="ai-chat" element={<CustomerAIChat />} />
           <Route path="homefixr" element={<HomeFixrWarranty />} />
           <Route path="video-consultation" element={<VideoConsultation />} />
           <Route path="group-booking" element={<GroupBooking />} />
-          <Route path="live-tracking" element={<LiveTracking />} />
-          <Route path="review/:bookingId" element={<PostServiceReview />} />
-          <Route path="ordered-services" element={<OrderedServices />} />
           <Route path="verify-worker" element={<SecureWorkerVerification />} />
 
           {/* Demo & premium flows */}
@@ -211,7 +196,6 @@ function App() {
           <Route path="earnings" element={<WorkerEarnings />} />
           <Route path="training" element={<WorkerTraining />} />
           <Route path="profile" element={<WorkerProfile />} />
-          <Route path="activity" element={<WorkerActivity />} />
           <Route path="become-a-pro" element={<BecomeAProHub />} />
         </Route>
 

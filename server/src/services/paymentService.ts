@@ -1,0 +1,450 @@
+import crypto from 'node:crypto';
+import {
+  BookingMode,
+  BookingPaymentStatus,
+  BookingStatus,
+  DemoPaymentMethod,
+  DemoPaymentPurpose,
+  DemoPaymentStatus,
+  NotificationPriority,
+} from '@prisma/client';
+import { prisma } from '../lib/prisma.js';
+import { AppError } from '../lib/errors.js';
+import { getCommercialConfig } from './configService.js';
+import { enqueueNotificationOutbox, flushNotificationOutbox } from './outboxService.js';
+
+function genPaymentRef(): string {
+  return `DEMO-PAY-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+}
+
+/**
+ * Processes a clearly marked DEMO payment for ADVANCE confirmation deposit or COMPLETED final settlement.
+ * Failed ADVANCE payment never falsely confirms the booking or unlocks worker contact!
+ */
+export async function processDemoPayment(params: {
+  customerId: string;
+  bookingId: string;
+  method: DemoPaymentMethod;
+  simulateOutcome: 'SUCCESS' | 'FAIL';
+  failureReason?: string;
+}) {
+  const commercialCfg = await getCommercialConfig();
+  const now = new Date();
+
+  const result = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "bookings" WHERE "id" = ${params.bookingId} FOR UPDATE`;
+    const booking = await tx.booking.findUnique({
+      where: { id: params.bookingId },
+      include: {
+        service: true,
+        assignedWorker: {
+          include: { user: { select: { id: true, fullName: true, phone: true } } },
+        },
+      },
+    });
+    if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
+    if (booking.customerId !== params.customerId) throw new AppError(403, 'Forbidden', 'FORBIDDEN');
+
+    let purpose: DemoPaymentPurpose;
+    let amountToCharge = 0;
+
+    if (booking.bookingMode === BookingMode.ADVANCE && booking.status === BookingStatus.AWAITING_PAYMENT) {
+      purpose = DemoPaymentPurpose.ADVANCE_DEPOSIT;
+      amountToCharge = booking.depositRequired > 0 ? booking.depositRequired : booking.totalAmount;
+    } else if (([BookingStatus.COMPLETED, BookingStatus.CLOSED] as BookingStatus[]).includes(booking.status)) {
+      purpose = DemoPaymentPurpose.FINAL_SETTLEMENT;
+      amountToCharge = Math.max(0, booking.totalAmount - booking.depositPaid);
+    } else {
+      throw new AppError(
+        409,
+        `Payment is not expected while booking is in ${booking.status} state`,
+        'PAYMENT_NOT_ELIGIBLE'
+      );
+    }
+
+    if (amountToCharge <= 0 && purpose === DemoPaymentPurpose.FINAL_SETTLEMENT) {
+      // Already fully covered by deposit; finalize ledger & close
+      const closed = await tx.booking.update({
+        where: { id: booking.id },
+        data: { status: BookingStatus.CLOSED, paymentStatus: BookingPaymentStatus.PAID, closedAt: now },
+      });
+      return { payment: null, booking: closed, message: 'No remaining balance due; booking closed.' };
+    }
+
+    // Simulated failure: MUST NOT confirm ADVANCE booking or mark PAID!
+    if (params.simulateOutcome === 'FAIL') {
+      const failedPay = await tx.demoPayment.create({
+        data: {
+          bookingId: booking.id,
+          customerId: params.customerId,
+          purpose,
+          method: params.method,
+          amount: amountToCharge,
+          status: DemoPaymentStatus.FAILED,
+          isDemo: true,
+          referenceCode: genPaymentRef(),
+          failureReason: params.failureReason || 'Simulated demo payment failure',
+          metadata: { note: 'DEMO ONLY - No real transaction attempted' },
+        },
+      });
+
+      const updatedBooking = await tx.booking.update({
+        where: { id: booking.id },
+        data: { paymentStatus: BookingPaymentStatus.FAILED },
+      });
+
+      await enqueueNotificationOutbox(
+        {
+          userId: params.customerId,
+          bookingId: booking.id,
+          eventType: 'booking:payment_updated',
+          room: `user:${params.customerId}`,
+          priority: NotificationPriority.HIGH,
+          title: 'Demo Payment Failed',
+          message:
+            purpose === DemoPaymentPurpose.ADVANCE_DEPOSIT
+              ? `Demo payment failed for ${booking.bookingCode}. Your ADVANCE booking is NOT confirmed yet. Please retry demo payment.`
+              : `Demo settlement payment failed for ${booking.bookingCode}. Please retry.`,
+          payload: {
+            bookingId: booking.id,
+            paymentId: failedPay.id,
+            status: updatedBooking.status,
+            paymentStatus: BookingPaymentStatus.FAILED,
+            isDemo: true,
+          },
+          dedupeKey: `pay_fail:${failedPay.id}`,
+        },
+        tx
+      );
+
+      return { payment: failedPay, booking: updatedBooking, message: 'Simulated demo payment failed.' };
+    }
+
+    // Simulated SUCCESS
+    if (purpose === DemoPaymentPurpose.ADVANCE_DEPOSIT && params.method === DemoPaymentMethod.CASH_DEMO) {
+      throw new AppError(
+        400,
+        'ADVANCE confirmation deposit requires Online Demo checkout before unlocking worker contact.',
+        'ADVANCE_REQUIRES_ONLINE_DEMO'
+      );
+    }
+
+    const paymentStatusToSave =
+      params.method === DemoPaymentMethod.CASH_DEMO
+        ? DemoPaymentStatus.PENDING
+        : DemoPaymentStatus.SUCCEEDED;
+
+    const payment = await tx.demoPayment.create({
+      data: {
+        bookingId: booking.id,
+        customerId: params.customerId,
+        purpose,
+        method: params.method,
+        amount: amountToCharge,
+        status: paymentStatusToSave,
+        isDemo: true,
+        referenceCode: genPaymentRef(),
+        metadata: {
+          note:
+            params.method === DemoPaymentMethod.CASH_DEMO
+              ? 'DEMO CASH - Worker collects cash on site and records collection'
+              : 'DEMO ONLINE - Simulated success (no real money charged)',
+        },
+      },
+    });
+
+    if (purpose === DemoPaymentPurpose.ADVANCE_DEPOSIT) {
+      const nextDepositPaid = booking.depositPaid + amountToCharge;
+      const nextPayStatus =
+        nextDepositPaid >= booking.totalAmount
+          ? BookingPaymentStatus.PAID
+          : BookingPaymentStatus.DEPOSIT_PAID;
+
+      const updatedBooking = await tx.booking.update({
+        where: { id: booking.id },
+        data: {
+          status: BookingStatus.CONFIRMED,
+          depositPaid: nextDepositPaid,
+          paymentStatus: nextPayStatus,
+          workerContactUnlocked: true,
+          customerContactUnlocked: true,
+        },
+      });
+
+      await tx.bookingStatusHistory.create({
+        data: {
+          bookingId: booking.id,
+          fromStatus: BookingStatus.AWAITING_PAYMENT,
+          toStatus: BookingStatus.CONFIRMED,
+          actorId: params.customerId,
+          actorRole: 'CUSTOMER',
+          note: `Demo ADVANCE deposit ₹${amountToCharge} succeeded; booking CONFIRMED & worker contact unlocked`,
+        },
+      });
+
+      await enqueueNotificationOutbox(
+        {
+          userId: params.customerId,
+          bookingId: booking.id,
+          eventType: 'booking:status_updated',
+          room: `user:${params.customerId}`,
+          priority: NotificationPriority.HIGH,
+          title: 'ADVANCE Booking Confirmed!',
+          message: `Demo payment ₹${amountToCharge} succeeded. ${booking.assignedWorker?.user.fullName || 'Your pro'} is confirmed for ${booking.scheduledStartAt?.toLocaleString('en-IN')}. Contact details unlocked.`,
+          actionUrl: '/customer/bookings',
+          payload: {
+            bookingId: booking.id,
+            status: BookingStatus.CONFIRMED,
+            workerContactUnlocked: true,
+            workerPhone: booking.assignedWorker?.user.phone ?? null,
+          },
+          dedupeKey: `adv_confirmed_cust:${booking.id}`,
+        },
+        tx
+      );
+
+      if (booking.assignedWorker) {
+        await enqueueNotificationOutbox(
+          {
+            userId: booking.assignedWorker.userId,
+            bookingId: booking.id,
+            eventType: 'booking:status_updated',
+            room: `worker:${booking.assignedWorker.id}`,
+            priority: NotificationPriority.HIGH,
+            title: 'Scheduled Booking Confirmed!',
+            message: `Customer completed demo payment for ${booking.service.name} (${booking.bookingCode}) on ${booking.scheduledStartAt?.toLocaleString('en-IN')}.`,
+            actionUrl: '/worker/schedule',
+            payload: { bookingId: booking.id, status: BookingStatus.CONFIRMED },
+            dedupeKey: `adv_confirmed_worker:${booking.id}`,
+          },
+          tx
+        );
+      }
+
+      return { payment, booking: updatedBooking, message: 'ADVANCE booking confirmed (Demo payment).' };
+    }
+
+    // FINAL_SETTLEMENT on COMPLETED booking
+    if (params.method === DemoPaymentMethod.CASH_DEMO) {
+      const updatedBooking = await tx.booking.update({
+        where: { id: booking.id },
+        data: { paymentStatus: BookingPaymentStatus.CASH_PENDING },
+      });
+
+      if (booking.assignedWorker) {
+        await enqueueNotificationOutbox(
+          {
+            userId: booking.assignedWorker.userId,
+            bookingId: booking.id,
+            eventType: 'booking:payment_updated',
+            room: `worker:${booking.assignedWorker.id}`,
+            priority: NotificationPriority.HIGH,
+            title: 'Customer Selected Cash (Demo) Payment',
+            message: `Collect ₹${amountToCharge} cash (demo) for ${booking.bookingCode} and confirm collection in Active Job.`,
+            payload: { bookingId: booking.id, paymentStatus: BookingPaymentStatus.CASH_PENDING, amount: amountToCharge },
+            dedupeKey: `cash_pending:${payment.id}`,
+          },
+          tx
+        );
+      }
+      return { payment, booking: updatedBooking, message: 'Cash demo payment selected; awaiting worker collection confirmation.' };
+    }
+
+    // ONLINE_DEMO final settlement -> mark PAID, create WorkerEarningLedger, close booking
+    const commissionPct =
+      ((booking.subscriptionSnapshot as Record<string, unknown>)?.commissionPctDemo as number) ??
+      commercialCfg.defaultCommissionPct;
+    const gross = booking.totalAmount;
+    const commissionBase = booking.baseAmount + booking.requirementsDelta + booking.extraWorkAmount;
+    const commissionAmt = Math.round((commissionBase * commissionPct) / 100);
+    const workerNet = Math.max(0, commissionBase - commissionAmt);
+
+    if (booking.assignedWorkerId) {
+      await tx.workerEarningLedger.upsert({
+        where: { bookingId: booking.id },
+        update: {
+          grossAmount: gross,
+          platformCommissionPct: commissionPct,
+          platformCommissionAmount: commissionAmt,
+          workerNetAmount: workerNet,
+          paymentMethod: DemoPaymentMethod.ONLINE_DEMO,
+          status: 'CREDITED',
+        },
+        create: {
+          bookingId: booking.id,
+          workerProfileId: booking.assignedWorkerId,
+          grossAmount: gross,
+          platformCommissionPct: commissionPct,
+          platformCommissionAmount: commissionAmt,
+          workerNetAmount: workerNet,
+          paymentMethod: DemoPaymentMethod.ONLINE_DEMO,
+          status: 'CREDITED',
+          isDemo: true,
+        },
+      });
+    }
+
+    const updatedBooking = await tx.booking.update({
+      where: { id: booking.id },
+      data: {
+        status: BookingStatus.CLOSED,
+        paymentStatus: BookingPaymentStatus.PAID,
+        depositPaid: booking.totalAmount,
+        closedAt: now,
+      },
+    });
+
+    await tx.bookingStatusHistory.create({
+      data: {
+        bookingId: booking.id,
+        fromStatus: booking.status,
+        toStatus: BookingStatus.CLOSED,
+        actorId: params.customerId,
+        actorRole: 'CUSTOMER',
+        note: `Demo final payment ₹${amountToCharge} succeeded; booking CLOSED`,
+      },
+    });
+
+    if (booking.assignedWorker) {
+      await enqueueNotificationOutbox(
+        {
+          userId: booking.assignedWorker.userId,
+          bookingId: booking.id,
+          eventType: 'booking:payment_updated',
+          room: `worker:${booking.assignedWorker.id}`,
+          priority: NotificationPriority.HIGH,
+          title: 'Demo Earnings Credited',
+          message: `Customer completed demo payment for ${booking.bookingCode}. Net demo credit: ₹${workerNet}.`,
+          payload: { bookingId: booking.id, paymentStatus: BookingPaymentStatus.PAID, workerNet },
+          dedupeKey: `online_settled:${payment.id}`,
+        },
+        tx
+      );
+    }
+
+    return { payment, booking: updatedBooking, message: 'Demo payment succeeded & booking closed.' };
+  });
+
+  await flushNotificationOutbox();
+  return result;
+}
+
+export async function confirmCashDemoCollected(workerUserId: string, bookingId: string) {
+  const commercialCfg = await getCommercialConfig();
+  const now = new Date();
+
+  const result = await prisma.$transaction(async (tx) => {
+    const worker = await tx.workerProfile.findUnique({ where: { userId: workerUserId } });
+    if (!worker) throw new AppError(404, 'Worker profile not found', 'PROFILE_NOT_FOUND');
+
+    const booking = await tx.booking.findUnique({
+      where: { id: bookingId },
+      include: { service: true },
+    });
+    if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
+    if (booking.assignedWorkerId !== worker.id) throw new AppError(403, 'Forbidden', 'FORBIDDEN');
+    if (booking.status !== BookingStatus.COMPLETED) {
+      throw new AppError(409, 'Booking must be COMPLETED before collecting cash', 'INVALID_STATE');
+    }
+
+    const cashDueFromCustomer = Math.max(0, booking.totalAmount - booking.depositPaid);
+    const commissionPct =
+      ((booking.subscriptionSnapshot as Record<string, unknown>)?.commissionPctDemo as number) ??
+      commercialCfg.defaultCommissionPct;
+    const commissionBase = booking.baseAmount + booking.requirementsDelta + booking.extraWorkAmount;
+    const commissionAmt = Math.round((commissionBase * commissionPct) / 100);
+    const workerNet = Math.max(0, commissionBase - commissionAmt);
+
+    await tx.demoPayment.updateMany({
+      where: { bookingId: booking.id, method: DemoPaymentMethod.CASH_DEMO, status: DemoPaymentStatus.PENDING },
+      data: { status: DemoPaymentStatus.SUCCEEDED },
+    });
+
+    const existingCashPay = await tx.demoPayment.findFirst({
+      where: { bookingId: booking.id, method: DemoPaymentMethod.CASH_DEMO, status: DemoPaymentStatus.SUCCEEDED },
+    });
+    if (!existingCashPay && cashDueFromCustomer > 0) {
+      await tx.demoPayment.create({
+        data: {
+          bookingId: booking.id,
+          customerId: booking.customerId,
+          purpose: DemoPaymentPurpose.FINAL_SETTLEMENT,
+          method: DemoPaymentMethod.CASH_DEMO,
+          amount: cashDueFromCustomer,
+          status: DemoPaymentStatus.SUCCEEDED,
+          isDemo: true,
+          referenceCode: genPaymentRef(),
+          metadata: { note: 'DEMO CASH collected by worker' },
+        },
+      });
+    }
+
+    await tx.workerEarningLedger.upsert({
+      where: { bookingId: booking.id },
+      update: {
+        grossAmount: booking.totalAmount,
+        platformCommissionPct: commissionPct,
+        platformCommissionAmount: commissionAmt,
+        workerNetAmount: workerNet,
+        paymentMethod: DemoPaymentMethod.CASH_DEMO,
+        cashCollectedByWorker: cashDueFromCustomer,
+        cashDueToPlatform: commissionAmt,
+        status: 'CASH_DUE_RECORDED',
+      },
+      create: {
+        bookingId: booking.id,
+        workerProfileId: worker.id,
+        grossAmount: booking.totalAmount,
+        platformCommissionPct: commissionPct,
+        platformCommissionAmount: commissionAmt,
+        workerNetAmount: workerNet,
+        paymentMethod: DemoPaymentMethod.CASH_DEMO,
+        cashCollectedByWorker: cashDueFromCustomer,
+        cashDueToPlatform: commissionAmt,
+        status: 'CASH_DUE_RECORDED',
+        isDemo: true,
+      },
+    });
+
+    const updated = await tx.booking.update({
+      where: { id: booking.id },
+      data: {
+        status: BookingStatus.CLOSED,
+        paymentStatus: BookingPaymentStatus.CASH_COLLECTED,
+        depositPaid: booking.totalAmount,
+        closedAt: now,
+      },
+    });
+
+    await tx.bookingStatusHistory.create({
+      data: {
+        bookingId: booking.id,
+        fromStatus: BookingStatus.COMPLETED,
+        toStatus: BookingStatus.CLOSED,
+        actorId: workerUserId,
+        actorRole: 'WORKER',
+        note: `Demo cash ₹${cashDueFromCustomer} recorded as collected; commission due ₹${commissionAmt}`,
+      },
+    });
+
+    await enqueueNotificationOutbox(
+      {
+        userId: booking.customerId,
+        bookingId: booking.id,
+        eventType: 'booking:payment_updated',
+        room: `user:${booking.customerId}`,
+        priority: NotificationPriority.HIGH,
+        title: 'Cash Payment Confirmed & Booking Closed',
+        message: `Cash demo payment ₹${cashDueFromCustomer} confirmed for ${booking.service.name} (${booking.bookingCode}).`,
+        payload: { bookingId: booking.id, status: BookingStatus.CLOSED, paymentStatus: BookingPaymentStatus.CASH_COLLECTED },
+        dedupeKey: `cash_collected:${booking.id}`,
+      },
+      tx
+    );
+
+    return updated;
+  });
+
+  await flushNotificationOutbox();
+  return result;
+}

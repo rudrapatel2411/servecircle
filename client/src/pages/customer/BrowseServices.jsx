@@ -272,20 +272,6 @@ const BrowseServices = () => {
           gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))',
           gap: '18px'
         }}>
-          {/* AI Scan */}
-          <Link to="/customer/ai-diagnosis" className="glass is-clickable" style={{ padding: '22px', display: 'flex', gap: '14px', alignItems: 'flex-start', textDecoration: 'none', borderRadius: '26px' }}>
-            <IconTile icon={HiOutlineCpuChip} tone="info" />
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                <h4 style={{ fontSize: '0.98rem', fontWeight: 700, color: 'var(--ink)', fontFamily: 'Outfit, sans-serif', margin: 0 }}>
-                  {t('customer.aiDiagnosis', 'AI Smart Diagnosis')}
-                </h4>
-                <StatusPill status="confirmed">Scanner</StatusPill>
-              </div>
-              <p style={{ fontSize: '0.8rem', color: 'var(--ink2)', margin: '6px 0 0 0', lineHeight: 1.45 }}>{t('browseServices.aiDiagnosisDesc', 'Upload a photo or video to instantly scan, identify faults, and calculate prices.')}</p>
-            </div>
-          </Link>
-
           {/* HomeFixr */}
           <Link to="/customer/my-home" className="glass is-clickable" style={{ padding: '22px', display: 'flex', gap: '14px', alignItems: 'flex-start', textDecoration: 'none', borderRadius: '26px' }}>
             <IconTile icon={HiOutlineShieldCheck} tone="teal" />

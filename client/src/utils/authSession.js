@@ -2,18 +2,12 @@ const SESSION_KEY = 'servecircle_session';
 const CUSTOMER_SESSION_KEY = 'servecircle_customer_session';
 const WORKER_SESSION_KEY = 'servecircle_worker_session';
 
-export const API_BASE = import.meta.env.VITE_API_URL || 'http://localhost:5000/api';
-
 export const isDemoToken = (token) =>
-  typeof token === 'string' && (token.startsWith('demo-') || token.startsWith('demo_'));
+  typeof token === 'string' && (token.startsWith('demo-') || token.startsWith('demo_') || token.startsWith('local-'));
 
-/**
- * Checks if a JWT token has expired.
- * Demo tokens (e.g. 'demo-token-worker', 'demo_...') never expire.
- */
 export const isTokenExpired = (token) => {
   if (!token) return true;
-  if (isDemoToken(token)) return false;
+  if (isDemoToken(token)) return true; // Legacy local demo tokens are no longer valid
 
   try {
     const parts = token.split('.');
@@ -38,7 +32,6 @@ export const getSession = () => {
     }
   }
 
-  // Fallback to worker session if session is not in SESSION_KEY
   if (!session?.token) {
     const workerRaw = localStorage.getItem(WORKER_SESSION_KEY);
     if (workerRaw) {
@@ -55,7 +48,6 @@ export const getSession = () => {
 
   if (!session?.token || !session?.user?.role) return null;
 
-  // Check JWT expiration
   if (isTokenExpired(session.token)) {
     clearSession();
     return null;
@@ -93,65 +85,58 @@ export const clearSession = () => {
   localStorage.removeItem(WORKER_SESSION_KEY);
 };
 
-export const requestAuth = async (path, body) => {
-  const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 2500);
-
-  let response;
-  try {
-    response = await fetch(`${API_BASE}${path}`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
-      signal: controller.signal,
-    });
-  } finally {
-    clearTimeout(timeoutId);
+export const requestApi = async (path, options = {}) => {
+  const session = getSession();
+  const token = options.token || session?.token;
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(options.headers || {}),
+  };
+  if (token) {
+    headers.Authorization = `Bearer ${token}`;
   }
 
-  let data = null;
-  try {
-    data = await response.json();
-  } catch {
-    data = null;
-  }
+  const res = await fetch(path, {
+    method: options.method || 'GET',
+    headers,
+    body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
+  });
 
-  if (!response.ok) {
-    throw new Error(data?.message || 'Authentication request failed');
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const detailMsg = Array.isArray(data.details) && data.details.length > 0
+      ? data.details.map((d) => d.message).filter(Boolean).join(', ')
+      : '';
+    const fallbackMsg =
+      res.status >= 500 && !data.error
+        ? 'Backend API server is not reachable on port 5000. Start it with "npm run dev:server".'
+        : `Request failed (${res.status})`;
+    const message = detailMsg ? `${data.error || 'Error'}: ${detailMsg}` : (data.error || fallbackMsg);
+    const err = new Error(message);
+    err.status = res.status;
+    err.code = data.code;
+    err.details = data.details;
+    if (res.status === 401 && token && !options.skipAuthClear) {
+      clearSession();
+    }
+    throw err;
   }
-
   return data;
 };
 
-export const requestApi = async (path, { method = 'GET', token, body } = {}) => {
-  const response = await fetch(`${API_BASE}${path}`, {
-    method,
-    headers: {
-      'Content-Type': 'application/json',
-      ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    },
-    body: body ? JSON.stringify(body) : undefined,
-  });
+export const requestAuth = async (path, body) =>
+  requestApi(path, { method: 'POST', body, skipAuthClear: true });
 
-  if (response.status === 401 && !isDemoToken(token)) {
-    clearSession();
-    if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
-      window.dispatchEvent(new CustomEvent('servecircle:session-expired'));
+export const logoutSession = async () => {
+  const session = getSession();
+  if (session?.token) {
+    try {
+      await requestApi('/api/auth/logout', { method: 'POST', skipAuthClear: true });
+    } catch {
+      // ignore network/already-expired errors on logout
     }
   }
-
-  let data = null;
-  try {
-    data = await response.json();
-  } catch {
-    data = null;
-  }
-
-  if (!response.ok) {
-    throw new Error(data?.message || 'Request failed');
-  }
-
-  return data;
+  clearSession();
 };
 
 export const roleHome = {

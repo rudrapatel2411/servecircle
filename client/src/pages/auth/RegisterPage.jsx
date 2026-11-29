@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { HiOutlineArrowRight, HiOutlineUserPlus, HiOutlineShieldCheck, HiOutlineUserGroup, HiOutlineClock } from 'react-icons/hi2';
 import { useTranslation } from 'react-i18next';
-import { requestAuth, roleHome, saveSession } from '../../utils/authSession.js';
+import { roleHome, requestAuth, saveSession } from '../../utils/authSession.js';
 import LanguageToggle from '../../components/LanguageToggle';
 import './AuthPages.css';
 
@@ -13,6 +13,7 @@ const RegisterPage = () => {
     name: '',
     email: '',
     phone: '',
+    city: '',
     password: '',
     role: 'customer',
   });
@@ -25,18 +26,29 @@ const RegisterPage = () => {
 
   const handleSubmit = async (event) => {
     event.preventDefault();
-    if (!form.name || !form.email || !form.password) {
-      setError(t('auth.validationError', 'Name, email, and password are required'));
+    if (form.role === 'worker') {
+      navigate('/worker-register');
+      return;
+    }
+    if (!form.name || !form.email || !form.phone || !form.password) {
+      setError(t('auth.validationError', 'Name, email, phone, and password (min 8 chars) are required'));
       return;
     }
     setError('');
     setIsSubmitting(true);
     try {
-      const data = await requestAuth('/auth/register', form);
+      const data = await requestAuth('/api/auth/register', {
+        fullName: form.name.trim(),
+        email: form.email.trim(),
+        phone: form.phone.trim(),
+        city: form.city.trim() || undefined,
+        password: form.password,
+        role: form.role === 'b2b' ? 'B2B' : 'CUSTOMER',
+      });
       saveSession({ token: data.token, user: data.user });
-      navigate(roleHome[data.user.role], { replace: true });
-    } catch (submitError) {
-      setError(submitError.message || t('auth.error', 'Unable to create your account'));
+      navigate(roleHome[data.user.role] || '/customer', { replace: true });
+    } catch (err) {
+      setError(err.message || 'Unable to register account');
     } finally {
       setIsSubmitting(false);
     }
@@ -108,6 +120,17 @@ const RegisterPage = () => {
             </div>
 
             <div className="input-group">
+              <label htmlFor="register-city">{t('auth.city', 'City')}</label>
+              <input
+                id="register-city"
+                className="input-field"
+                value={form.city}
+                onChange={(event) => update('city', event.target.value)}
+                placeholder="e.g., Ahmedabad, Pune, Mumbai"
+              />
+            </div>
+
+            <div className="input-group">
               <label htmlFor="register-password">{t('auth.password', 'Password')}</label>
               <input
                 id="register-password"
@@ -128,9 +151,8 @@ const RegisterPage = () => {
                 onChange={(event) => update('role', event.target.value)}
               >
                 <option value="customer">{t('auth.customer', 'Customer')}</option>
-                <option value="worker">{t('auth.worker', 'Worker')}</option>
-                <option value="admin">{t('auth.admin', 'Admin')}</option>
                 <option value="b2b">{t('auth.b2b', 'B2B Partner')}</option>
+                <option value="worker">{t('auth.worker', 'Worker (Skill Assessment Onboarding)')}</option>
               </select>
             </div>
 

@@ -5,10 +5,8 @@ import {
  HiOutlineChatBubbleLeftRight, HiOutlineClock, HiOutlineShieldCheck,
  HiOutlineClipboardDocumentCheck,
 } from 'react-icons/hi2';
-import { socket } from '../socket';
-import { getSession, API_BASE } from '../utils/authSession';
-import { subscribeToCrossTabNotifications, broadcastNotificationToTabs } from '../utils/notificationSync';
-import { getWorkerCategory, doesServiceMatchWorker } from '../utils/workerCategoryHelper';
+import { getSession } from '../utils/authSession';
+import { getWorkerCategory } from '../utils/workerCategoryHelper';
 import '../pages/worker/WorkerPages.css';
 
 // ── 1. Modern Bottom-Right Incoming Request Alert Card ───────────────────────
@@ -621,94 +619,25 @@ const WorkerCallWidget = () => {
  date: new Date().toLocaleString('en-IN'),
  };
 
- // 1. Live socket broadcast so Admin receives full acceptance details
- try {
- socket.emit('worker_accepted_job', acceptPayload);
-      socket.emit('worker_accepted_call', acceptPayload);
- socket.emit('call_request_taken', {
- requestId,
- acceptedByWorkerId: workerId,
- acceptedByWorkerName: workerName,
- });
- } catch {}
+    return { ok: true };
+  };
 
- // 2. Cross-tab sync to Admin panel with full worker details
- broadcastNotificationToTabs({
- id: `accepted_${requestId}_${Date.now()}`,
- title: ' Call Request Accepted by Worker',
- message: `Worker "${workerName}" (${workerEmail}) has accepted call request for ${acceptPayload.service}. Customer phone: +91 ${phone}`,
- type: 'alert',
- targetAudience: 'admin',
- ...acceptPayload,
- });
+  const dismissRequest = (requestId) => {
+    setActiveRequests((prev) => prev.filter((r) => r.requestId !== requestId));
+  };
 
- // 3. Backend API call
- try {
- const token = session?.token;
- const res = await fetch(`${API_BASE}/call-requests/${requestId}/accept`, {
- method: 'POST',
- headers: {
- 'Content-Type': 'application/json',
- Authorization: `Bearer ${token}`,
- },
- });
- const data = await res.json();
- return data;
- } catch (err) {
- console.warn('Accept API notice:', err.message);
- }
- };
-
- const dismissRequest = (requestId) => {
- setActiveRequests((prev) => prev.filter((r) => r.requestId !== requestId));
- };
-
- useEffect(() => {
- const handleIncoming = (data) => {
- if (!data || !data.requestId) return;
-
- // Filter: Only show if requested category matches this worker's category
- const isMatch = doesServiceMatchWorker(workerCategory, data.category, data.serviceType);
- if (!isMatch) return;
-
- setActiveRequests((prev) => {
- if (prev.find((r) => r.requestId === data.requestId)) return prev;
- return [data, ...prev].slice(0, 3);
- });
- };
-
- const handleCallTaken = (data) => {
- setActiveRequests((prev) =>
- prev.filter((r) => r.requestId !== data.requestId)
- );
- };
-
- socket.on('call_request', handleIncoming);
- socket.on('call_request_taken', handleCallTaken);
-
- // Cross-tab notification sync
- const unsubCrossTab = subscribeToCrossTabNotifications((crossData) => {
- if (crossData.type === 'call_request') {
- handleIncoming(crossData);
- }
- });
-
- // Direct call trigger from notifications / toasts / job cards
- const handleDirectCallEvent = (e) => {
- if (e.detail?.phone) {
- setCallOverride(e.detail);
- setShowCall(true);
- }
- };
- window.addEventListener('servecircle:open-worker-call', handleDirectCallEvent);
-
- return () => {
- socket.off('call_request', handleIncoming);
- socket.off('call_request_taken', handleCallTaken);
- unsubCrossTab();
- window.removeEventListener('servecircle:open-worker-call', handleDirectCallEvent);
- };
- }, [workerCategory]);
+  useEffect(() => {
+    const handleDirectCallEvent = (e) => {
+      if (e.detail?.phone) {
+        setCallOverride(e.detail);
+        setShowCall(true);
+      }
+    };
+    window.addEventListener('servecircle:open-worker-call', handleDirectCallEvent);
+    return () => {
+      window.removeEventListener('servecircle:open-worker-call', handleDirectCallEvent);
+    };
+  }, [workerCategory]);
 
  return (
  <>

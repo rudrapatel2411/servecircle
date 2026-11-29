@@ -16,7 +16,7 @@ import {
   HiOutlineArrowRight,
 } from 'react-icons/hi2';
 import { MdOutlinePestControl, MdOutlineAcUnit, MdOutlinePark, MdOutlineRecycling } from 'react-icons/md';
-import { getSession, requestApi } from '../../utils/authSession';
+import { getSession } from '../../utils/authSession';
 import '../Dashboard.css';
 import './B2BPages.css';
 
@@ -147,26 +147,7 @@ const B2BClientServices = () => {
       createdAt: new Date().toISOString(),
     };
 
-    // Attempt backend dispatch
-    try {
-      if (token) {
-        await requestApi('/bookings', {
-          method: 'POST',
-          token,
-          body: {
-            service: bookingModal.name,
-            category: mappedCat,
-            address: `${form.location}, Green Valley Society, Ahmedabad`,
-            amount: cost,
-            scheduledDate: form.date,
-            scheduledTime: form.timeSlot,
-            description: `Specs: [Society: Green Valley, Tower: ${form.location}, Urgency: ${form.urgency}, GatePIN: ${gatePin}, WorkOrder: ${workOrderNumber}]`,
-          },
-        });
-      }
-    } catch (err) {
-      console.warn('Backend booking API warning (using local persistent sync):', err.message);
-    }
+    // Local UI-only order state
 
     // Persist to local B2B work orders
     try {

@@ -18,143 +18,9 @@ import {
 import '../Dashboard.css';
 import './CustomerPages.css';
 
-// Default Maintenance Timeline Items
-const DEFAULT_TIMELINE = [
- {
- id: 1,
- title: 'AC Deep Cleaning & Filter Servicing',
- category: 'home-repairs',
- serviceId: 'ac-repair',
- dueDate: 'Due in 30 days',
- urgency: 'warning',
- points: 10,
- completed: false,
- completedDate: null,
- costEstimate: '₹499',
- targetPath: '/customer/book?service=AC%20Deep%20Cleaning%20%26%20Servicing&serviceId=ac-repair&category=home-repairs'
- },
- {
- id: 2,
- title: 'Water Tank Sanitization & UV Purify',
- category: 'cleaning',
- serviceId: 'water-tank-clean',
- dueDate: 'Due in 90 days',
- urgency: 'normal',
- points: 8,
- completed: false,
- completedDate: null,
- costEstimate: '₹799',
- targetPath: '/customer/book?service=Water%20Tank%20Sanitization&serviceId=water-tank-clean&category=cleaning'
- },
- {
- id: 3,
- title: 'Electrical Safety Inspection & Earthing',
- category: 'home-repairs',
- serviceId: 'electrician-visit',
- dueDate: 'Completed recently',
- urgency: 'completed',
- points: 8,
- completed: true,
- completedDate: '2026-05-05',
- costEstimate: '₹299',
- targetPath: '/customer/book?service=Electrical%20Safety%20Inspection&serviceId=electrician-visit&category=home-repairs'
- },
- {
- id: 4,
- title: 'Kitchen & Bathroom Pest Control Treatment',
- category: 'cleaning',
- serviceId: 'pest-control',
- dueDate: 'Due in 120 days',
- urgency: 'normal',
- points: 6,
- completed: false,
- completedDate: null,
- costEstimate: '₹899',
- targetPath: '/customer/book?service=Pest%20Control%20Treatment&serviceId=pest-control&category=cleaning'
- },
- {
- id: 5,
- title: 'Monsoon Roof & External Leak Proofing',
- category: 'home-repairs',
- serviceId: 'waterproofing',
- dueDate: 'Seasonal Advisory',
- urgency: 'warning',
- points: 8,
- completed: false,
- completedDate: null,
- costEstimate: '₹1,299',
- targetPath: '/customer/book?service=Monsoon%20Leak%20Proofing&serviceId=waterproofing&category=home-repairs'
- }
-];
+const DEFAULT_TIMELINE = [];
 
-// Default Appliances
-const DEFAULT_APPLIANCES = [
- {
- id: 1,
- name: 'Master Bedroom AC',
- brand: 'Daikin',
- model: 'FTKF50TV16U Inverter 1.5T',
- serialNumber: 'SN-DKN-88294021',
- purchaseDate: '2025-06-12',
- warrantyYears: 5,
- type: 'AC',
- coverage: 'Comprehensive + 10Y Compressor Warranty',
- fileName: 'daikin_ac_invoice.pdf',
- room: 'Master Bedroom'
- },
- {
- id: 2,
- name: 'Living Room Smart TV',
- brand: 'Sony',
- model: 'Bravia XR 55A80K OLED',
- serialNumber: 'SN-SNY-33104928',
- purchaseDate: '2024-10-18',
- warrantyYears: 2,
- type: 'TV',
- coverage: 'Panel & Circuit Board Replacement Guarantee',
- fileName: 'sony_bravia_receipt.pdf',
- room: 'Living Room'
- },
- {
- id: 3,
- name: 'Double-Door Refrigerator',
- brand: 'LG',
- model: 'GL-T382VESX 340L Smart Inverter',
- serialNumber: 'SN-LG-99214739',
- purchaseDate: '2023-01-05',
- warrantyYears: 10,
- type: 'Refrigerator',
- coverage: '10-Year Smart Inverter Compressor Protection',
- fileName: 'lg_fridge_bill.pdf',
- room: 'Kitchen'
- },
- {
- id: 4,
- name: 'EcoSilence Washing Machine',
- brand: 'Bosch',
- model: 'Series 6 Front Load 8kg',
- serialNumber: 'SN-BSH-55201490',
- purchaseDate: '2024-03-20',
- warrantyYears: 3,
- type: 'Washing Machine',
- coverage: 'Complete Motor & Drum Warranty',
- fileName: 'bosch_wm_invoice.pdf',
- room: 'Utility Area'
- },
- {
- id: 5,
- name: 'Mineral RO Water Purifier',
- brand: 'Kent',
- model: 'Grand Plus 9L UV+UF',
- serialNumber: 'SN-KNT-11048821',
- purchaseDate: '2025-11-01',
- warrantyYears: 1,
- type: 'Water Purifier',
- coverage: 'RO Membrane & Filter Replacement Support',
- fileName: 'kent_ro_guarantee.pdf',
- room: 'Kitchen'
- }
-];
+const DEFAULT_APPLIANCES = [];
 
 const MyHomeDashboard = () => {
  const { t } = useTranslation();
@@ -171,43 +37,11 @@ const MyHomeDashboard = () => {
  return () => clearTimeout(timer);
  }, [toast]);
 
- // 2. Persistent Timeline State
- const [timelineItems, setTimelineItems] = useState(() => {
- try {
- const saved = localStorage.getItem('servecircle_myhome_timeline');
- if (saved) return JSON.parse(saved);
- } catch {
- // Fallback
- }
- return DEFAULT_TIMELINE;
- });
+  // 2. Timeline State (clean UI-only)
+  const [timelineItems, setTimelineItems] = useState([]);
 
- useEffect(() => {
- try {
- localStorage.setItem('servecircle_myhome_timeline', JSON.stringify(timelineItems));
- } catch {
- // Storage safe
- }
- }, [timelineItems]);
-
- // 3. Persistent Appliances State
- const [appliances, setAppliances] = useState(() => {
- try {
- const saved = localStorage.getItem('servecircle_myhome_appliances');
- if (saved) return JSON.parse(saved);
- } catch {
- // Fallback
- }
- return DEFAULT_APPLIANCES;
- });
-
- useEffect(() => {
- try {
- localStorage.setItem('servecircle_myhome_appliances', JSON.stringify(appliances));
- } catch {
- // Storage safe
- }
- }, [appliances]);
+  // 3. Appliances State (clean UI-only)
+  const [appliances, setAppliances] = useState([]);
 
  // 4. Prime AMC Membership State
  const [primeInfo, setPrimeInfo] = useState(() => {
@@ -223,29 +57,9 @@ const MyHomeDashboard = () => {
  // 5. Active Live Booking State
  const [activeBooking, setActiveBooking] = useState(null);
 
- const syncActiveBooking = () => {
- try {
- const stored = localStorage.getItem('servecircle_active_booking');
- if (stored) {
- setActiveBooking(JSON.parse(stored));
- } else {
- // Fallback default demo booking
- setActiveBooking({
- id: 'SC-89241',
- displayId: '#SC-89241',
- serviceName: 'AC Deep Cleaning & Servicing',
- workerName: 'Rajesh Kumar',
- workerPhone: '+91 98765 43210',
- workerRating: '4.9',
- startOtp: '4821',
- status: 'In Progress',
- timeSlot: 'Today, 02:00 PM - 04:00 PM'
- });
- }
- } catch {
- // Storage error
- }
- };
+  const syncActiveBooking = () => {
+    setActiveBooking(null);
+  };
 
  useEffect(() => {
  syncActiveBooking();
@@ -375,62 +189,12 @@ const MyHomeDashboard = () => {
  }));
  };
 
- // Confirm Quick Inline Booking
- const handleConfirmInlineBooking = (item) => {
- if (!bookingDate) {
- showToast('Please select a valid date for the booking.', 'warning');
- return;
- }
-
- const bookingId = `SC-${Math.floor(10000 + Math.random() * 90000)}`;
- const startOtp = '4821';
-
- const newBookingObj = {
- id: bookingId,
- displayId: `#${bookingId}`,
- serviceName: item.title,
- category: item.category || 'home-repairs',
- workerName: 'Rajesh Kumar',
- workerPhone: '+91 98765 43210',
- workerRating: '4.9',
- startOtp: startOtp,
- endOtp: '9152',
- status: 'Confirmed',
- progressStep: 1,
- date: bookingDate,
- timeSlot: bookingTime,
- price: item.costEstimate || '₹499',
- address: 'Flat 402, Green Glen Heights, Bellandur, Bangalore',
- createdAt: new Date().toISOString()
- };
-
- // Save to localStorage
- try {
- localStorage.setItem('servecircle_active_booking', JSON.stringify(newBookingObj));
- const otps = JSON.parse(localStorage.getItem('servecircle_booking_otps') || '{}');
- otps[bookingId] = startOtp;
- localStorage.setItem('servecircle_booking_otps', JSON.stringify(otps));
-
- // Append to general booking history
- const history = JSON.parse(localStorage.getItem('servecircle_customer_bookings') || '[]');
- history.unshift(newBookingObj);
- localStorage.setItem('servecircle_customer_bookings', JSON.stringify(history));
- } catch {
- // Storage error
- }
-
- // Mark timeline complete
- setTimelineItems(prev => prev.map(t => t.id === item.id ? { ...t, completed: true, completedDate: bookingDate } : t));
- setActiveBooking(newBookingObj);
- setBookingItem(null);
-
- showToast(
- `Slot booked for ${bookingDate} (${bookingTime})! Order ID ${newBookingObj.displayId}. Start OTP is ${startOtp}.`,
- 'success',
- 'Track Live',
- () => navigate(`/customer/live-tracking?bookingId=${encodeURIComponent(bookingId)}&startOtp=${startOtp}`)
- );
- };
+  // Quick Inline Action (UI-only)
+  const handleConfirmInlineBooking = (item) => {
+    setTimelineItems(prev => prev.map(t => t.id === item.id ? { ...t, completed: true } : t));
+    setBookingItem(null);
+    showToast(`${item.title} marked.`, 'info');
+  };
 
  // Reset Maintenance Timeline
  const handleResetTimeline = () => {
@@ -1004,29 +768,11 @@ Doorstep Claim Helpline: 1800-SERVE-CIRCLE
  </div>
  </div>
 
- <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
- <button
- onClick={() => setShowTrackingMap(true)}
- className="btn"
- style={{ background: 'rgba(255,255,255,0.1)', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '8px 16px', fontSize: '0.85rem', cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
- >
- <HiOutlineMapPin /> Mini-Map View
- </button>
- <Link 
- to="/customer/ordered-services" 
- className="btn" 
- style={{ background: 'rgba(255,255,255,0.1)', color: 'white', border: '1px solid rgba(255,255,255,0.2)', padding: '8px 16px', fontSize: '0.85rem', textDecoration: 'none', display: 'inline-flex', alignItems: 'center' }}
- >
- View in Orders
- </Link>
- <Link 
- to={`/customer/live-tracking?bookingId=${encodeURIComponent(activeBooking.id)}&startOtp=${encodeURIComponent(activeBooking.startOtp || '4821')}`}
- className="btn btn-primary" 
- style={{ background: 'var(--blue)', color: 'white', border: 'none', padding: '8px 18px', fontSize: '0.85rem', fontWeight: 800, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px', boxShadow: '0 4px 14px rgba(37, 99, 235, 0.4)' }}
- >
- Track Partner Live 
- </Link>
- </div>
+              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+                <Link to="/customer/services" className="btn btn-primary" style={{ padding: '8px 18px', fontSize: '0.85rem', fontWeight: 700, textDecoration: 'none' }}>
+                  Explore Services
+                </Link>
+              </div>
  </div>
  )}
 
@@ -2156,56 +1902,7 @@ Doorstep Claim Helpline: 1800-SERVE-CIRCLE
  </button>
  </div>
 
- {/* Simulated Live Map */}
- <div style={{ width: '100%', height: '380px', background: 'var(--glass-edge)', position: 'relative' }}>
- <iframe
- src="https://maps.google.com/maps?q=Koramangala,Bangalore&t=&z=14&ie=UTF8&iwloc=&output=embed"
- width="100%"
- height="100%"
- style={{ border: 0 }}
- allowFullScreen=""
- loading="lazy"
- title="Live Partner Map"
- />
-
- {/* Overlay Card */}
- <div style={{
- position: 'absolute',
- bottom: '16px',
- left: '16px',
- right: '16px',
- background: 'var(--glass)',
- padding: '16px 20px',
- borderRadius: '14px',
- boxShadow: '0 4px 20px rgba(0,0,0,0.15)',
- display: 'flex',
- alignItems: 'center',
- gap: '14px',
- flexWrap: 'wrap'
- }}>
- <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: 'var(--blue)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 900, fontSize: '1.2rem' }}>
- RK
- </div>
- <div style={{ flex: 1, minWidth: '180px' }}>
- <h4 style={{ margin: 0, fontSize: '0.95rem', color: 'var(--navy-800)', display: 'flex', alignItems: 'center', gap: '6px' }}>
- {activeBooking?.workerName || 'Rajesh Kumar'} <HiOutlineCheckCircle style={{ color: 'var(--blue)' }} />
- </h4>
- <p style={{ margin: '2px 0 0 0', fontSize: '0.8rem', color: 'var(--gray-500)' }}>
- Certified Specialist • 4.9 <HiOutlineStar style={{ color: 'var(--status-warning-soft)' }} /> (180+ Jobs)
- </p>
- <p style={{ margin: '2px 0 0 0', fontSize: '0.75rem', color: 'var(--status-success-text)', fontWeight: 700 }}>
- Current Distance: 1.2 km away (Reaching in 6 mins)
- </p>
- </div>
- <button 
- className="btn btn-primary" 
- style={{ background: 'var(--blue)', padding: '8px 18px', fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '6px', fontWeight: 700 }}
- onClick={() => setIsCallingPartner(true)}
- >
- <HiOutlinePhone /> Call Partner
- </button>
- </div>
- </div>
+  {/* Live Map modal removed in UI-only mode */}
 
  </div>
  </div>

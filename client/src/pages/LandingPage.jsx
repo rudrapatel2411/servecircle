@@ -17,19 +17,19 @@ import './LandingPage.css';
 const NODES = {
   homes: {
     title: 'Homes & Families',
-    role: 'Book 110+ services with upfront prices & live OTP tracking.',
+    role: 'Explore 110+ verified home & lifestyle services with clear upfront pricing.',
     path: '/customer/services',
-    cta: 'Book a Service',
+    cta: 'Explore Services',
   },
   workers: {
     title: 'Verified Workers',
-    role: 'Get direct jobs, 0% cut on parts & instant daily UPI payouts.',
+    role: 'Dedicated partner console for service specialists across 19 categories.',
     path: '/worker',
     cta: 'Partner Portal',
   },
   societies: {
     title: 'Gated Societies',
-    role: 'Approve crews with 4-digit Gate PINs & one monthly GST bill.',
+    role: 'Centralized facility and maintenance portal for residential societies.',
     path: '/b2b',
     cta: 'Society Portal',
   },
@@ -109,7 +109,7 @@ const LandingPage = () => {
                 <span className="lp-node-ico ico-blue"><HiOutlineHome /></span>
                 <span className="lp-node-text">
                   <strong>Homes</strong>
-                  <small>Book &amp; Track</small>
+                  <small>110+ Services</small>
                 </span>
               </button>
 
@@ -123,7 +123,7 @@ const LandingPage = () => {
                 <span className="lp-node-ico ico-green"><HiOutlineShieldCheck /></span>
                 <span className="lp-node-text">
                   <strong>Workers</strong>
-                  <small>Fair UPI Pay</small>
+                  <small>Pro Portal</small>
                 </span>
               </button>
 
@@ -142,7 +142,7 @@ const LandingPage = () => {
                 <span className="lp-node-ico ico-amber"><HiOutlineBuildingOffice2 /></span>
                 <span className="lp-node-text">
                   <strong>Societies</strong>
-                  <small>Gate PIN &amp; AMC</small>
+                  <small>Facility &amp; AMC</small>
                 </span>
               </button>
 
@@ -161,30 +161,30 @@ const LandingPage = () => {
         </div>
       </section>
 
-      {/* ===== HOW THE CIRCLE CONNECTS (LIGHT & MINIMAL) ===== */}
+      {/* ===== PLATFORM PILLARS ===== */}
       <section className="lp-section">
         <div className="lp-container">
           <div className="lp-section-head">
-            <h2>How the circle works</h2>
-            <p>Every booking flows cleanly between customer, pro, and society.</p>
+            <h2>One platform, built for everyone</h2>
+            <p>Dedicated interfaces for homes, service professionals, and residential societies.</p>
           </div>
           <div className="lp-flow-strip">
             <div className="lp-flow-step">
               <span className="lp-step-num">01</span>
-              <h3>Customer books</h3>
-              <p>Pick a service with upfront pricing and get a doorstep Start OTP.</p>
+              <h3>Homes &amp; Families</h3>
+              <p>Browse 110+ everyday home, repair, and lifestyle services with transparent pricing.</p>
             </div>
             <div className="lp-flow-arrow" aria-hidden="true"><HiOutlineArrowRight /></div>
             <div className="lp-flow-step">
               <span className="lp-step-num">02</span>
-              <h3>Society approves</h3>
-              <p>Verified pro enters smoothly using a 4-digit Security Gate PIN.</p>
+              <h3>Service Professionals</h3>
+              <p>Dedicated partner portal across 19 specialized service categories.</p>
             </div>
             <div className="lp-flow-arrow" aria-hidden="true"><HiOutlineArrowRight /></div>
             <div className="lp-flow-step">
               <span className="lp-step-num">03</span>
-              <h3>Worker gets paid</h3>
-              <p>Job closes with OTP &amp; worker receives instant UPI payout.</p>
+              <h3>Residential Societies</h3>
+              <p>Unified society management, contracts, locations, and billing portal.</p>
             </div>
           </div>
         </div>

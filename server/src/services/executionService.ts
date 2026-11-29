@@ -1,0 +1,783 @@
+import crypto from 'node:crypto';
+import {
+  BookingMode,
+  BookingPaymentStatus,
+  BookingStatus,
+  NotificationPriority,
+  Prisma,
+  QuotationStatus,
+  SkillApprovalStatus,
+  WorkerLevel,
+} from '@prisma/client';
+import { env } from '../config/env.js';
+import { prisma } from '../lib/prisma.js';
+import { AppError } from '../lib/errors.js';
+import { getCommercialConfig } from './configService.js';
+import { enqueueNotificationOutbox, flushNotificationOutbox } from './outboxService.js';
+
+function getOtpKey(): Buffer {
+  return crypto.createHash('sha256').update(env.jwtSecret).digest();
+}
+
+function hashOtp(bookingId: string, otp: string): string {
+  return crypto.createHmac('sha256', getOtpKey()).update(`${bookingId}:${otp}`).digest('hex');
+}
+
+function encryptOtp(otp: string): string {
+  const iv = crypto.randomBytes(12);
+  const cipher = crypto.createCipheriv('aes-256-gcm', getOtpKey(), iv);
+  const encrypted = Buffer.concat([cipher.update(otp, 'utf8'), cipher.final()]);
+  const tag = cipher.getAuthTag();
+  return `${iv.toString('hex')}:${tag.toString('hex')}:${encrypted.toString('hex')}`;
+}
+
+export function decryptOtpForCustomer(encrypted: string): string {
+  const [ivHex, tagHex, dataHex] = encrypted.split(':');
+  const decipher = crypto.createDecipheriv('aes-256-gcm', getOtpKey(), Buffer.from(ivHex, 'hex'));
+  decipher.setAuthTag(Buffer.from(tagHex, 'hex'));
+  const plain = Buffer.concat([decipher.update(Buffer.from(dataHex, 'hex')), decipher.final()]);
+  return plain.toString('utf8');
+}
+
+async function assertAssignedWorkerOwnsBooking(workerUserId: string, bookingId: string) {
+  const profile = await prisma.workerProfile.findUnique({
+    where: { userId: workerUserId },
+    include: { user: { select: { id: true, fullName: true } } },
+  });
+  if (!profile) throw new AppError(404, 'Worker profile not found', 'PROFILE_NOT_FOUND');
+
+  const booking = await prisma.booking.findUnique({
+    where: { id: bookingId },
+    include: { service: true, category: true },
+  });
+  if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
+  if (booking.assignedWorkerId !== profile.id) {
+    throw new AppError(403, 'This booking is not assigned to you', 'FORBIDDEN');
+  }
+  return { profile, booking };
+}
+
+export async function transitionWorkerArrivalStage(params: {
+  workerUserId: string;
+  bookingId: string;
+  stage: 'EN_ROUTE' | 'ARRIVED';
+}) {
+  const { profile, booking } = await assertAssignedWorkerOwnsBooking(params.workerUserId, params.bookingId);
+  const commercialCfg = await getCommercialConfig();
+  const now = new Date();
+
+  if (params.stage === 'EN_ROUTE') {
+    if (
+      !([BookingStatus.ACCEPTED, BookingStatus.CONFIRMED, BookingStatus.ASSIGNED] as BookingStatus[]).includes(
+        booking.status
+      )
+    ) {
+      throw new AppError(409, `Cannot mark En Route from status ${booking.status}`, 'INVALID_STATE');
+    }
+    const updated = await prisma.$transaction(async (tx) => {
+      const b = await tx.booking.update({
+        where: { id: booking.id },
+        data: { status: BookingStatus.EN_ROUTE, enRouteAt: now },
+      });
+      await tx.bookingStatusHistory.create({
+        data: {
+          bookingId: booking.id,
+          fromStatus: booking.status,
+          toStatus: BookingStatus.EN_ROUTE,
+          actorId: params.workerUserId,
+          actorRole: 'WORKER',
+          note: `${profile.user.fullName} is on the way`,
+        },
+      });
+      await enqueueNotificationOutbox(
+        {
+          userId: booking.customerId,
+          bookingId: booking.id,
+          eventType: 'booking:status_updated',
+          room: `user:${booking.customerId}`,
+          priority: NotificationPriority.NORMAL,
+          title: 'Worker En Route',
+          message: `${profile.user.fullName} is on the way for ${booking.service.name} (${booking.bookingCode}).`,
+          payload: { bookingId: booking.id, status: BookingStatus.EN_ROUTE },
+          dedupeKey: `enroute:${booking.id}`,
+        },
+        tx
+      );
+      return b;
+    });
+    await flushNotificationOutbox();
+    return updated;
+  }
+
+  // ARRIVED -> Generate server-side OTP & notify customer (IMPORTANT priority)
+  if (
+    !(
+      [BookingStatus.ACCEPTED, BookingStatus.CONFIRMED, BookingStatus.ASSIGNED, BookingStatus.EN_ROUTE] as BookingStatus[]
+    ).includes(booking.status)
+  ) {
+    throw new AppError(409, `Cannot mark Arrived from status ${booking.status}`, 'INVALID_STATE');
+  }
+
+  const otpPlain = String(crypto.randomInt(1000, 10000));
+  const otpHash = hashOtp(booking.id, otpPlain);
+  const otpEncrypted = encryptOtp(otpPlain);
+  const expiresAt = new Date(now.getTime() + commercialCfg.otpExpiryMin * 60 * 1000);
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.bookingOtpRecord.upsert({
+      where: { bookingId: booking.id },
+      update: {
+        otpHash,
+        otpEncrypted,
+        attempts: 0,
+        maxAttempts: commercialCfg.otpMaxAttempts,
+        lockedUntil: null,
+        expiresAt,
+        verifiedAt: null,
+      },
+      create: {
+        bookingId: booking.id,
+        otpHash,
+        otpEncrypted,
+        maxAttempts: commercialCfg.otpMaxAttempts,
+        expiresAt,
+      },
+    });
+
+    const b = await tx.booking.update({
+      where: { id: booking.id },
+      data: {
+        status: BookingStatus.ARRIVED,
+        arrivedAt: now,
+        workerContactUnlocked: true,
+        customerContactUnlocked: true,
+      },
+    });
+
+    await tx.bookingStatusHistory.create({
+      data: {
+        bookingId: booking.id,
+        fromStatus: booking.status,
+        toStatus: BookingStatus.ARRIVED,
+        actorId: params.workerUserId,
+        actorRole: 'WORKER',
+        note: 'Worker arrived; Service OTP generated for customer verification',
+      },
+    });
+
+    await enqueueNotificationOutbox(
+      {
+        userId: booking.customerId,
+        bookingId: booking.id,
+        eventType: 'booking:otp_ready',
+        room: `user:${booking.customerId}`,
+        priority: NotificationPriority.HIGH,
+        title: 'Worker Arrived — Share Service OTP',
+        message: `${profile.user.fullName} has arrived for ${booking.service.name}. Open your booking to share the Service OTP (${otpPlain}) to begin work.`,
+        actionUrl: '/customer/bookings',
+        payload: {
+          bookingId: booking.id,
+          bookingCode: booking.bookingCode,
+          status: BookingStatus.ARRIVED,
+          otpAvailable: true,
+        },
+        dedupeKey: `arrived_otp:${booking.id}`,
+      },
+      tx
+    );
+
+    return b;
+  });
+
+  await flushNotificationOutbox();
+  return updated;
+}
+
+export async function verifyBookingOtp(params: {
+  workerUserId: string;
+  bookingId: string;
+  otp: string;
+}) {
+  const { booking } = await assertAssignedWorkerOwnsBooking(params.workerUserId, params.bookingId);
+  if (booking.status !== BookingStatus.ARRIVED) {
+    throw new AppError(409, 'Worker must be ARRIVED before verifying Service OTP', 'INVALID_STATE');
+  }
+
+  const now = new Date();
+  const record = await prisma.bookingOtpRecord.findUnique({ where: { bookingId: booking.id } });
+  if (!record) {
+    throw new AppError(404, 'OTP record not found for this booking', 'OTP_NOT_FOUND');
+  }
+  if (record.verifiedAt) {
+    throw new AppError(409, 'OTP has already been verified', 'OTP_ALREADY_VERIFIED');
+  }
+  if (record.lockedUntil && record.lockedUntil > now) {
+    throw new AppError(429, 'Too many failed OTP attempts. Please try again later or ask customer to regenerate OTP.', 'OTP_LOCKED');
+  }
+  if (record.expiresAt <= now) {
+    throw new AppError(400, 'Service OTP has expired. Customer can regenerate a fresh OTP.', 'OTP_EXPIRED');
+  }
+
+  const candidateHash = hashOtp(booking.id, params.otp.trim());
+  const matches = crypto.timingSafeEqual(
+    Buffer.from(candidateHash, 'hex'),
+    Buffer.from(record.otpHash, 'hex')
+  );
+
+  if (!matches) {
+    const nextAttempts = record.attempts + 1;
+    const lockedUntil = nextAttempts >= record.maxAttempts ? new Date(now.getTime() + 5 * 60 * 1000) : null;
+    await prisma.bookingOtpRecord.update({
+      where: { id: record.id },
+      data: {
+        attempts: nextAttempts,
+        ...(lockedUntil ? { lockedUntil } : {}),
+      },
+    });
+    throw new AppError(
+      400,
+      lockedUntil
+        ? 'Maximum OTP attempts exceeded. Locked for 5 minutes.'
+        : `Invalid Service OTP (${record.maxAttempts - nextAttempts} attempts remaining).`,
+      lockedUntil ? 'OTP_LOCKED' : 'INVALID_OTP'
+    );
+  }
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.bookingOtpRecord.update({
+      where: { id: record.id },
+      data: { verifiedAt: now },
+    });
+
+    const b = await tx.booking.update({
+      where: { id: booking.id },
+      data: {
+        status: BookingStatus.OTP_VERIFIED,
+        otpVerifiedAt: now,
+      },
+    });
+
+    await tx.bookingStatusHistory.create({
+      data: {
+        bookingId: booking.id,
+        fromStatus: BookingStatus.ARRIVED,
+        toStatus: BookingStatus.OTP_VERIFIED,
+        actorId: params.workerUserId,
+        actorRole: 'WORKER',
+        note: 'Service OTP verified on backend',
+      },
+    });
+
+    await enqueueNotificationOutbox(
+      {
+        userId: booking.customerId,
+        bookingId: booking.id,
+        eventType: 'booking:status_updated',
+        room: `user:${booking.customerId}`,
+        priority: NotificationPriority.HIGH,
+        title: 'Service OTP Verified',
+        message: `OTP verified for ${booking.service.name} (${booking.bookingCode}). Service can now begin.`,
+        payload: { bookingId: booking.id, status: BookingStatus.OTP_VERIFIED },
+        dedupeKey: `otp_verified:${booking.id}`,
+      },
+      tx
+    );
+
+    return b;
+  });
+
+  await flushNotificationOutbox();
+  return updated;
+}
+
+export async function regenerateBookingOtp(customerId: string, bookingId: string) {
+  const booking = await prisma.booking.findUnique({ where: { id: bookingId } });
+  if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
+  if (booking.customerId !== customerId) throw new AppError(403, 'Forbidden', 'FORBIDDEN');
+  if (booking.status !== BookingStatus.ARRIVED) {
+    throw new AppError(409, 'OTP can only be regenerated while worker is ARRIVED', 'INVALID_STATE');
+  }
+
+  const cfg = await getCommercialConfig();
+  const otpPlain = String(crypto.randomInt(1000, 10000));
+  const expiresAt = new Date(Date.now() + cfg.otpExpiryMin * 60 * 1000);
+
+  await prisma.bookingOtpRecord.upsert({
+    where: { bookingId },
+    update: {
+      otpHash: hashOtp(bookingId, otpPlain),
+      otpEncrypted: encryptOtp(otpPlain),
+      attempts: 0,
+      lockedUntil: null,
+      expiresAt,
+      verifiedAt: null,
+    },
+    create: {
+      bookingId,
+      otpHash: hashOtp(bookingId, otpPlain),
+      otpEncrypted: encryptOtp(otpPlain),
+      maxAttempts: cfg.otpMaxAttempts,
+      expiresAt,
+    },
+  });
+
+  return { otp: otpPlain, expiresAt: expiresAt.toISOString() };
+}
+
+export async function startBookingExecution(params: {
+  workerUserId: string;
+  bookingId: string;
+  workflowState?: Record<string, unknown>;
+}) {
+  const { booking } = await assertAssignedWorkerOwnsBooking(params.workerUserId, params.bookingId);
+  if (booking.status !== BookingStatus.OTP_VERIFIED) {
+    throw new AppError(
+      403,
+      'Service cannot start until customer Service OTP is verified',
+      'OTP_VERIFICATION_REQUIRED'
+    );
+  }
+
+  const now = new Date();
+  const updated = await prisma.$transaction(async (tx) => {
+    const mergedState = {
+      ...((booking.workflowState as Record<string, unknown>) || {}),
+      ...(params.workflowState || {}),
+    };
+
+    const b = await tx.booking.update({
+      where: { id: booking.id },
+      data: {
+        status: BookingStatus.IN_PROGRESS,
+        startedAt: now,
+        workflowState: mergedState as Prisma.InputJsonValue,
+      },
+    });
+
+    await tx.bookingStatusHistory.create({
+      data: {
+        bookingId: booking.id,
+        fromStatus: BookingStatus.OTP_VERIFIED,
+        toStatus: BookingStatus.IN_PROGRESS,
+        actorId: params.workerUserId,
+        actorRole: 'WORKER',
+        note: 'Service work started',
+      },
+    });
+
+    await enqueueNotificationOutbox(
+      {
+        userId: booking.customerId,
+        bookingId: booking.id,
+        eventType: 'booking:status_updated',
+        room: `user:${booking.customerId}`,
+        priority: NotificationPriority.NORMAL,
+        title: 'Service Started',
+        message: `Work has started on ${booking.service.name} (${booking.bookingCode}).`,
+        payload: { bookingId: booking.id, status: BookingStatus.IN_PROGRESS },
+        dedupeKey: `started:${booking.id}`,
+      },
+      tx
+    );
+
+    return b;
+  });
+
+  await flushNotificationOutbox();
+  return updated;
+}
+
+export async function uploadBookingProof(params: {
+  workerUserId: string;
+  bookingId: string;
+  stage: 'BEFORE_SERVICE' | 'AFTER_SERVICE' | 'INSPECTION' | 'EXTRA_WORK';
+  imageUrl: string;
+  caption?: string;
+}) {
+  const { booking } = await assertAssignedWorkerOwnsBooking(params.workerUserId, params.bookingId);
+  if (
+    !([BookingStatus.OTP_VERIFIED, BookingStatus.IN_PROGRESS, BookingStatus.COMPLETED] as BookingStatus[]).includes(
+      booking.status
+    )
+  ) {
+    throw new AppError(409, 'Photos can only be uploaded after OTP verification during service execution', 'INVALID_STATE');
+  }
+
+  return prisma.bookingProof.create({
+    data: {
+      bookingId: booking.id,
+      uploadedById: params.workerUserId,
+      stage: params.stage,
+      imageUrl: params.imageUrl,
+      caption: params.caption,
+    },
+  });
+}
+
+export async function updateBookingWorkflowState(params: {
+  workerUserId: string;
+  bookingId: string;
+  workflowState: Record<string, unknown>;
+}) {
+  const { booking } = await assertAssignedWorkerOwnsBooking(params.workerUserId, params.bookingId);
+  const merged = {
+    ...((booking.workflowState as Record<string, unknown>) || {}),
+    ...params.workflowState,
+  };
+  return prisma.booking.update({
+    where: { id: booking.id },
+    data: { workflowState: merged as Prisma.InputJsonValue },
+  });
+}
+
+export async function submitExtraWorkQuotation(params: {
+  workerUserId: string;
+  bookingId: string;
+  reason: string;
+  items: Array<{ label: string; category: 'PART' | 'LABOUR' | 'OTHER'; amount: number }>;
+  evidenceUrls?: string[];
+}) {
+  const { booking } = await assertAssignedWorkerOwnsBooking(params.workerUserId, params.bookingId);
+  if (!([BookingStatus.OTP_VERIFIED, BookingStatus.IN_PROGRESS] as BookingStatus[]).includes(booking.status)) {
+    throw new AppError(409, 'Extra-work quotations can only be submitted during active execution after OTP verification', 'INVALID_STATE');
+  }
+  if (params.items.length === 0) {
+    throw new AppError(400, 'At least one itemized charge is required', 'INVALID_ITEMS');
+  }
+
+  const extraAmount = params.items.reduce((sum, item) => sum + Math.round(item.amount), 0);
+  if (extraAmount <= 0) {
+    throw new AppError(400, 'Extra work amount must be greater than zero', 'INVALID_AMOUNT');
+  }
+
+  const quote = await prisma.$transaction(async (tx) => {
+    // Supersede any existing PENDING quote; approved quotes are immutable!
+    await tx.bookingQuotation.updateMany({
+      where: { bookingId: booking.id, status: QuotationStatus.PENDING },
+      data: { status: QuotationStatus.SUPERSEDED },
+    });
+
+    const prevCount = await tx.bookingQuotation.count({ where: { bookingId: booking.id } });
+    const originalAmount = booking.totalAmount - booking.extraWorkAmount;
+    const revisedTotal = booking.totalAmount + extraAmount;
+
+    const created = await tx.bookingQuotation.create({
+      data: {
+        bookingId: booking.id,
+        version: prevCount + 1,
+        reason: params.reason,
+        items: params.items as unknown as Prisma.InputJsonValue,
+        originalAmount,
+        extraAmount,
+        revisedTotal,
+        evidenceUrls: (params.evidenceUrls ?? []) as Prisma.InputJsonValue,
+        status: QuotationStatus.PENDING,
+        createdById: params.workerUserId,
+      },
+    });
+
+    await enqueueNotificationOutbox(
+      {
+        userId: booking.customerId,
+        bookingId: booking.id,
+        eventType: 'booking:quote_received',
+        room: `user:${booking.customerId}`,
+        priority: NotificationPriority.HIGH,
+        title: 'Extra Work Approval Requested',
+        message: `Additional ₹${extraAmount} requested for ${booking.service.name} (${params.reason}). Revised total: ₹${revisedTotal}. Approve or reject in your booking.`,
+        actionUrl: '/customer/bookings',
+        payload: {
+          bookingId: booking.id,
+          quotationId: created.id,
+          version: created.version,
+          extraAmount,
+          revisedTotal,
+          reason: params.reason,
+        },
+        dedupeKey: `quote_received:${created.id}`,
+      },
+      tx
+    );
+
+    return created;
+  });
+
+  await flushNotificationOutbox();
+  return quote;
+}
+
+export async function decideExtraWorkQuotation(params: {
+  customerId: string;
+  bookingId: string;
+  quotationId: string;
+  decision: 'APPROVED' | 'REJECTED';
+  note?: string;
+}) {
+  const now = new Date();
+  const decided = await prisma.$transaction(async (tx) => {
+    await tx.$queryRaw`SELECT "id" FROM "bookings" WHERE "id" = ${params.bookingId} FOR UPDATE`;
+    const booking = await tx.booking.findUnique({
+      where: { id: params.bookingId },
+      include: { assignedWorker: true, service: true },
+    });
+    if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
+    if (booking.customerId !== params.customerId) throw new AppError(403, 'Forbidden', 'FORBIDDEN');
+
+    const quote = await tx.bookingQuotation.findFirst({
+      where: { id: params.quotationId, bookingId: booking.id },
+    });
+    if (!quote) throw new AppError(404, 'Quotation not found', 'NOT_FOUND');
+    if (quote.status !== QuotationStatus.PENDING) {
+      throw new AppError(409, `Quotation is already ${quote.status} and cannot be altered`, 'QUOTATION_IMMUTABLE');
+    }
+
+    const updatedQuote = await tx.bookingQuotation.update({
+      where: { id: quote.id },
+      data: {
+        status: params.decision as QuotationStatus,
+        decidedById: params.customerId,
+        decisionNote: params.note,
+        decidedAt: now,
+      },
+    });
+
+    if (params.decision === 'APPROVED') {
+      await tx.booking.update({
+        where: { id: booking.id },
+        data: {
+          extraWorkAmount: booking.extraWorkAmount + quote.extraAmount,
+          totalAmount: booking.totalAmount + quote.extraAmount,
+        },
+      });
+    }
+
+    if (booking.assignedWorker) {
+      await enqueueNotificationOutbox(
+        {
+          userId: booking.assignedWorker.userId,
+          bookingId: booking.id,
+          eventType: 'booking:quote_decided',
+          room: `worker:${booking.assignedWorker.id}`,
+          priority: NotificationPriority.HIGH,
+          title: `Extra Work Quote ${params.decision}`,
+          message:
+            params.decision === 'APPROVED'
+              ? `Customer approved extra ₹${quote.extraAmount} (v${quote.version}). You may proceed with the approved extra work.`
+              : `Customer rejected extra work quote v${quote.version}. Continue strictly within the original ₹${quote.originalAmount} scope.`,
+          payload: {
+            bookingId: booking.id,
+            quotationId: quote.id,
+            decision: params.decision,
+          },
+          dedupeKey: `quote_decided:${quote.id}`,
+        },
+        tx
+      );
+    }
+
+    return updatedQuote;
+  });
+
+  await flushNotificationOutbox();
+  return decided;
+}
+
+export async function completeBookingExecution(params: {
+  workerUserId: string;
+  bookingId: string;
+  completionNotes?: string;
+  workflowState?: Record<string, unknown>;
+}) {
+  const { profile, booking } = await assertAssignedWorkerOwnsBooking(params.workerUserId, params.bookingId);
+  if (booking.status !== BookingStatus.IN_PROGRESS) {
+    throw new AppError(409, `Booking must be IN_PROGRESS before completing (current: ${booking.status})`, 'INVALID_STATE');
+  }
+
+  const now = new Date();
+  const completed = await prisma.$transaction(async (tx) => {
+    const pendingQuote = await tx.bookingQuotation.findFirst({
+      where: { bookingId: booking.id, status: QuotationStatus.PENDING },
+    });
+    if (pendingQuote) {
+      throw new AppError(
+        409,
+        'Customer has a pending extra-work quotation. Wait for approval or rejection before completing.',
+        'PENDING_QUOTATION_UNDECIDED'
+      );
+    }
+
+    const wfCfg = (booking.service.workflowConfig as { requiresBeforePhoto?: boolean; requiresAfterPhoto?: boolean } | null) || {};
+    if (wfCfg.requiresBeforePhoto || wfCfg.requiresAfterPhoto) {
+      const proofs = await tx.bookingProof.findMany({ where: { bookingId: booking.id } });
+      if (wfCfg.requiresBeforePhoto && !proofs.some((p) => p.stage === 'BEFORE_SERVICE')) {
+        throw new AppError(400, 'Before-service photo proof is required by this service workflow before completion.', 'BEFORE_PHOTO_REQUIRED');
+      }
+      if (wfCfg.requiresAfterPhoto && !proofs.some((p) => p.stage === 'AFTER_SERVICE')) {
+        throw new AppError(400, 'After-service photo proof is required by this service workflow before completion.', 'AFTER_PHOTO_REQUIRED');
+      }
+    }
+
+    const mergedState = {
+      ...((booking.workflowState as Record<string, unknown>) || {}),
+      ...(params.workflowState || {}),
+      completionNotes: params.completionNotes || undefined,
+    };
+
+    const nextPaymentStatus =
+      booking.depositPaid >= booking.totalAmount
+        ? BookingPaymentStatus.PAID
+        : booking.paymentStatus === BookingPaymentStatus.DEPOSIT_PAID
+        ? BookingPaymentStatus.DEPOSIT_PAID
+        : BookingPaymentStatus.UNPAID;
+
+    const updatedBooking = await tx.booking.update({
+      where: { id: booking.id },
+      data: {
+        status: BookingStatus.COMPLETED,
+        completedAt: now,
+        paymentStatus: nextPaymentStatus,
+        workflowState: mergedState as Prisma.InputJsonValue,
+      },
+    });
+
+    // Release FAST occupancy & increment completed count
+    await tx.workerProfile.update({
+      where: { id: profile.id },
+      data: {
+        ...(booking.bookingMode === BookingMode.FAST && profile.activeFastBookingId === booking.id
+          ? { isOccupied: false, activeFastBookingId: null }
+          : {}),
+        completedBookingsCount: { increment: 1 },
+      },
+    });
+
+    // If a Junior worker participated in supervised work alongside the Senior, credit supervised job count!
+    if (booking.supervisedJuniorId) {
+      await tx.workerApprovedSkill.updateMany({
+        where: {
+          workerProfileId: booking.supervisedJuniorId,
+          skillId: booking.requiredSkillId,
+          approvalStatus: SkillApprovalStatus.ACTIVE,
+          currentLevel: WorkerLevel.JUNIOR,
+        },
+        data: {
+          supervisedJobsCompleted: { increment: 1 },
+        },
+      });
+    }
+
+    await tx.bookingStatusHistory.create({
+      data: {
+        bookingId: booking.id,
+        fromStatus: BookingStatus.IN_PROGRESS,
+        toStatus: BookingStatus.COMPLETED,
+        actorId: params.workerUserId,
+        actorRole: 'WORKER',
+        note: params.completionNotes || 'Service completed by worker',
+      },
+    });
+
+    await enqueueNotificationOutbox(
+      {
+        userId: booking.customerId,
+        bookingId: booking.id,
+        eventType: 'booking:status_updated',
+        room: `user:${booking.customerId}`,
+        priority: NotificationPriority.HIGH,
+        title: 'Service Completed — Review Bill & Pay',
+        message: `${profile.user.fullName} completed ${booking.service.name} (${booking.bookingCode}). Total: ₹${booking.totalAmount}. Complete demo payment & review.`,
+        actionUrl: '/customer/bookings',
+        payload: {
+          bookingId: booking.id,
+          bookingCode: booking.bookingCode,
+          status: BookingStatus.COMPLETED,
+          totalAmount: booking.totalAmount,
+          balanceDue: Math.max(0, booking.totalAmount - booking.depositPaid),
+        },
+        dedupeKey: `completed:${booking.id}`,
+      },
+      tx
+    );
+
+    return updatedBooking;
+  });
+
+  await flushNotificationOutbox();
+  return completed;
+}
+
+export async function pairSupervisedJunior(params: {
+  adminId: string;
+  bookingId: string;
+  juniorWorkerProfileId: string;
+}) {
+  const booking = await prisma.booking.findUnique({ where: { id: params.bookingId } });
+  if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
+
+  const juniorSkill = await prisma.workerApprovedSkill.findUnique({
+    where: {
+      workerProfileId_skillId: {
+        workerProfileId: params.juniorWorkerProfileId,
+        skillId: booking.requiredSkillId,
+      },
+    },
+  });
+  if (!juniorSkill || juniorSkill.approvalStatus !== SkillApprovalStatus.ACTIVE || juniorSkill.currentLevel !== WorkerLevel.JUNIOR) {
+    throw new AppError(400, 'Selected worker must hold an ACTIVE JUNIOR approval for this exact skill', 'INVALID_JUNIOR_SKILL');
+  }
+
+  return prisma.booking.update({
+    where: { id: booking.id },
+    data: { supervisedJuniorId: params.juniorWorkerProfileId },
+  });
+}
+
+export async function submitBookingReview(params: {
+  customerId: string;
+  bookingId: string;
+  rating: number;
+  comment?: string;
+}) {
+  const booking = await prisma.booking.findUnique({ where: { id: params.bookingId } });
+  if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
+  if (booking.customerId !== params.customerId) throw new AppError(403, 'Forbidden', 'FORBIDDEN');
+  if (!([BookingStatus.COMPLETED, BookingStatus.CLOSED] as BookingStatus[]).includes(booking.status)) {
+    throw new AppError(409, 'You can only review completed bookings', 'INVALID_STATE');
+  }
+  if (!booking.assignedWorkerId) {
+    throw new AppError(400, 'No worker assigned to review', 'NO_WORKER');
+  }
+
+  return prisma.$transaction(async (tx) => {
+    const existing = await tx.bookingReview.findUnique({ where: { bookingId: booking.id } });
+    if (existing) {
+      throw new AppError(409, 'Booking already reviewed', 'ALREADY_REVIEWED');
+    }
+
+    const review = await tx.bookingReview.create({
+      data: {
+        bookingId: booking.id,
+        customerId: params.customerId,
+        workerProfileId: booking.assignedWorkerId!,
+        rating: params.rating,
+        comment: params.comment,
+      },
+    });
+
+    const stats = await tx.bookingReview.aggregate({
+      where: { workerProfileId: booking.assignedWorkerId!, isVisible: true },
+      _avg: { rating: true },
+      _count: { rating: true },
+    });
+
+    await tx.workerProfile.update({
+      where: { id: booking.assignedWorkerId! },
+      data: {
+        ratingAvg: Number((stats._avg.rating ?? params.rating).toFixed(2)),
+        ratingCount: stats._count.rating,
+      },
+    });
+
+    return review;
+  });
+}

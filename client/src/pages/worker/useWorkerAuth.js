@@ -1,18 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
   clearWorkerSession,
-  fetchWorkerProfile,
+  fetchCurrentAuth,
   getWorkerSession,
   loginWorker,
   setWorkerSession,
 } from './workerApi';
-
-// APPROVED STATUSES
-// Only these statuses can access the worker panel
-const APPROVED_STATUSES = ['approved_rookie', 'approved_junior', 'approved_senior', 'approved', 'active'];
-
-// Return true only for the real demo token so real logins are never affected.
-const isDemoToken = (token) => token === 'demo-token-worker';
 
 export const useWorkerAuth = () => {
   const [session, setSession] = useState(() => getWorkerSession());
@@ -22,16 +15,27 @@ export const useWorkerAuth = () => {
   const token = session?.token || null;
   const user = session?.user || null;
 
-  // isAuthenticated only true if logged in AND approved to work
   const isAuthenticated = useMemo(() => {
-    if (!token || !user) return false;
-    if (isDemoToken(token)) return true; // demo always passes
-    // Real user must be an approved worker
-    return APPROVED_STATUSES.includes(user.workerStatus);
+    return Boolean(token && user && user.role === 'worker');
   }, [token, user]);
 
-  // workerStatus and dutyStatus for the current session user
-  const workerStatus = user?.workerStatus || null;
+  const workerAccess = user?.workerAccess || {
+    workerStatus: user?.workerStatus || 'pending_application',
+    highestLevel: null,
+    approvedSkillsCount: 0,
+    approvedCategories: [],
+    canAccessOnboarding: true,
+    canAccessTraining: false,
+    canAccessSupervisedJobs: false,
+    canAccessIndependentJobs: false,
+    canAccessJobRequests: false,
+    canAccessSchedule: false,
+    canAccessEarnings: false,
+    allowedMenus: ['dashboard', 'profile', 'applications', 'appointments', 'notifications'],
+    lockReason: 'Operational menus unlock after practical assessment and skill approval.',
+  };
+
+  const workerStatus = workerAccess.workerStatus || user?.workerStatus || 'pending_application';
   const dutyStatus = user?.dutyStatus || 'offline';
   const dutyStatusUpdatedAt = user?.dutyStatusUpdatedAt || null;
 
@@ -45,19 +49,19 @@ export const useWorkerAuth = () => {
     setWorkerSession(nextSession);
   };
 
-  // Derived tier info for use in UI
   const workerTier = useMemo(() => {
     if (!user) return null;
-    switch (user.workerStatus) {
-      case 'approved_rookie': return { label: 'Rookie (Trainee)', color: '#dc2626', bg: '#fee2e2', canSoloJob: false };
-      case 'approved_junior': return { label: 'Junior Pro', color: '#2563eb', bg: '#dbeafe', canSoloJob: true };
-      case 'approved_senior': return { label: 'Senior Pro', color: '#7c3aed', bg: '#ede9fe', canSoloJob: true };
-      case 'approved':
-      case 'active':
-        return { label: 'Verified Pro', color: '#16a34a', bg: '#dcfce7', canSoloJob: true };
-      default: return null;
+    switch (workerStatus) {
+      case 'approved_rookie':
+        return { label: 'Rookie (Training)', color: '#d97706', bg: '#fef3c7', canSoloJob: false };
+      case 'approved_junior':
+        return { label: 'Junior Pro (Supervised)', color: '#2563eb', bg: '#dbeafe', canSoloJob: false };
+      case 'approved_senior':
+        return { label: 'Senior Pro', color: '#16a34a', bg: '#dcfce7', canSoloJob: true };
+      default:
+        return { label: 'Applicant (Onboarding)', color: '#475569', bg: '#f1f5f9', canSoloJob: false };
     }
-  }, [user]);
+  }, [user, workerStatus]);
 
   const signIn = async (email, password) => {
     setAuthLoading(true);
@@ -80,14 +84,13 @@ export const useWorkerAuth = () => {
   };
 
   const refreshProfile = async () => {
-    if (isDemoToken(token)) return session?.user;
-
+    if (!token) return null;
     try {
-      const profile = await fetchWorkerProfile(token);
-      const nextSession = { ...session, user: profile };
+      const freshUser = await fetchCurrentAuth(token);
+      const nextSession = { ...session, user: freshUser };
       setSession(nextSession);
       setWorkerSession(nextSession);
-      return profile;
+      return freshUser;
     } catch (err) {
       clearWorkerSession();
       setSession(null);
@@ -96,12 +99,11 @@ export const useWorkerAuth = () => {
   };
 
   useEffect(() => {
-    if (!token || isDemoToken(token)) return;
+    if (!token) return;
     refreshProfile().catch(() => {});
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // Listen to cross-component duty status changes (e.g. from DashboardNavbar or WorkerDutySwitch)
   useEffect(() => {
     const handleDutyChange = (e) => {
       if (e.detail?.dutyStatus) {
@@ -116,6 +118,7 @@ export const useWorkerAuth = () => {
     token,
     user,
     isAuthenticated,
+    workerAccess,
     workerStatus,
     dutyStatus,
     dutyStatusUpdatedAt,
@@ -126,6 +129,6 @@ export const useWorkerAuth = () => {
     signOut,
     refreshProfile,
     updateDuty,
-    isDemoMode: isDemoToken(token),
+    isDemoMode: false,
   };
 };

@@ -1,23 +1,17 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
- HiOutlineBell,
- HiOutlinePaperAirplane,
- HiOutlineTrash,
- HiOutlineUsers,
- HiOutlineMegaphone,
- HiOutlineSparkles,
- HiOutlineCog6Tooth,
- HiOutlinePhone,
- HiOutlineArrowPath,
+  HiOutlineBell,
+  HiOutlinePaperAirplane,
+  HiOutlineTrash,
+  HiOutlineUsers,
+  HiOutlineMegaphone,
+  HiOutlineSparkles,
+  HiOutlineCog6Tooth,
+  HiOutlinePhone,
+  HiOutlineArrowPath,
 } from 'react-icons/hi2';
-import { socket } from '../../socket';
-import { getSession, API_BASE } from '../../utils/authSession';
-import {
- subscribeToCrossTabNotifications,
- getCachedNotifications,
- dismissCachedNotification,
-} from '../../utils/notificationSync';
+import { broadcastAdminNotification } from '../../utils/bookingApi';
 import '../Dashboard.css';
 import './AdminPages.css';
 import Pagination from '../../components/Pagination';
@@ -50,204 +44,54 @@ const typeColors = {
 };
 
 const AdminNotifications = () => {
- const { t } = useTranslation();
- const [notifications, setNotifications] = useState([]);
- const [liveNotifs, setLiveNotifs] = useState([]); // Real-time from socket
- const [callRequests, setCallRequests] = useState([]); // Active call requests
- const [showForm, setShowForm] = useState(false);
- const [currentPage, setCurrentPage] = useState(1);
- const [pageSize, setPageSize] = useState(8);
- const [loading, setLoading] = useState(false);
- const [sending, setSending] = useState(false);
- const [form, setForm] = useState({ title: '', message: '', type: 'broadcast', audience: 'all' });
+  const { t } = useTranslation();
+  const [notifications, setNotifications] = useState([]);
+  const [liveNotifs, setLiveNotifs] = useState([]);
+  const [callRequests] = useState([]);
+  const [showForm, setShowForm] = useState(false);
+  const [currentPage, setCurrentPage] = useState(1);
+  const [pageSize, setPageSize] = useState(8);
+  const [loading] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [form, setForm] = useState({ title: '', message: '', type: 'broadcast', audience: 'all' });
 
- const session = getSession();
+  const update = (k, v) => setForm((p) => ({ ...p, [k]: v }));
+  const fetchNotifications = () => {};
+  const fetchCallRequests = () => {};
 
- const update = (k, v) => setForm((p) => ({ ...p, [k]: v }));
+  const handleSend = async () => {
+    if (!form.title || !form.message) return;
+    setSending(true);
+    try {
+      const audienceMap = { all: 'ALL', customers: 'CUSTOMERS', workers: 'WORKERS', b2b: 'B2B' };
+      const priorityMap = { alert: 'URGENT', promotion: 'HIGH', broadcast: 'NORMAL', system: 'HIGH' };
+      const res = await broadcastAdminNotification({
+        title: form.title,
+        message: form.message,
+        audience: audienceMap[form.audience] || 'ALL',
+        priority: priorityMap[form.type] || 'NORMAL',
+      });
+      const newNotif = {
+        _id: `notif_${Date.now()}`,
+        ...form,
+        audience: form.audience,
+        date: new Date().toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
+        reads: res.recipientsCount || 0,
+      };
+      setNotifications((p) => [newNotif, ...p]);
+      setShowForm(false);
+      setForm({ title: '', message: '', type: 'broadcast', audience: 'all' });
+    } catch (err) {
+      alert(err.message || 'Broadcast failed');
+    } finally {
+      setSending(false);
+    }
+  };
 
- // Fetch notifications from API
- const fetchNotifications = async () => {
- setLoading(true);
- try {
- const res = await fetch(`${API_BASE}/notifications/all`, {
- headers: { Authorization: `Bearer ${session?.token}` },
- });
- const data = await res.json();
- if (res.ok && Array.isArray(data)) setNotifications(data.filter(n => !isFakeNotification(n)));
- } catch {
- // Use live notifications if API fails
- } finally {
- setLoading(false);
- }
- };
-
- // Fetch active call requests
- const fetchCallRequests = async () => {
- try {
- const res = await fetch(`${API_BASE}/call-requests`, {
- headers: { Authorization: `Bearer ${session?.token}` },
- });
- const data = await res.json();
- if (res.ok) setCallRequests(data.requests || []);
- } catch {
- // Ignore
- }
- };
-
- useEffect(() => {
- fetchNotifications();
- fetchCallRequests();
-
- // Pre-seed live notifications and call requests from cross-tab cache
- try {
- const cached = getCachedNotifications({ panel: 'admin' }).filter(n => !isFakeNotification(n));
- if (cached.length > 0) {
- setLiveNotifs(cached.map((c) => ({ ...c, _isLive: true, audience: c.targetAudience || 'all' })).slice(0, 25));
- const cachedCalls = cached
- .filter((c) => c.type === 'call_request' && c.requestId)
- .map((c) => ({
- requestId: c.requestId,
- customerName: c.customerName || 'Customer',
- serviceType: c.serviceType || 'Service',
- phone: c.phone,
- status: 'pending',
- createdAt: c.timestamp || new Date().toISOString(),
- }));
- if (cachedCalls.length > 0) {
- setCallRequests((prev) => {
- const merged = [...prev];
- for (const cc of cachedCalls) {
- if (!merged.find((r) => r.requestId === cc.requestId)) merged.push(cc);
- }
- return merged;
- });
- }
- }
- } catch {}
-
- // Listen to admin_notification events for real-time updates
- const handleLiveNotif = (data) => {
- setLiveNotifs((prev) => [
- {
- ...data,
- _isLive: true,
- audience: data.targetAudience || 'all',
- reads: data.reads || 0,
- },
- ...prev.filter((item) => (item._id || item.id) !== (data._id || data.id)),
- ].slice(0, 25));
- };
-
- const handleCallRequest = (data) => {
- setCallRequests((prev) => {
- if (prev.find((r) => r.requestId === data.requestId)) return prev;
- return [{ ...data, status: 'pending' }, ...prev];
- });
- };
-
- const handleCallTaken = (data) => {
- setCallRequests((prev) =>
- prev.map((r) =>
- r.requestId === data.requestId
- ? {
- ...r,
- status: data.cancelled ? 'cancelled' : 'accepted',
- acceptedByWorkerName: data.acceptedByWorkerName || data.workerName,
- acceptedByWorkerEmail: data.workerEmail || '',
- }
- : r
- )
- );
- };
-
- socket.on('admin_notification', handleLiveNotif);
- socket.on('call_request', handleCallRequest);
- socket.on('call_request_taken', handleCallTaken);
-
- // Cross-tab broadcast listener for immediate synchronization
- const unsubscribeCrossTab = subscribeToCrossTabNotifications((crossData) => {
- handleLiveNotif(crossData);
- if (crossData.type === 'call_request') {
- handleCallRequest(crossData);
- } else if (crossData.requestId && crossData.workerName) {
- handleCallTaken({
- requestId: crossData.requestId,
- acceptedByWorkerName: crossData.workerName,
- workerEmail: crossData.workerEmail,
- });
- }
- });
-
- return () => {
- socket.off('admin_notification', handleLiveNotif);
- socket.off('call_request', handleCallRequest);
- socket.off('call_request_taken', handleCallTaken);
- unsubscribeCrossTab();
- };
- }, []);
-
- const handleSend = async () => {
- if (!form.title || !form.message) return;
- setSending(true);
-
- try {
- const res = await fetch(`${API_BASE}/notifications`, {
- method: 'POST',
- headers: {
- 'Content-Type': 'application/json',
- Authorization: `Bearer ${session?.token}`,
- },
- body: JSON.stringify({
- title: form.title,
- message: form.message,
- type: form.type,
- targetAudience: form.audience,
- }),
- });
- const data = await res.json();
-
- if (res.ok) {
- // Also emit via socket for real-time delivery
- // (The route handler should do this, but we update local state too)
- const newNotif = {
- ...data,
- _id: data._id || `notif_${Date.now()}`,
- reads: 0,
- audience: form.audience,
- date: new Date().toLocaleString('en-IN'),
- };
- setNotifications((p) => [newNotif, ...p]);
- setShowForm(false);
- setForm({ title: '', message: '', type: 'broadcast', audience: 'all' });
- }
- } catch {
- // Fallback: add locally
- const newNotif = {
- _id: `notif_${Date.now()}`,
- ...form,
- audience: form.audience,
- date: new Date().toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
- reads: 0,
- };
- setNotifications((p) => [newNotif, ...p]);
- setShowForm(false);
- setForm({ title: '', message: '', type: 'broadcast', audience: 'all' });
- } finally {
- setSending(false);
- }
- };
-
- const deleteNotif = async (id) => {
- dismissCachedNotification(id);
- try {
- await fetch(`${API_BASE}/notifications/${id}`, {
- method: 'DELETE',
- headers: { Authorization: `Bearer ${session?.token}` },
- });
- } catch { /* ignore */ }
- setNotifications((p) => p.filter((n) => (n._id || n.id) !== id));
- setLiveNotifs((p) => p.filter((n) => (n._id || n.id) !== id));
- };
+  const deleteNotif = async (id) => {
+    setNotifications((p) => p.filter((n) => (n._id || n.id) !== id));
+    setLiveNotifs((p) => p.filter((n) => (n._id || n.id) !== id));
+  };
 
  const allNotifs = [...liveNotifs, ...notifications].filter(
  (v, i, a) => a.findIndex((tItem) => (tItem._id || tItem.id) === (v._id || v.id)) === i

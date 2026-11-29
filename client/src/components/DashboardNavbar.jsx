@@ -26,24 +26,24 @@ import {
 } from 'react-icons/hi2';
 import LanguageToggle from './LanguageToggle';
 import WorkerVerifyModal from './WorkerVerifyModal';
-import { socket, joinUserRoom, leaveUserRoom } from '../socket';
-import { getSession, clearSession, API_BASE } from '../utils/authSession';
+import { getSession, logoutSession } from '../utils/authSession';
+import { getWorkerCategory } from '../utils/workerCategoryHelper';
 import {
- subscribeToCrossTabNotifications,
- getCachedNotifications,
- markAllCachedNotificationsRead,
- markCachedNotificationRead,
- dismissCachedNotification,
- getDismissedNotificationIds,
- getReadNotificationIds,
- broadcastNotificationToTabs,
- isFakeNotification,
- isNotificationTargetedForSession,
-} from '../utils/notificationSync';
-import { getWorkerCategory, doesServiceMatchWorker } from '../utils/workerCategoryHelper';
-import { acceptWorkflowBooking } from '../utils/serviceWorkflowEngine';
-import { getWorkerSession, setWorkerSession, updateDutyStatus, respondToJobRequest } from '../pages/worker/workerApi';
-import { playNotificationAlert } from '../utils/notificationSound';
+  fetchWorkerNotifications,
+  getWorkerSession,
+  markAllWorkerNotificationsRead,
+  markWorkerNotificationRead,
+  setWorkerSession,
+  updateDutyStatus,
+} from '../pages/worker/workerApi';
+import {
+  connectRealtime,
+  playAlertSound,
+  subscribeRealtimeEvent,
+  triggerAlertVibration,
+} from '../utils/realtimeClient';
+import { getSmartBrowserLocation } from '../utils/geolocationHelper';
+import { fetchAdminBookings, fetchCustomerBookings } from '../utils/bookingApi';
 import './DashboardNavbar.css';
 
 const DashboardNavbar = ({ panel }) => {
@@ -147,384 +147,234 @@ const DashboardNavbar = ({ panel }) => {
   };
  };
 
- // Listen to external duty changes (e.g. from WorkerDutySwitch on dashboard or jobs page)
- useEffect(() => {
- const handleExternalDutyChange = (e) => {
- if (e.detail?.dutyStatus) {
- const nextStatus = e.detail.dutyStatus.toLowerCase();
- if (nextStatus !== dutyStatus.toLowerCase()) {
- setDutyStatus(nextStatus);
- }
- if (panel === 'worker') {
- const now = Date.now();
- const alreadyNotified =
- lastDutyNotifRef.current.status === nextStatus &&
- now - lastDutyNotifRef.current.ts < 1500;
- if (!alreadyNotified) {
- lastDutyNotifRef.current = { status: nextStatus, ts: now };
- addNotification(buildDutyNotification(nextStatus));
- }
- }
- }
- };
- window.addEventListener('servecircle:duty-changed', handleExternalDutyChange);
- return () => window.removeEventListener('servecircle:duty-changed', handleExternalDutyChange);
- }, [dutyStatus, panel]);
+  const pushLiveNotification = (notif) => {
+    const id = notif.id || `${notif.type || 'notif'}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const normalized = {
+      id,
+      title: notif.title || 'Update',
+      message: notif.message || '',
+      type: notif.type || 'info',
+      read: Boolean(notif.isRead ?? notif.read),
+      date: notif.createdAt ? new Date(notif.createdAt).toLocaleString('en-IN') : notif.date || new Date().toLocaleString('en-IN'),
+    };
+    setNotifications((prev) => {
+      if (prev.some((x) => x.id === normalized.id)) return prev;
+      return [normalized, ...prev].slice(0, 40);
+    });
+    if (!normalized.read) {
+      setLatestToast(normalized);
+      setShowToast(true);
+      if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
+      toastTimerRef.current = setTimeout(() => setShowToast(false), 5500);
+    }
+  };
 
- const handleDutyToggle = async (targetStatus) => {
- if (dutyLoading || dutyStatus === targetStatus) {
- setShowDutyMenu(false);
- return;
- }
- setDutyLoading(true);
- setShowDutyMenu(false);
- const token = workerSession?.token || session?.token;
- let updatedUser = null;
- try {
- if (token && token !== 'demo-token-worker') {
- updatedUser = await updateDutyStatus(token, { dutyStatus: targetStatus });
- }
- setDutyStatus(targetStatus);
- const nextUser = {
- ...(workerSession?.user || session?.user || {}),
- dutyStatus: targetStatus,
- ...(updatedUser || {}),
- };
- if (workerSession) {
- setWorkerSession({ ...workerSession, user: nextUser });
- }
- lastDutyNotifRef.current = { status: targetStatus, ts: Date.now() };
- window.dispatchEvent(
- new CustomEvent('servecircle:duty-changed', {
- detail: { dutyStatus: targetStatus, user: nextUser },
- })
- );
- addNotification(buildDutyNotification(targetStatus));
- } catch (err) {
- console.warn('Duty toggle failed:', err);
- addNotification({
- id: `duty_err_${Date.now()}`,
- title: 'Duty Update Failed',
- message: err.message || 'Could not update duty status on server.',
- type: 'alert',
- date: new Date().toLocaleString('en-IN'),
- });
- } finally {
- setDutyLoading(false);
- }
- };
+  // Load persisted notifications + subscribe to live Socket.IO notifications
+  useEffect(() => {
+    const token = workerSession?.token || session?.token;
+    if (!token) return undefined;
 
- const markAllRead = (e) => {
- if (e) e.stopPropagation();
- const ids = notifications.map((n) => n.id || n._id).filter(Boolean);
- setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
- markAllCachedNotificationsRead(ids);
- if (session?.token) {
- fetch(`${API_BASE}/notifications/read-all`, {
- method: 'PUT',
- headers: { Authorization: `Bearer ${session.token}` },
- }).catch(() => {});
- }
- };
-
- const markOneRead = (id, e) => {
- if (e) e.stopPropagation();
- if (!id) return;
- setNotifications((prev) =>
- prev.map((n) => (n.id === id || n._id === id ? { ...n, read: true } : n))
- );
- markCachedNotificationRead(id);
- if (session?.token) {
- fetch(`${API_BASE}/notifications/${id}/read`, {
- method: 'PUT',
- headers: { Authorization: `Bearer ${session.token}` },
- }).catch(() => {});
- }
- };
-
- const dismissNotif = (id, e) => {
- if (e) e.stopPropagation();
- if (!id) return;
- setNotifications((prev) => prev.filter((n) => n.id !== id && n._id !== id));
- dismissCachedNotification(id);
- if (latestToast && (latestToast.id === id || latestToast._id === id)) {
- setShowToast(false);
- }
- if (session?.token) {
- fetch(`${API_BASE}/notifications/${id}`, {
- method: 'DELETE',
- headers: { Authorization: `Bearer ${session.token}` },
- }).catch(() => {});
- }
- };
-
- const directCallCustomer = (phone, customerName, notifObj) => {
- if (!phone) return;
- // Also mark accepted & notify admin if not already accepted
- if (notifObj && notifObj.requestId && !notifObj.accepted) {
- acceptCallRequest(notifObj.requestId, phone, notifObj);
- }
- // Open live in-app Worker Voice Console (avoids OS tel:/WhatsApp popup)
- window.dispatchEvent(
- new CustomEvent('servecircle:open-worker-call', {
- detail: { phone, customerName: customerName || 'Customer', autoStart: true },
- })
- );
- };
-
- const addNotification = (data, extra = {}) => {
- if (!data || isFakeNotification(data)) return;
- if (!isNotificationTargetedForSession(data, { panel, user: sessionUser, workerCategory })) return;
- const id = data.id || data._id || `notif_${Date.now()}`;
- const dismissed = getDismissedNotificationIds();
- if (dismissed.includes(id)) return;
- const readIds = getReadNotificationIds();
- const notif = { ...data, id, read: data.read || readIds.includes(id), ...extra };
- if (!notif.skipInbox) {
-  setNotifications((prev) => {
-  if (
-  prev.some(
-  (n) =>
-  (n.id && n.id === notif.id) ||
-  (notif.requestId && notif.type === 'call_request' && n.requestId === notif.requestId && n.type === 'call_request')
-  )
-  ) {
-  return prev;
-  }
-  return [notif, ...prev].slice(0, 50);
-  });
- }
- setLatestToast(notif);
- setShowToast(true);
- playNotificationAlert(notif);
- if (toastTimerRef.current) {
-  clearTimeout(toastTimerRef.current);
- }
- toastTimerRef.current = setTimeout(() => setShowToast(false), 6500);
- };
-
- // Accept a call request (for worker panel)
- const acceptCallRequest = async (requestId, phone, extraNotif = {}) => {
- const workerName = sessionUser?.name || 'Assigned Worker';
- const workerEmail = sessionUser?.email || '';
- const workerPhone = sessionUser?.phone || '9876543210';
- const workerId = sessionUser?._id || sessionUser?.id || 'worker_id';
- const service = extraNotif.serviceType || extraNotif.category || workerCategory || 'Service';
-
- // Always update UI immediately & broadcast to Admin
- setActiveCallRequests((prev) => prev.filter((r) => r.requestId !== requestId));
- setNotifications((prev) =>
- prev.map((n) =>
- n.requestId === requestId
- ? { ...n, accepted: true, title: ' Call Request Accepted', canAccept: false }
- : n
- )
- );
-
- const acceptPayload = {
- requestId,
- phone,
- workerId,
- workerName,
- workerEmail,
- workerPhone,
- workerCategory,
- service,
- customerName: extraNotif.customerName || 'Customer',
- timestamp: new Date().toISOString(),
- date: new Date().toLocaleString('en-IN'),
- };
-
- try {
- socket.emit('worker_accepted_job', acceptPayload);
-      socket.emit('worker_accepted_call', acceptPayload);
- socket.emit('call_request_taken', {
- requestId,
- acceptedByWorkerId: workerId,
- acceptedByWorkerName: workerName,
- });
- } catch {}
-
- broadcastNotificationToTabs({
- id: `accepted_${requestId}_${Date.now()}`,
- title: ' Call Request Accepted by Worker',
- message: `Worker "${workerName}" (${workerEmail}) accepted call request for ${service}. Customer phone: +91 ${phone}`,
- type: 'alert',
- targetAudience: 'admin',
- ...acceptPayload,
- });
-
- addNotification({
- id: `accepted_${requestId}`,
- title: ' Please Call the Customer',
- message: `Call: +91 ${phone} — ${acceptPayload.customerName} (${service})`,
- type: 'call_accepted',
- date: new Date().toLocaleString('en-IN'),
- });
-
- try {
- const token = session?.token;
- if (token) {
- await fetch(`${API_BASE}/call-requests/${requestId}/accept`, {
- method: 'POST',
- headers: {
- 'Content-Type': 'application/json',
- Authorization: `Bearer ${token}`,
- },
- });
- }
- } catch (err) {
- console.warn('Call accept API notice:', err.message);
- }
- };
-
- useEffect(() => {
- joinUserRoom(sessionUser, panel);
-
- // 1. Pre-seed state strictly filtered for this user and panel (Zero fake notifications)
-    try {
-      const cached = getCachedNotifications({ panel, user: sessionUser, workerCategory });
-      setNotifications(cached || []);
-    } catch {
-      setNotifications([]);
+    if (panel === 'worker') {
+      fetchWorkerNotifications(token)
+        .then((list) => {
+          setNotifications(
+            (list || []).map((n) => ({
+              id: n.id,
+              title: n.title,
+              message: n.message,
+              type: n.type || 'info',
+              read: Boolean(n.isRead),
+              date: new Date(n.createdAt).toLocaleString('en-IN'),
+            }))
+          );
+        })
+        .catch(() => {});
+    } else if (panel === 'customer' || panel === 'b2b') {
+      fetchCustomerBookings()
+        .then((list) => {
+          const recent = (list || []).slice(0, 6).map((b) => ({
+            id: `bk-${b.id}`,
+            title: `${b.service?.name || 'Booking'} (${b.status})`,
+            message: `${b.bookingCode} · ${b.assignedWorker?.user?.fullName || b.city}`,
+            type: 'booking',
+            read: true,
+            date: new Date(b.updatedAt || b.createdAt).toLocaleString('en-IN'),
+          }));
+          setNotifications(recent);
+        })
+        .catch(() => {});
+    } else if (panel === 'admin') {
+      fetchAdminBookings({ limit: 8 })
+        .then((list) => {
+          const recent = (list || []).slice(0, 6).map((b) => ({
+            id: `admbk-${b.id}`,
+            title: `${b.bookingCode} · ${b.status}`,
+            message: `${b.service?.name || 'Service'} — ${b.customer?.fullName || ''}`,
+            type: 'booking',
+            read: true,
+            date: new Date(b.updatedAt || b.createdAt).toLocaleString('en-IN'),
+          }));
+          setNotifications(recent);
+        })
+        .catch(() => {});
     }
 
- // 2. Load persistent notifications from backend API
- const loadNotifications = async () => {
- try {
- const token = session?.token;
- if (!token) return;
- const res = await fetch(`${API_BASE}/notifications`, {
- headers: { Authorization: `Bearer ${token}` },
- });
- if (res.ok) {
- const data = await res.json();
- const dismissed = new Set(getDismissedNotificationIds());
- const readIds = new Set(getReadNotificationIds());
- const mapped = (data.notifications || [])
- .filter((n) => !isFakeNotification(n))
- .filter((n) => !dismissed.has(n._id || n.id))
- .filter((n) => isNotificationTargetedForSession(n, { panel, user: sessionUser, workerCategory }))
- .map((n) => {
- const nid = n._id || n.id;
- return {
- ...n,
- id: nid,
- title: n.title,
- message: n.message,
- type: n.type || 'broadcast',
- date: n.date || new Date(n.createdAt || Date.now()).toLocaleString('en-IN'),
- read: readIds.has(nid) || n.readBy?.includes?.(sessionUser?._id) || n.readBy?.includes?.(sessionUser?.id) || false,
- };
- });
+    connectRealtime();
+    const unsubs = [
+      subscribeRealtimeEvent('notification:new', (p) => {
+        pushLiveNotification({
+          id: p?.notificationId || p?.id,
+          title: p?.title || 'Notification',
+          message: p?.message || '',
+          type: p?.priority || 'info',
+          read: false,
+        });
+        playAlertSound(p?.priority === 'URGENT' ? 'URGENT' : 'NORMAL');
+        triggerAlertVibration(p?.priority || 'NORMAL');
+      }),
+      subscribeRealtimeEvent('booking:status_updated', (p) => {
+        pushLiveNotification({
+          title: p?.title || `Booking Status: ${p?.status || 'Updated'}`,
+          message: p?.message || `Booking ${p?.bookingCode || ''} moved to ${p?.status || 'new stage'}`,
+          type: 'booking',
+          read: false,
+        });
+        playAlertSound('NORMAL');
+      }),
+      subscribeRealtimeEvent('booking:otp_ready', (p) => {
+        pushLiveNotification({
+          title: 'Service OTP Ready',
+          message: p?.otp ? `Share OTP ${p.otp} when technician starts.` : 'Technician arrived — OTP ready in My Bookings.',
+          type: 'important',
+          read: false,
+        });
+        playAlertSound('URGENT');
+      }),
+      subscribeRealtimeEvent('booking:quote_received', (p) => {
+        pushLiveNotification({
+          title: `Extra-Work Quote v${p?.version || 1}`,
+          message: p?.reason ? `${p.reason} (+₹${p.extraAmount || 0})` : 'Review pending quotation in My Bookings.',
+          type: 'warning',
+          read: false,
+        });
+        playAlertSound('URGENT');
+      }),
+    ];
 
- setNotifications((prev) => {
- const combined = [...mapped];
- for (const p of prev) {
- if (!combined.some((item) => item.id === p.id)) {
- combined.unshift(p);
- }
- }
- return combined.slice(0, 50);
- });
- }
- } catch {}
- };
- loadNotifications();
+    return () => unsubs.forEach((u) => u());
+  }, [panel, session?.token, workerSession?.token]);
 
- const handleNotification = (data) => {
- if (isFakeNotification(data)) return;
- if (!isNotificationTargetedForSession(data, { panel, user: sessionUser, workerCategory })) return;
- addNotification(data);
- };
-
- const handleStatusChange = (data) => {
- const toastPayload = {
- id: `status_${data.bookingId}_${Date.now()}`,
- title: ' Booking Update',
- message: `Booking #${data.bookingId} is now ${data.currentStatus?.replace(/_/g, ' ') || 'updated'}.`,
- type: 'booking_update',
- date: new Date().toLocaleString('en-IN'),
- };
- addNotification(toastPayload);
- };
-
- const handleCallRequest = (data) => {
- if (panel === 'worker' && (data?.category || data?.serviceType)) {
- if (!doesServiceMatchWorker(workerCategory, data.category, data.serviceType)) {
- return; // Belongs to a different service worker
- }
- }
- setActiveCallRequests((prev) => {
- if (prev.find((r) => r.requestId === data.requestId)) return prev;
- return [data, ...prev];
- });
- addNotification({ ...data, canAccept: true });
- };
-
- const handleCallRequestTaken = (data) => {
- setActiveCallRequests((prev) =>
- prev.filter((r) => r.requestId !== data.requestId)
- );
- setNotifications((prev) =>
- prev.map((n) =>
- n.requestId === data.requestId
- ? {
- ...n,
- canAccept: false,
- title: data.cancelled
- ? ' Request Cancelled'
- : ` Accepted by ${data.acceptedByWorkerName || 'another worker'}`,
- }
- : n
- )
- );
- };
-
- // 3. Listen to panel-specific socket events
- if (panel === 'admin') {
- socket.on('admin_notification', handleNotification);
- } else if (panel === 'worker') {
- socket.on('worker_notification', handleNotification);
- socket.on('call_request', handleCallRequest);
- socket.on('call_request_taken', handleCallRequestTaken);
- } else if (panel === 'customer') {
- socket.on('customer_notification', handleNotification);
- } else if (panel === 'b2b') {
- socket.on('b2b_notification', handleNotification);
- }
-
- socket.on('booking_status_changed', handleStatusChange);
-
- // 4. Cross-tab instant broadcast sync (Strict isolation, zero fake leakage)
-    const unsubscribeCrossTab = subscribeToCrossTabNotifications((crossData) => {
-      if (isFakeNotification(crossData)) return;
-      if (!isNotificationTargetedForSession(crossData, { panel, user: sessionUser, workerCategory })) {
-        return; // Block leaks to Admin, B2B, or other workers/customers
+  // Listen to external duty changes (e.g. from WorkerDutySwitch on dashboard or jobs page)
+  useEffect(() => {
+    const handleExternalDutyChange = (e) => {
+      if (e.detail?.dutyStatus) {
+        const nextStatus = e.detail.dutyStatus.toLowerCase();
+        if (nextStatus !== dutyStatus.toLowerCase()) {
+          setDutyStatus(nextStatus);
+        }
+        if (panel === 'worker') {
+          const now = Date.now();
+          const alreadyNotified =
+            lastDutyNotifRef.current.status === nextStatus &&
+            now - lastDutyNotifRef.current.ts < 1500;
+          if (!alreadyNotified) {
+            lastDutyNotifRef.current = { status: nextStatus, ts: now };
+            pushLiveNotification(buildDutyNotification(nextStatus));
+          }
+        }
       }
-      if (panel === 'worker' && crossData.type === 'call_request') {
-        handleCallRequest(crossData);
-      } else {
-        addNotification(crossData);
-      }
-    });
+    };
+    window.addEventListener('servecircle:duty-changed', handleExternalDutyChange);
+    return () => window.removeEventListener('servecircle:duty-changed', handleExternalDutyChange);
+  }, [dutyStatus, panel]);
 
- return () => {
- if (panel === 'admin') {
- socket.off('admin_notification', handleNotification);
- } else if (panel === 'worker') {
- socket.off('worker_notification', handleNotification);
- socket.off('call_request', handleCallRequest);
- socket.off('call_request_taken', handleCallRequestTaken);
- } else if (panel === 'customer') {
- socket.off('customer_notification', handleNotification);
- } else if (panel === 'b2b') {
- socket.off('b2b_notification', handleNotification);
- }
- socket.off('booking_status_changed', handleStatusChange);
- unsubscribeCrossTab();
- };
- }, [panel, sessionUser?.id, sessionUser?._id]);
+  const handleDutyToggle = async (targetStatus) => {
+    if (dutyLoading || dutyStatus === targetStatus) {
+      setShowDutyMenu(false);
+      return;
+    }
+    const token = workerSession?.token || session?.token;
+    setDutyLoading(true);
+    setShowDutyMenu(false);
+    try {
+      let coords = {};
+      if (targetStatus === 'online' && panel === 'worker') {
+        try {
+          const loc = await getSmartBrowserLocation();
+          coords = {
+            latitude: loc.latitude,
+            longitude: loc.longitude,
+            accuracyMeters: loc.accuracyMeters,
+            locationPermissionState: 'granted',
+          };
+        } catch (geoErr) {
+          const perm = geoErr?.permState || 'unavailable';
+          if (token) {
+            updateDutyStatus(token, { dutyStatus: 'offline', locationPermissionState: perm }).catch(() => {});
+          }
+          throw geoErr;
+        }
+      }
+      if (token && panel === 'worker') {
+        await updateDutyStatus(token, { dutyStatus: targetStatus, ...coords });
+      }
+      setDutyStatus(targetStatus);
+      const nextUser = {
+        ...(workerSession?.user || session?.user || {}),
+        dutyStatus: targetStatus,
+      };
+      if (workerSession) {
+        setWorkerSession({ ...workerSession, user: nextUser });
+      }
+      window.dispatchEvent(
+        new CustomEvent('servecircle:duty-changed', {
+          detail: { dutyStatus: targetStatus, user: nextUser },
+        })
+      );
+    } catch (err) {
+      pushLiveNotification({
+        title: 'Duty Status Blocked',
+        message: err.message || 'Could not update duty status',
+        type: 'warning',
+        read: false,
+      });
+    } finally {
+      setDutyLoading(false);
+    }
+  };
+
+  const markAllRead = (e) => {
+    if (e) e.stopPropagation();
+    const token = workerSession?.token || session?.token;
+    if (panel === 'worker' && token) {
+      markAllWorkerNotificationsRead(token).catch(() => {});
+    }
+    setNotifications((prev) => prev.map((n) => ({ ...n, read: true })));
+  };
+
+  const markOneRead = (id, e) => {
+    if (e) e.stopPropagation();
+    if (!id) return;
+    const token = workerSession?.token || session?.token;
+    if (panel === 'worker' && token && !String(id).startsWith('duty_') && !String(id).startsWith('bk-')) {
+      markWorkerNotificationRead(token, id).catch(() => {});
+    }
+    setNotifications((prev) =>
+      prev.map((n) => (n.id === id || n._id === id ? { ...n, read: true } : n))
+    );
+  };
+
+  const dismissNotif = (id, e) => {
+    if (e) e.stopPropagation();
+    if (!id) return;
+    setNotifications((prev) => prev.filter((n) => n.id !== id && n._id !== id));
+    if (latestToast && (latestToast.id === id || latestToast._id === id)) {
+      setShowToast(false);
+    }
+  };
+
+  const directCallCustomer = () => {};
+  const acceptCallRequest = async () => {};
 
  // Click outside to close dropdowns
  useEffect(() => {
@@ -601,12 +451,6 @@ const DashboardNavbar = ({ panel }) => {
  path: '/customer/events',
  label: 'Events Hub',
  icon: <HiOutlineSparkles />,
- end: false,
- },
- {
- path: '/customer/ai-chat',
- label: 'AI Assistant',
- icon: <HiOutlineChatBubbleLeftRight />,
  end: false,
  },
  {
@@ -793,18 +637,7 @@ const DashboardNavbar = ({ panel }) => {
           </div>
         )}
 
- {panel === 'customer' && (
- <button
- className="dash-icon-btn dash-ai-btn"
- aria-label="Open ServeCircle AI Assistant"
- title="ServeCircle AI"
- onClick={() => navigate('/customer/ai-chat')}
- >
- <HiOutlineChatBubbleLeftRight />
- </button>
- )}
-
- {/* ── Notification Bell with Dropdown ── */}
+        {/* ── Notification Bell with Dropdown ── */}
  <div className="dash-notif-container" ref={notifRef} style={{ position: 'relative' }}>
  <button
  className="dash-icon-btn"
@@ -982,43 +815,7 @@ const DashboardNavbar = ({ panel }) => {
  {notif.message}
  </p>
 
- {panel === 'worker' && (notif.type === 'booking_request' || notif.canAccept || notif.title?.toLowerCase?.().includes('job') || notif.bookingId || notif.message?.includes('SC-')) && (
-                      <div style={{ display: 'flex', gap: '8px', marginTop: '6px', marginBottom: '4px' }}>
-                        <button
-                          type="button"
-                          className="btn btn-primary"
-                          style={{ padding: '4px 12px', fontSize: '0.78rem', background: '#16a34a', border: 'none', borderRadius: '6px' }}
-                          onClick={async (e) => {
-                            e.stopPropagation();
-                            const targetBId = notif.bookingId || (notif.message?.match(/SC-\d+/)?.[0]) || notif.id;
-                            acceptWorkflowBooking(targetBId, sessionUser);
-                            const wToken = workerSession?.token || session?.token;
-                            if (wToken && wToken !== 'demo-token-worker') {
-                              try {
-                                await respondToJobRequest(wToken, String(targetBId).replace(/^#/, ''), 'accept');
-                              } catch {}
-                            }
-                            markOneRead(notif.id, e);
-                            setShowNotifDropdown(false);
-                            navigate('/worker/jobs');
-                          }}
-                        >
-                          ✓ Accept Request
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-outline"
-                          style={{ padding: '4px 10px', fontSize: '0.78rem', borderRadius: '6px' }}
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setShowNotifDropdown(false);
-                            navigate('/worker/jobs');
-                          }}
-                        >
-                          View on Map
-                        </button>
-                      </div>
-                    )}
+                    {/* Call buttons removed in UI-only mode */}
                     {/* Direct Call & Accept buttons for call notifications (worker panel) */}
  {panel === 'worker' && (notif.type === 'call_request' || notif.type === 'call_accepted' || notif.phone) && (
  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginTop: '4px', marginBottom: '6px' }}>
@@ -1187,20 +984,11 @@ const DashboardNavbar = ({ panel }) => {
  <span>{t('customer.myHome')}</span>
  </Link>
 
- <Link
- to="/customer/ordered-services"
- className="dropdown-link"
- onClick={() => setIsProfileOpen(false)}
- >
- <HiOutlineSparkles className="dropdown-link-icon" style={{ color: '#d97706' }} />
- <span>Ordered Services (Live)</span>
- </Link>
-
- <Link
- to="/customer/bookings"
- className="dropdown-link"
- onClick={() => setIsProfileOpen(false)}
- >
+                        <Link
+                          to="/customer/bookings"
+                          className="dropdown-link"
+                          onClick={() => setIsProfileOpen(false)}
+                        >
  <HiOutlineCalendarDays className="dropdown-link-icon" />
  <span>{t('customer.myBookings', 'Booking History')}</span>
  </Link>
@@ -1236,15 +1024,14 @@ const DashboardNavbar = ({ panel }) => {
  </Link>
  )}
 
- <button
- className="dropdown-link logout-btn"
- onClick={() => {
- setIsProfileOpen(false);
- leaveUserRoom();
- clearSession();
- navigate('/login');
- }}
- >
+                      <button
+                        className="dropdown-link logout-btn"
+                        onClick={async () => {
+                          setIsProfileOpen(false);
+                          await logoutSession();
+                          navigate('/login');
+                        }}
+                      >
  <HiOutlineArrowRightOnRectangle className="dropdown-link-icon text-danger" />
  <span className="text-danger">Log Out</span>
  </button>
@@ -1314,64 +1101,7 @@ const DashboardNavbar = ({ panel }) => {
  {latestToast.message}
  </p>
 
- {/* Direct Job Request Accept button inside toast for worker panel */}
-	{panel === 'worker' && (latestToast.canAccept || latestToast.type === 'booking_request') && (
-		<div style={{ display: 'flex', gap: '8px', marginTop: '10px' }}>
-			<button
-				type="button"
-				style={{
-					display: 'inline-flex',
-					alignItems: 'center',
-					gap: '6px',
-					background: 'linear-gradient(135deg, #10b981, #059669)',
-					color: 'white',
-					border: 'none',
-					borderRadius: '8px',
-					padding: '6px 14px',
-					fontSize: '0.8rem',
-					fontWeight: 700,
-					cursor: 'pointer',
-				}}
-				onClick={(e) => {
-					e.stopPropagation();
-					const targetBId = latestToast.bookingId || (latestToast.message?.match(/SC-\d+/)?.[0]) || latestToast.id;
-					acceptWorkflowBooking(targetBId, sessionUser);
-					const wToken = workerSession?.token || session?.token;
-					if (wToken && wToken !== 'demo-token-worker') {
-						respondToJobRequest(wToken, String(targetBId).replace(/^#/, ''), 'accept').catch(() => {});
-					}
-					markOneRead(latestToast.id || latestToast._id, e);
-					setShowToast(false);
-					navigate('/worker/jobs');
-				}}
-			>
-				✓ Accept Request
-			</button>
-			<button
-				type="button"
-				style={{
-					display: 'inline-flex',
-					alignItems: 'center',
-					gap: '6px',
-					background: '#f1f5f9',
-					color: '#334155',
-					border: '1px solid #cbd5e1',
-					borderRadius: '8px',
-					padding: '6px 12px',
-					fontSize: '0.8rem',
-					fontWeight: 600,
-					cursor: 'pointer',
-				}}
-				onClick={(e) => {
-					e.stopPropagation();
-					setShowToast(false);
-					navigate('/worker/jobs');
-				}}
-			>
-				View on Map
-			</button>
-		</div>
-	)}
+                 {/* Toast actions (UI-only) */}
 
 	{/* Direct Call & Accept buttons inside toast for worker panel */}
  {panel === 'worker' && (latestToast.type === 'call_request' || latestToast.phone) && (

@@ -1,0 +1,1174 @@
+import { Router } from 'express';
+import crypto from 'node:crypto';
+import rateLimit from 'express-rate-limit';
+import { z } from 'zod';
+import {
+  ApplicationStatus,
+  AppointmentStatus,
+  BookingMode,
+  BookingStatus,
+  TrainingStatus,
+  UserRole,
+  WorkerRequestStatus,
+} from '@prisma/client';
+import { prisma } from '../lib/prisma.js';
+import { AppError, asyncHandler } from '../lib/errors.js';
+import { env } from '../config/env.js';
+import { requireAuth, requireRole, requireWorkerCapability } from '../middleware/auth.js';
+import { computeWorkerAccess } from '../services/permissionService.js';
+import { createNotification } from '../services/notificationService.js';
+import { maskCustomerArea } from '../services/geoService.js';
+import { recordWorkerHeartbeat, updateWorkerDutyStatus } from '../services/presenceService.js';
+import {
+  acceptFastBookingRequest,
+  ignoreFastBookingRequest,
+  respondAdvanceBookingRequest,
+} from '../services/bookingService.js';
+import {
+  completeBookingExecution,
+  startBookingExecution,
+  submitExtraWorkQuotation,
+  transitionWorkerArrivalStage,
+  updateBookingWorkflowState,
+  uploadBookingProof,
+  verifyBookingOtp,
+} from '../services/executionService.js';
+import { confirmCashDemoCollected } from '../services/paymentService.js';
+
+export const workerRouter = Router();
+
+workerRouter.use(requireAuth, requireRole(UserRole.WORKER));
+
+async function getWorkerProfileOrThrow(userId: string) {
+  const profile = await prisma.workerProfile.findUnique({
+    where: { userId },
+    include: { user: true },
+  });
+  if (!profile) {
+    throw new AppError(404, 'Worker profile not found', 'PROFILE_NOT_FOUND');
+  }
+  return profile;
+}
+
+function nextActionForStatus(status: ApplicationStatus): string {
+  switch (status) {
+    case ApplicationStatus.SUBMITTED:
+      return 'Waiting for Admin review of your application.';
+    case ApplicationStatus.UNDER_REVIEW:
+      return 'Admin is currently reviewing your profile and experience.';
+    case ApplicationStatus.INFO_REQUESTED:
+      return 'Admin requested additional information. Please respond below.';
+    case ApplicationStatus.APPROVED_FOR_ASSESSMENT:
+      return 'Approved for practical test. Admin will schedule your assessment slot shortly.';
+    case ApplicationStatus.ASSESSMENT_SCHEDULED:
+      return 'Attend your scheduled practical skill assessment at the assigned hub.';
+    case ApplicationStatus.ASSESSMENT_COMPLETED:
+      return 'Practical assessment completed. Awaiting final result and level assignment.';
+    case ApplicationStatus.RETEST_REQUIRED:
+      return 'Retest requested. Wait for your rescheduled assessment slot.';
+    case ApplicationStatus.APPROVED:
+      return 'Skill approved! Check your assigned worker level and training/operational access.';
+    case ApplicationStatus.REJECTED:
+      return 'Application was not approved. Review the Admin feedback.';
+    default:
+      return '';
+  }
+}
+
+workerRouter.get(
+  '/access',
+  asyncHandler(async (req, res) => {
+    const access = await computeWorkerAccess(req.auth!.userId);
+    res.json({ access });
+  })
+);
+
+workerRouter.get(
+  '/dashboard',
+  asyncHandler(async (req, res) => {
+    const profile = await getWorkerProfileOrThrow(req.auth!.userId);
+    const access = await computeWorkerAccess(req.auth!.userId);
+
+    const [applications, appointments, results, approvedSkills, trainingProgress, notifications] =
+      await Promise.all([
+        prisma.workerSkillApplication.findMany({
+          where: { workerProfileId: profile.id },
+          include: {
+            skill: { include: { category: true } },
+            appointments: {
+              include: { centre: true, assessor: { select: { id: true, fullName: true } } },
+              orderBy: { createdAt: 'desc' },
+            },
+            assessmentResults: {
+              orderBy: { attemptNumber: 'desc' },
+            },
+          },
+          orderBy: { submittedAt: 'desc' },
+        }),
+        prisma.assessmentAppointment.findMany({
+          where: { workerProfileId: profile.id },
+          include: {
+            skill: { include: { category: true } },
+            centre: true,
+            assessor: { select: { id: true, fullName: true } },
+            application: { select: { applicationCode: true, status: true } },
+          },
+          orderBy: { startTime: 'asc' },
+        }),
+        prisma.assessmentResult.findMany({
+          where: { workerProfileId: profile.id },
+          include: {
+            skill: { include: { category: true } },
+            assessor: { select: { id: true, fullName: true } },
+            application: { select: { applicationCode: true } },
+          },
+          orderBy: { assessedAt: 'desc' },
+        }),
+        prisma.workerApprovedSkill.findMany({
+          where: { workerProfileId: profile.id },
+          include: {
+            skill: { include: { category: true } },
+          },
+          orderBy: { approvedAt: 'desc' },
+        }),
+        prisma.workerTrainingProgress.findMany({
+          where: { workerProfileId: profile.id },
+          include: { skill: true },
+          orderBy: { createdAt: 'asc' },
+        }),
+        prisma.notification.findMany({
+          where: { userId: req.auth!.userId },
+          orderBy: { createdAt: 'desc' },
+          take: 20,
+        }),
+      ]);
+
+    res.json({
+      profile: {
+        id: profile.id,
+        workerCode: profile.workerCode,
+        fullName: profile.user.fullName,
+        email: profile.user.email,
+        phone: profile.user.phone,
+        city: profile.city,
+        address: profile.address,
+        bio: profile.bio,
+        experienceBand: profile.experienceBand,
+        yearsOfExperience: profile.yearsOfExperience,
+        profileCompleted: profile.profileCompleted,
+        isApprovedWorker: profile.isApprovedWorker,
+        dutyStatus: profile.dutyStatus,
+        isReadyToGo: profile.isReadyToGo,
+        latitude: profile.latitude,
+        longitude: profile.longitude,
+        presenceExpiresAt: profile.presenceExpiresAt,
+        socketConnected: profile.socketConnected,
+        isOccupied: profile.isOccupied,
+        activeFastBookingId: profile.activeFastBookingId,
+        ratingAvg: profile.ratingAvg,
+        completedBookingsCount: profile.completedBookingsCount,
+        notificationPrefs: profile.notificationPrefs,
+        qrToken: profile.qrActive ? profile.qrToken : null,
+        qrActive: profile.qrActive,
+      },
+      access,
+      applications: applications.map((a) => ({
+        ...a,
+        nextAction: nextActionForStatus(a.status),
+      })),
+      appointments,
+      results,
+      approvedSkills,
+      trainingProgress,
+      notifications,
+    });
+  })
+);
+
+workerRouter.get(
+  '/profile',
+  asyncHandler(async (req, res) => {
+    const profile = await getWorkerProfileOrThrow(req.auth!.userId);
+    const access = await computeWorkerAccess(req.auth!.userId);
+    res.json({
+      profile: {
+        id: profile.id,
+        workerCode: profile.workerCode,
+        name: profile.user.fullName,
+        fullName: profile.user.fullName,
+        email: profile.user.email,
+        phone: profile.user.phone,
+        city: profile.city,
+        address: profile.address,
+        bio: profile.bio,
+        avatarUrl: profile.user.avatarUrl,
+        experienceBand: profile.experienceBand,
+        yearsOfExperience: profile.yearsOfExperience,
+        profileCompleted: profile.profileCompleted,
+        isApprovedWorker: profile.isApprovedWorker,
+        dutyStatus: profile.dutyStatus,
+        workerStatus: access.workerStatus,
+        workerAccess: access,
+      },
+    });
+  })
+);
+
+const updateProfileSchema = z.object({
+  fullName: z.string().trim().min(2).max(100).optional(),
+  phone: z.string().trim().regex(/^[0-9+\-\s]{10,15}$/).optional(),
+  city: z.string().trim().min(2).max(80).optional(),
+  address: z.string().trim().max(250).optional(),
+  bio: z.string().trim().max(500).optional(),
+  experienceBand: z.enum(['fresher', '1_2_years', '3_5_years', '5_plus']).optional(),
+  yearsOfExperience: z.number().int().min(0).max(50).optional(),
+});
+
+workerRouter.put(
+  '/profile',
+  asyncHandler(async (req, res) => {
+    const data = updateProfileSchema.parse(req.body);
+    const profile = await getWorkerProfileOrThrow(req.auth!.userId);
+
+    const updated = await prisma.$transaction(async (tx) => {
+      if (data.fullName || data.phone || data.city || data.address !== undefined) {
+        await tx.user.update({
+          where: { id: req.auth!.userId },
+          data: {
+            ...(data.fullName ? { fullName: data.fullName } : {}),
+            ...(data.phone ? { phone: data.phone.replace(/\s+/g, '') } : {}),
+            ...(data.city ? { city: data.city } : {}),
+            ...(data.address !== undefined ? { address: data.address } : {}),
+          },
+        });
+      }
+
+      const nextCity = data.city ?? profile.city;
+      const nextAddress = data.address !== undefined ? data.address : profile.address;
+
+      return tx.workerProfile.update({
+        where: { id: profile.id },
+        data: {
+          city: nextCity,
+          address: nextAddress,
+          ...(data.bio !== undefined ? { bio: data.bio } : {}),
+          ...(data.experienceBand ? { experienceBand: data.experienceBand } : {}),
+          ...(data.yearsOfExperience !== undefined ? { yearsOfExperience: data.yearsOfExperience } : {}),
+          profileCompleted: Boolean(nextCity),
+        },
+        include: { user: true },
+      });
+    });
+
+    res.json({
+      profile: {
+        id: updated.id,
+        workerCode: updated.workerCode,
+        fullName: updated.user.fullName,
+        email: updated.user.email,
+        phone: updated.user.phone,
+        city: updated.city,
+        address: updated.address,
+        bio: updated.bio,
+        experienceBand: updated.experienceBand,
+        yearsOfExperience: updated.yearsOfExperience,
+        profileCompleted: updated.profileCompleted,
+      },
+    });
+  })
+);
+
+const applySkillSchema = z.object({
+  skillIds: z.array(z.string().uuid()).min(1, 'Select at least one skill'),
+  experienceYears: z.number().int().min(0).max(50).default(0),
+  experienceNotes: z.string().trim().max(500).optional(),
+});
+
+workerRouter.get(
+  '/applications',
+  asyncHandler(async (req, res) => {
+    const profile = await getWorkerProfileOrThrow(req.auth!.userId);
+    const applications = await prisma.workerSkillApplication.findMany({
+      where: { workerProfileId: profile.id },
+      include: {
+        skill: { include: { category: true } },
+        appointments: {
+          include: { centre: true, assessor: { select: { id: true, fullName: true } } },
+          orderBy: { createdAt: 'desc' },
+        },
+        assessmentResults: { orderBy: { attemptNumber: 'desc' } },
+      },
+      orderBy: { submittedAt: 'desc' },
+    });
+
+    res.json({
+      applications: applications.map((a) => ({
+        ...a,
+        nextAction: nextActionForStatus(a.status),
+      })),
+    });
+  })
+);
+
+workerRouter.post(
+  '/applications',
+  asyncHandler(async (req, res) => {
+    const data = applySkillSchema.parse(req.body);
+    const profile = await getWorkerProfileOrThrow(req.auth!.userId);
+    const uniqueSkillIds = Array.from(new Set(data.skillIds));
+
+    const skills = await prisma.serviceSkill.findMany({
+      where: { id: { in: uniqueSkillIds }, isActive: true },
+      include: { category: true },
+    });
+
+    if (skills.length !== uniqueSkillIds.length) {
+      throw new AppError(400, 'One or more selected skills are invalid or inactive', 'INVALID_SKILLS');
+    }
+
+    const existing = await prisma.workerSkillApplication.findMany({
+      where: {
+        workerProfileId: profile.id,
+        skillId: { in: uniqueSkillIds },
+      },
+      include: { skill: true },
+    });
+
+    if (existing.length > 0) {
+      const names = existing.map((e) => e.skill.name).join(', ');
+      throw new AppError(409, `You already have an application for: ${names}`, 'DUPLICATE_SKILL_APPLICATION');
+    }
+
+    const createdApps = await prisma.$transaction(async (tx) => {
+      const apps = [];
+      for (const skill of skills) {
+        const appCode = `APP-${new Date().getFullYear()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+        const app = await tx.workerSkillApplication.create({
+          data: {
+            applicationCode: appCode,
+            workerProfileId: profile.id,
+            skillId: skill.id,
+            experienceYears: data.experienceYears,
+            experienceNotes: data.experienceNotes,
+            status: ApplicationStatus.SUBMITTED,
+          },
+          include: { skill: { include: { category: true } } },
+        });
+        apps.push(app);
+      }
+
+      await createNotification(
+        {
+          userId: req.auth!.userId,
+          type: 'APPLICATION_RECEIVED',
+          title: 'New Skill Application Submitted',
+          message: `Submitted application for ${skills.map((s) => s.name).join(', ')}.`,
+          metadata: { applicationIds: apps.map((a) => a.id) },
+        },
+        tx
+      );
+
+      return apps;
+    });
+
+    res.status(201).json({
+      applications: createdApps.map((a) => ({
+        ...a,
+        nextAction: nextActionForStatus(a.status),
+      })),
+    });
+  })
+);
+
+const respondInfoSchema = z.object({
+  response: z.string().trim().min(1, 'Please provide the requested information').max(1000),
+});
+
+workerRouter.post(
+  '/applications/:id/respond-info',
+  asyncHandler(async (req, res) => {
+    const data = respondInfoSchema.parse(req.body);
+    const profile = await getWorkerProfileOrThrow(req.auth!.userId);
+
+    const app = await prisma.workerSkillApplication.findFirst({
+      where: { id: String(req.params.id), workerProfileId: profile.id },
+      include: { skill: true },
+    });
+    if (!app) {
+      throw new AppError(404, 'Skill application not found', 'NOT_FOUND');
+    }
+    if (app.status !== ApplicationStatus.INFO_REQUESTED) {
+      throw new AppError(400, 'Application is not awaiting additional information', 'INVALID_STATE');
+    }
+
+    const updated = await prisma.$transaction(async (tx) => {
+      const nextApp = await tx.workerSkillApplication.update({
+        where: { id: app.id },
+        data: {
+          workerInfoResponse: data.response,
+          status: ApplicationStatus.UNDER_REVIEW,
+        },
+        include: { skill: { include: { category: true } } },
+      });
+
+      const admins = await tx.user.findMany({
+        where: { role: UserRole.ADMIN },
+        select: { id: true },
+      });
+      for (const admin of admins) {
+        await createNotification(
+          {
+            userId: admin.id,
+            type: 'INFO_RESPONSE_RECEIVED',
+            title: 'Worker Submitted Requested Info',
+            message: `${profile.user.fullName} responded to info request for ${app.skill.name} (${app.applicationCode}).`,
+            metadata: { applicationId: app.id },
+          },
+          tx
+        );
+      }
+
+      return nextApp;
+    });
+
+    res.json({ application: { ...updated, nextAction: nextActionForStatus(updated.status) } });
+  })
+);
+
+workerRouter.get(
+  '/appointments',
+  asyncHandler(async (req, res) => {
+    const profile = await getWorkerProfileOrThrow(req.auth!.userId);
+    const appointments = await prisma.assessmentAppointment.findMany({
+      where: { workerProfileId: profile.id },
+      include: {
+        skill: { include: { category: true } },
+        centre: true,
+        assessor: { select: { id: true, fullName: true } },
+        application: { select: { id: true, applicationCode: true, status: true } },
+      },
+      orderBy: { startTime: 'asc' },
+    });
+    res.json({ appointments });
+  })
+);
+
+workerRouter.post(
+  '/appointments/:id/confirm',
+  asyncHandler(async (req, res) => {
+    const profile = await getWorkerProfileOrThrow(req.auth!.userId);
+    const appt = await prisma.assessmentAppointment.findFirst({
+      where: { id: String(req.params.id), workerProfileId: profile.id },
+    });
+    if (!appt) {
+      throw new AppError(404, 'Appointment not found', 'NOT_FOUND');
+    }
+    if (appt.status !== AppointmentStatus.SCHEDULED && appt.status !== AppointmentStatus.RESCHEDULED) {
+      throw new AppError(400, 'Only scheduled or rescheduled appointments can be confirmed', 'INVALID_STATE');
+    }
+
+    const updated = await prisma.assessmentAppointment.update({
+      where: { id: appt.id },
+      data: { status: AppointmentStatus.CONFIRMED },
+      include: { centre: true, skill: true },
+    });
+    res.json({ appointment: updated });
+  })
+);
+
+workerRouter.get(
+  '/results',
+  asyncHandler(async (req, res) => {
+    const profile = await getWorkerProfileOrThrow(req.auth!.userId);
+    const results = await prisma.assessmentResult.findMany({
+      where: { workerProfileId: profile.id },
+      include: {
+        skill: { include: { category: true } },
+        assessor: { select: { id: true, fullName: true } },
+        application: { select: { applicationCode: true } },
+      },
+      orderBy: { assessedAt: 'desc' },
+    });
+    res.json({ results });
+  })
+);
+
+workerRouter.get(
+  '/approved-skills',
+  asyncHandler(async (req, res) => {
+    const profile = await getWorkerProfileOrThrow(req.auth!.userId);
+    const approvedSkills = await prisma.workerApprovedSkill.findMany({
+      where: { workerProfileId: profile.id },
+      include: { skill: { include: { category: true } } },
+      orderBy: { approvedAt: 'desc' },
+    });
+    res.json({ approvedSkills });
+  })
+);
+
+workerRouter.get(
+  '/training',
+  requireWorkerCapability('canAccessTraining'),
+  asyncHandler(async (req, res) => {
+    const profile = await getWorkerProfileOrThrow(req.auth!.userId);
+    const modules = await prisma.workerTrainingProgress.findMany({
+      where: { workerProfileId: profile.id },
+      include: { skill: { include: { category: true } } },
+      orderBy: { createdAt: 'asc' },
+    });
+    res.json({ modules });
+  })
+);
+
+workerRouter.post(
+  '/training/:moduleCode/complete',
+  requireWorkerCapability('canAccessTraining'),
+  asyncHandler(async (req, res) => {
+    const profile = await getWorkerProfileOrThrow(req.auth!.userId);
+    const moduleCode = String(req.params.moduleCode);
+
+    const existing = await prisma.workerTrainingProgress.findUnique({
+      where: { workerProfileId_moduleCode: { workerProfileId: profile.id, moduleCode } },
+    });
+
+    if (!existing) {
+      throw new AppError(404, 'Assigned training module not found', 'NOT_FOUND');
+    }
+
+    const certificateCode = existing.certificateCode || `CERT-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    const updated = await prisma.workerTrainingProgress.update({
+      where: { id: existing.id },
+      data: {
+        status: TrainingStatus.COMPLETED,
+        completedAt: new Date(),
+        certificateCode,
+      },
+    });
+
+    res.json({ module: updated });
+  })
+);
+
+workerRouter.get(
+  '/notifications',
+  asyncHandler(async (req, res) => {
+    const notifications = await prisma.notification.findMany({
+      where: { userId: req.auth!.userId },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+    res.json({ notifications });
+  })
+);
+
+workerRouter.patch(
+  '/notifications/:id/read',
+  asyncHandler(async (req, res) => {
+    const notif = await prisma.notification.findFirst({
+      where: { id: String(req.params.id), userId: req.auth!.userId },
+    });
+    if (!notif) {
+      throw new AppError(404, 'Notification not found', 'NOT_FOUND');
+    }
+    const updated = await prisma.notification.update({
+      where: { id: notif.id },
+      data: { isRead: true, readAt: new Date() },
+    });
+    res.json({ notification: updated });
+  })
+);
+
+workerRouter.post(
+  '/notifications/read-all',
+  asyncHandler(async (req, res) => {
+    await prisma.notification.updateMany({
+      where: { userId: req.auth!.userId, isRead: false },
+      data: { isRead: true, readAt: new Date() },
+    });
+    res.json({ ok: true });
+  })
+);
+
+// ── Operational endpoints gated by backend permissions ────────────────────
+const otpLimiter = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  max: env.nodeEnv === 'test' ? 200 : 25,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: 'Too many OTP verification attempts. Please wait.', code: 'RATE_LIMITED' },
+});
+
+workerRouter.get(
+  '/jobs',
+  requireWorkerCapability('canAccessJobRequests'),
+  asyncHandler(async (req, res) => {
+    const profile = await getWorkerProfileOrThrow(req.auth!.userId);
+    const now = new Date();
+
+    const [pendingRequests, assignedBookings, supervisedBookings] = await Promise.all([
+      prisma.workerBookingRequest.findMany({
+        where: {
+          workerProfileId: profile.id,
+          status: WorkerRequestStatus.PENDING,
+          expiresAt: { gt: now },
+          booking: {
+            status: { in: [BookingStatus.SEARCHING, BookingStatus.PENDING_WORKER_ACCEPTANCE] },
+          },
+        },
+        include: {
+          booking: {
+            include: {
+              service: true,
+              category: true,
+              requiredSkill: true,
+            },
+          },
+        },
+        orderBy: { notifiedAt: 'desc' },
+      }),
+      prisma.booking.findMany({
+        where: { assignedWorkerId: profile.id },
+        include: {
+          service: true,
+          category: true,
+          requiredSkill: true,
+          customer: { select: { id: true, fullName: true, phone: true } },
+          proofs: { orderBy: { createdAt: 'asc' } },
+          quotations: { orderBy: { version: 'desc' } },
+          payments: { orderBy: { createdAt: 'desc' } },
+          earningLedger: true,
+          statusHistory: { orderBy: { createdAt: 'asc' } },
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.booking.findMany({
+        where: { supervisedJuniorId: profile.id },
+        include: {
+          service: true,
+          category: true,
+          assignedWorker: { include: { user: { select: { fullName: true } } } },
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+
+    const sanitizedPending = pendingRequests
+      .filter((r) => !(profile.isOccupied && r.bookingMode === 'FAST'))
+      .map((r) => ({
+      requestId: r.id,
+      bookingId: r.bookingId,
+      bookingCode: r.booking.bookingCode,
+      bookingMode: r.bookingMode,
+      serviceName: r.booking.service.name,
+      categoryName: r.booking.category.name,
+      requiredSkillName: r.booking.requiredSkill.name,
+      workDescription: r.booking.problemDescription,
+      approxLocation: maskCustomerArea(r.booking.city, r.booking.address, r.booking.landmark),
+      city: r.booking.city,
+      distanceKm: r.distanceKm,
+      estimatedEarning: r.estimatedEarning,
+      scheduledStartAt: r.booking.scheduledStartAt,
+      scheduledEndAt: r.booking.scheduledEndAt,
+      expiresAt: r.expiresAt,
+      status: r.status,
+    }));
+
+    const sanitizedAssigned = assignedBookings.map((b) => ({
+      ...b,
+      address: b.customerContactUnlocked ? b.address : maskCustomerArea(b.city, b.address, b.landmark),
+      customer: {
+        id: b.customer.id,
+        fullName: b.customer.fullName,
+        phone: b.customerContactUnlocked ? b.customer.phone : null,
+      },
+    }));
+
+    res.json({
+      pendingRequests: sanitizedPending,
+      jobs: sanitizedAssigned,
+      supervisedJobs: supervisedBookings,
+      access: req.workerAccess,
+      presence: {
+        dutyStatus: profile.dutyStatus,
+        isReadyToGo: profile.isReadyToGo,
+        latitude: profile.latitude,
+        longitude: profile.longitude,
+        locationAccuracyM: profile.locationAccuracyM,
+        locationUpdatedAt: profile.locationUpdatedAt,
+        locationPermissionState: profile.locationPermissionState,
+        presenceExpiresAt: profile.presenceExpiresAt,
+        socketConnected: profile.socketConnected,
+        isOccupied: profile.isOccupied,
+        activeFastBookingId: profile.activeFastBookingId,
+      },
+    });
+  })
+);
+
+workerRouter.post(
+  '/requests/:bookingId/accept',
+  requireWorkerCapability('canAccessIndependentJobs'),
+  asyncHandler(async (req, res) => {
+    const booking = await acceptFastBookingRequest(req.auth!.userId, String(req.params.bookingId));
+    res.json({ booking, message: 'Job accepted atomically!' });
+  })
+);
+
+workerRouter.post(
+  '/requests/:bookingId/ignore',
+  requireWorkerCapability('canAccessJobRequests'),
+  asyncHandler(async (req, res) => {
+    const result = await ignoreFastBookingRequest(req.auth!.userId, String(req.params.bookingId));
+    res.json(result);
+  })
+);
+
+workerRouter.post(
+  '/requests/:bookingId/advance-respond',
+  requireWorkerCapability('canAccessIndependentJobs'),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      decision: z.enum(['ACCEPT', 'REJECT']),
+      reason: z.string().trim().max(300).optional(),
+    });
+    const data = schema.parse(req.body);
+    const booking = await respondAdvanceBookingRequest({
+      workerUserId: req.auth!.userId,
+      bookingId: String(req.params.bookingId),
+      decision: data.decision,
+      reason: data.reason,
+    });
+    res.json({ booking });
+  })
+);
+
+workerRouter.post(
+  '/bookings/:id/en-route',
+  requireWorkerCapability('canAccessIndependentJobs'),
+  asyncHandler(async (req, res) => {
+    const booking = await transitionWorkerArrivalStage({
+      workerUserId: req.auth!.userId,
+      bookingId: String(req.params.id),
+      stage: 'EN_ROUTE',
+    });
+    res.json({ booking });
+  })
+);
+
+workerRouter.post(
+  '/bookings/:id/arrived',
+  requireWorkerCapability('canAccessIndependentJobs'),
+  asyncHandler(async (req, res) => {
+    const booking = await transitionWorkerArrivalStage({
+      workerUserId: req.auth!.userId,
+      bookingId: String(req.params.id),
+      stage: 'ARRIVED',
+    });
+    res.json({ booking });
+  })
+);
+
+workerRouter.post(
+  '/bookings/:id/verify-otp',
+  requireWorkerCapability('canAccessIndependentJobs'),
+  otpLimiter,
+  asyncHandler(async (req, res) => {
+    const schema = z.object({ otp: z.string().trim().min(4).max(8) });
+    const { otp } = schema.parse(req.body);
+    const booking = await verifyBookingOtp({
+      workerUserId: req.auth!.userId,
+      bookingId: String(req.params.id),
+      otp,
+    });
+    res.json({ booking });
+  })
+);
+
+workerRouter.post(
+  '/bookings/:id/start',
+  requireWorkerCapability('canAccessIndependentJobs'),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({ workflowState: z.record(z.string(), z.unknown()).optional() });
+    const data = schema.parse(req.body || {});
+    const booking = await startBookingExecution({
+      workerUserId: req.auth!.userId,
+      bookingId: String(req.params.id),
+      workflowState: data.workflowState,
+    });
+    res.json({ booking });
+  })
+);
+
+workerRouter.post(
+  '/bookings/:id/proofs',
+  requireWorkerCapability('canAccessIndependentJobs'),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      stage: z.enum(['BEFORE_SERVICE', 'AFTER_SERVICE', 'INSPECTION', 'EXTRA_WORK']),
+      imageUrl: z.string().trim().min(5).max(500000),
+      caption: z.string().trim().max(300).optional(),
+    });
+    const data = schema.parse(req.body);
+    const proof = await uploadBookingProof({
+      workerUserId: req.auth!.userId,
+      bookingId: String(req.params.id),
+      ...data,
+    });
+    res.status(201).json({ proof });
+  })
+);
+
+workerRouter.patch(
+  '/bookings/:id/workflow',
+  requireWorkerCapability('canAccessIndependentJobs'),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({ workflowState: z.record(z.string(), z.unknown()) });
+    const data = schema.parse(req.body);
+    const booking = await updateBookingWorkflowState({
+      workerUserId: req.auth!.userId,
+      bookingId: String(req.params.id),
+      workflowState: data.workflowState,
+    });
+    res.json({ booking });
+  })
+);
+
+workerRouter.post(
+  '/bookings/:id/quotations',
+  requireWorkerCapability('canAccessIndependentJobs'),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      reason: z.string().trim().min(3).max(500),
+      items: z
+        .array(
+          z.object({
+            label: z.string().trim().min(2).max(150),
+            category: z.enum(['PART', 'LABOUR', 'OTHER']).default('PART'),
+            amount: z.number().int().min(1).max(200000),
+          })
+        )
+        .min(1),
+      evidenceUrls: z.array(z.string().max(500000)).optional(),
+    });
+    const data = schema.parse(req.body);
+    const quotation = await submitExtraWorkQuotation({
+      workerUserId: req.auth!.userId,
+      bookingId: String(req.params.id),
+      ...data,
+    });
+    res.status(201).json({ quotation });
+  })
+);
+
+workerRouter.post(
+  '/bookings/:id/complete',
+  requireWorkerCapability('canAccessIndependentJobs'),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      completionNotes: z.string().trim().max(1000).optional(),
+      workflowState: z.record(z.string(), z.unknown()).optional(),
+    });
+    const data = schema.parse(req.body || {});
+    const booking = await completeBookingExecution({
+      workerUserId: req.auth!.userId,
+      bookingId: String(req.params.id),
+      ...data,
+    });
+    res.json({ booking });
+  })
+);
+
+workerRouter.post(
+  '/bookings/:id/collect-cash',
+  requireWorkerCapability('canAccessIndependentJobs'),
+  asyncHandler(async (req, res) => {
+    const booking = await confirmCashDemoCollected(req.auth!.userId, String(req.params.id));
+    res.json({ booking, isDemo: true });
+  })
+);
+
+workerRouter.get(
+  '/schedule',
+  requireWorkerCapability('canAccessSchedule'),
+  asyncHandler(async (req, res) => {
+    const profile = await getWorkerProfileOrThrow(req.auth!.userId);
+    const [availabilities, leaves, advanceBookings, pendingAdvanceRequests] = await Promise.all([
+      prisma.workerAvailabilitySlot.findMany({
+        where: { workerProfileId: profile.id },
+        orderBy: { dayOfWeek: 'asc' },
+      }),
+      prisma.workerLeave.findMany({
+        where: { workerProfileId: profile.id },
+        orderBy: { startDate: 'asc' },
+      }),
+      prisma.booking.findMany({
+        where: { assignedWorkerId: profile.id, bookingMode: BookingMode.ADVANCE },
+        include: {
+          service: true,
+          customer: { select: { fullName: true, phone: true } },
+        },
+        orderBy: { scheduledStartAt: 'asc' },
+      }),
+      prisma.workerBookingRequest.findMany({
+        where: {
+          workerProfileId: profile.id,
+          bookingMode: BookingMode.ADVANCE,
+          status: WorkerRequestStatus.PENDING,
+          expiresAt: { gt: new Date() },
+        },
+        include: {
+          booking: { include: { service: true, category: true } },
+        },
+        orderBy: { notifiedAt: 'desc' },
+      }),
+    ]);
+
+    res.json({
+      availabilities,
+      leaves,
+      advanceBookings: advanceBookings.map((b) => ({
+        ...b,
+        address: b.customerContactUnlocked ? b.address : maskCustomerArea(b.city, b.address, b.landmark),
+        customer: {
+          fullName: b.customer.fullName,
+          phone: b.customerContactUnlocked ? b.customer.phone : null,
+        },
+      })),
+      pendingAdvanceRequests,
+      access: req.workerAccess,
+    });
+  })
+);
+
+workerRouter.put(
+  '/availability',
+  requireWorkerCapability('canAccessSchedule'),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      slots: z.array(
+        z.object({
+          dayOfWeek: z.number().int().min(0).max(6),
+          startTime: z.string().regex(/^\d{2}:\d{2}$/),
+          endTime: z.string().regex(/^\d{2}:\d{2}$/),
+          isActive: z.boolean().default(true),
+        })
+      ),
+    });
+    const { slots } = schema.parse(req.body);
+    const profile = await getWorkerProfileOrThrow(req.auth!.userId);
+
+    const saved = await prisma.$transaction(async (tx) => {
+      await tx.workerAvailabilitySlot.deleteMany({ where: { workerProfileId: profile.id } });
+      if (slots.length > 0) {
+        await tx.workerAvailabilitySlot.createMany({
+          data: slots.map((s) => ({
+            workerProfileId: profile.id,
+            dayOfWeek: s.dayOfWeek,
+            startTime: s.startTime,
+            endTime: s.endTime,
+            isActive: s.isActive,
+          })),
+        });
+      }
+      return tx.workerAvailabilitySlot.findMany({
+        where: { workerProfileId: profile.id },
+        orderBy: { dayOfWeek: 'asc' },
+      });
+    });
+
+    res.json({ availabilities: saved });
+  })
+);
+
+workerRouter.post(
+  '/leave',
+  requireWorkerCapability('canAccessSchedule'),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      startDate: z.string().min(8),
+      endDate: z.string().min(8),
+      reason: z.string().trim().min(2).max(300),
+    });
+    const data = schema.parse(req.body);
+    const profile = await getWorkerProfileOrThrow(req.auth!.userId);
+    const leave = await prisma.workerLeave.create({
+      data: {
+        workerProfileId: profile.id,
+        startDate: new Date(data.startDate),
+        endDate: new Date(new Date(data.endDate).setHours(23, 59, 59, 999)),
+        reason: data.reason,
+      },
+    });
+    res.status(201).json({ leave });
+  })
+);
+
+workerRouter.delete(
+  '/leave/:id',
+  requireWorkerCapability('canAccessSchedule'),
+  asyncHandler(async (req, res) => {
+    const profile = await getWorkerProfileOrThrow(req.auth!.userId);
+    await prisma.workerLeave.deleteMany({
+      where: { id: String(req.params.id), workerProfileId: profile.id },
+    });
+    res.json({ ok: true });
+  })
+);
+
+workerRouter.get(
+  '/earnings',
+  requireWorkerCapability('canAccessEarnings'),
+  asyncHandler(async (req, res) => {
+    const profile = await getWorkerProfileOrThrow(req.auth!.userId);
+    const [entries, payoutAccount] = await Promise.all([
+      prisma.workerEarningLedger.findMany({
+        where: { workerProfileId: profile.id },
+        include: {
+          booking: {
+            select: {
+              bookingCode: true,
+              completedAt: true,
+              paymentStatus: true,
+              service: { select: { name: true } },
+            },
+          },
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+      prisma.workerPayoutAccount.findUnique({ where: { workerProfileId: profile.id } }),
+    ]);
+
+    const grossEarnings = entries.reduce((sum, e) => sum + e.grossAmount, 0);
+    const totalCommission = entries.reduce((sum, e) => sum + e.platformCommissionAmount, 0);
+    const totalTakeHome = entries.reduce((sum, e) => sum + e.workerNetAmount, 0);
+    const codCashInHand = entries.reduce((sum, e) => sum + e.cashCollectedByWorker, 0);
+    const codLiability = entries.reduce((sum, e) => sum + e.cashDueToPlatform, 0);
+    const onlineCredited = entries
+      .filter((e) => e.paymentMethod === 'ONLINE_DEMO')
+      .reduce((sum, e) => sum + e.workerNetAmount, 0);
+
+    res.json({
+      isDemo: true,
+      totalEarnings: totalTakeHome,
+      grossEarnings,
+      totalCommission,
+      totalTakeHome,
+      codCashInHand,
+      codLiability,
+      availableBalance: Math.max(0, onlineCredited - codLiability),
+      entries,
+      payoutAccount,
+      access: req.workerAccess,
+    });
+  })
+);
+
+workerRouter.put(
+  '/payout-account',
+  requireWorkerCapability('canAccessEarnings'),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      payoutType: z.enum(['UPI', 'BANK_ACCOUNT']),
+      upiId: z.string().trim().max(100).optional(),
+      accountNumber: z.string().trim().max(40).optional(),
+      ifscCode: z.string().trim().max(20).optional(),
+      accountHolderName: z.string().trim().max(100).optional(),
+    });
+    const data = schema.parse(req.body);
+    const profile = await getWorkerProfileOrThrow(req.auth!.userId);
+
+    const saved = await prisma.workerPayoutAccount.upsert({
+      where: { workerProfileId: profile.id },
+      update: data,
+      create: { workerProfileId: profile.id, ...data, isVerified: true },
+    });
+    res.json({ payoutAccount: saved, isDemo: true });
+  })
+);
+
+workerRouter.patch(
+  '/duty-status',
+  requireWorkerCapability('canAccessJobRequests'),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      dutyStatus: z.enum(['online', 'offline', 'paused']),
+      isReadyToGo: z.boolean().optional(),
+      latitude: z.number().min(-90).max(90).optional(),
+      longitude: z.number().min(-180).max(180).optional(),
+      accuracyMeters: z.number().min(0).max(50000).optional(),
+      locationPermissionState: z.enum(['granted', 'denied', 'unavailable', 'prompt', 'unknown']).optional(),
+    });
+    const data = schema.parse(req.body);
+    const updated = await updateWorkerDutyStatus({
+      userId: req.auth!.userId,
+      ...data,
+    });
+    res.json({
+      dutyStatus: updated.dutyStatus,
+      isReadyToGo: updated.isReadyToGo,
+      latitude: updated.latitude,
+      longitude: updated.longitude,
+      locationAccuracyM: updated.locationAccuracyM,
+      locationUpdatedAt: updated.locationUpdatedAt,
+      locationPermissionState: updated.locationPermissionState,
+      presenceExpiresAt: updated.presenceExpiresAt,
+      isOccupied: updated.isOccupied,
+    });
+  })
+);
+
+workerRouter.post(
+  '/presence/heartbeat',
+  requireWorkerCapability('canAccessJobRequests'),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      latitude: z.number().min(-90).max(90).optional(),
+      longitude: z.number().min(-180).max(180).optional(),
+      accuracyMeters: z.number().min(0).max(50000).optional(),
+      isReadyToGo: z.boolean().optional(),
+      locationPermissionState: z.enum(['granted', 'denied', 'unavailable', 'prompt', 'unknown']).optional(),
+    });
+    const data = schema.parse(req.body || {});
+    const updated = await recordWorkerHeartbeat({
+      userId: req.auth!.userId,
+      ...data,
+    });
+    res.json({
+      dutyStatus: updated.dutyStatus,
+      isReadyToGo: updated.isReadyToGo,
+      latitude: updated.latitude,
+      longitude: updated.longitude,
+      locationAccuracyM: updated.locationAccuracyM,
+      locationUpdatedAt: updated.locationUpdatedAt,
+      locationPermissionState: updated.locationPermissionState,
+      lastHeartbeatAt: updated.lastHeartbeatAt,
+      presenceExpiresAt: updated.presenceExpiresAt,
+      socketConnected: updated.socketConnected,
+    });
+  })
+);
+
+workerRouter.patch(
+  '/notification-prefs',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      soundEnabled: z.boolean(),
+      vibrationEnabled: z.boolean(),
+      pushEnabled: z.boolean(),
+      quietReminders: z.boolean().default(false),
+    });
+    const prefs = schema.parse(req.body);
+    const profile = await getWorkerProfileOrThrow(req.auth!.userId);
+    await prisma.$transaction([
+      prisma.workerProfile.update({
+        where: { id: profile.id },
+        data: { notificationPrefs: prefs },
+      }),
+      prisma.user.update({
+        where: { id: req.auth!.userId },
+        data: { notificationPrefs: prefs },
+      }),
+    ]);
+    res.json({ notificationPrefs: prefs });
+  })
+);

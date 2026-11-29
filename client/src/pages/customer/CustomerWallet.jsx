@@ -4,20 +4,11 @@ import {
   HiOutlineWallet, HiOutlineArrowUpCircle, HiOutlineArrowDownCircle,
   HiOutlinePlusCircle, HiOutlineGift, HiOutlineBanknotes, HiOutlineSparkles
 } from 'react-icons/hi2';
-import { getSession, getCustomerSession, requestApi } from '../../utils/authSession';
-import { getWorkflowWalletData, subscribeWorkflowUpdates } from '../../utils/serviceWorkflowEngine';
+import { getSession } from '../../utils/authSession';
 import '../Dashboard.css';
 import './CustomerPages.css';
 
-const mockTransactions = [
-  { id: 1, type: 'topup', amount: 3000, balance: 3000, desc: 'Wallet top-up via UPI', date: '14 May 2026, 9:30 AM', method: 'UPI' },
-  { id: 2, type: 'payment', amount: -500, balance: 2500, desc: 'AC Servicing payment (#SC-2841)', date: '14 May 2026, 11:00 AM', method: 'Wallet' },
-  { id: 3, type: 'bonus', amount: 50, balance: 2550, desc: 'Referral bonus — Priya joined!', date: '13 May 2026, 3:15 PM', method: '' },
-  { id: 4, type: 'payment', amount: -100, balance: 2450, desc: 'Tip to Ramesh Kumar', date: '13 May 2026, 4:00 PM', method: 'Wallet' },
-  { id: 5, type: 'refund', amount: 250, balance: 2700, desc: 'Refund for cancelled Car Wash', date: '10 May 2026, 6:00 PM', method: '' },
-  { id: 6, type: 'payment', amount: -350, balance: 2350, desc: 'Plumbing Fix (#SC-2839)', date: '10 May 2026, 12:30 PM', method: 'Wallet' },
-  { id: 7, type: 'topup', amount: 2000, balance: 2700, desc: 'Wallet top-up via Card', date: '8 May 2026, 10:00 AM', method: 'Card' },
-];
+const mockTransactions = [];
 
 const typeConfig = {
   topup: { icon: <HiOutlineArrowUpCircle />, color: 'var(--blue)', label: 'Top-up' },
@@ -35,48 +26,13 @@ const CustomerWallet = () => {
 
   const [showTopup, setShowTopup] = useState(false);
   const [topupAmount, setTopupAmount] = useState('');
-  const [walletBalance, setWalletBalance] = useState(() => user?.walletBalance ?? 2450);
+  const [walletBalance, setWalletBalance] = useState(0);
   const [transactions, setTransactions] = useState(mockTransactions);
-  const [isLiveSource, setIsLiveSource] = useState(false);
+  const [isLiveSource] = useState(false);
 
   // ServePoints states
-  const [servePoints, setServePoints] = useState(450); // Starting points
+  const [servePoints, setServePoints] = useState(0); // Starting points
   const pointsRedeemRate = 1; // 1 Point = 1 Rupee
-
-  useEffect(() => {
-    let isMounted = true;
-    const fetchWallet = async () => {
-      if (!token) return;
-      try {
-        const data = await requestApi('/wallet', { token });
-        if (isMounted && data) {
-          if (typeof data.balance === 'number') {
-            setWalletBalance(data.balance);
-            setIsLiveSource(true);
-          }
-          if (Array.isArray(data.transactions) && data.transactions.length > 0) {
-            const mapped = data.transactions.map((tx, idx) => ({
-              id: tx._id || idx,
-              type: tx.type || (tx.amount > 0 ? 'topup' : 'payment'),
-              amount: tx.amount,
-              balance: tx.balanceAfter ?? data.balance,
-              desc: tx.description || 'Wallet transaction',
-              date: tx.createdAt
-                ? new Date(tx.createdAt).toLocaleString([], { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' })
-                : new Date().toLocaleString(),
-              method: tx.paymentMethod || 'Wallet',
-            }));
-            setTransactions(mapped);
-          }
-        }
-      } catch (err) {
-        console.warn('Backend wallet unavailable, using demo balance:', err);
-      }
-    };
-
-    fetchWallet();
-    return () => { isMounted = false; if (typeof unsub === "function") unsub(); };
-  }, [token]);
 
   const totalSpent = transactions.filter(t => t.type === 'payment').reduce((s, t) => s + Math.abs(t.amount), 0);
   const totalEarned = transactions.filter(t => ['topup', 'bonus', 'refund', 'points_redeem'].includes(t.type)).reduce((s, t) => s + t.amount, 0);
@@ -87,35 +43,6 @@ const CustomerWallet = () => {
     e.preventDefault();
     const amt = parseInt(topupAmount);
     if (isNaN(amt) || amt <= 0) return;
-
-    if (token) {
-      try {
-        const res = await requestApi('/wallet/topup', {
-          method: 'POST',
-          token,
-          body: { amount: amt, paymentMethod: 'UPI' },
-        });
-        if (res && typeof res.balance === 'number') {
-          setWalletBalance(res.balance);
-          setIsLiveSource(true);
-          const newTx = {
-            id: res.transaction?._id || Date.now(),
-            type: 'topup',
-            amount: amt,
-            balance: res.balance,
-            desc: res.transaction?.description || `Wallet top-up via UPI`,
-            date: new Date().toLocaleString([], { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
-            method: 'UPI',
-          };
-          setTransactions((prev) => [newTx, ...prev]);
-          setTopupAmount('');
-          setShowTopup(false);
-          return;
-        }
-      } catch (err) {
-        console.warn('Real topup failed, applying to local demo state:', err);
-      }
-    }
 
     const newTxn = {
       id: Date.now(),

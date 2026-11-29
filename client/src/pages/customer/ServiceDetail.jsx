@@ -1,10 +1,11 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useParams, Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { servicesRegistry } from '../../data/servicesRegistry';
+import { fetchCatalogServiceDetail } from '../../utils/bookingApi';
 import {
   HiOutlineArrowLeft, HiOutlineCheckCircle, HiOutlineStar,
-  HiOutlineClock, HiOutlineCalendar,
+  HiOutlineClock,
   HiOutlineShieldCheck, HiOutlineSparkles
 } from 'react-icons/hi2';
 import {
@@ -25,9 +26,15 @@ const ServiceDetail = () => {
 
   const service = servicesRegistry.find((s) => s.id === serviceId);
   const [activeTier, setActiveTier] = useState('standard'); // 'standard' or 'premium'
-  const [selectedTimeSlot, setSelectedTimeSlot] = useState('');
-  const [selectedDate, setSelectedDate] = useState(new Date().toISOString().split('T')[0]);
   const [toastMessage, setToastMessage] = useState(null);
+  const [backendEligibility, setBackendEligibility] = useState(null);
+
+  useEffect(() => {
+    if (!serviceId) return;
+    fetchCatalogServiceDetail(serviceId)
+      .then((res) => setBackendEligibility(res))
+      .catch(() => setBackendEligibility(null));
+  }, [serviceId]);
 
   const showToast = (msg) => {
     setToastMessage(msg);
@@ -58,11 +65,9 @@ const ServiceDetail = () => {
 
   const handleBookNow = (e) => {
     e.preventDefault();
-    if (!selectedTimeSlot) {
-      showToast('Please select a time slot!');
-      return;
-    }
-    navigate(`/customer/book?service=${encodeURIComponent(t(service.nameKey))}&serviceId=${encodeURIComponent(service.id)}&category=${encodeURIComponent(service.category)}&tier=${activeTier}&price=${price}&date=${selectedDate}&slot=${selectedTimeSlot}`);
+    navigate(
+      `/customer/book?serviceId=${encodeURIComponent(service.id)}&tier=${encodeURIComponent(activeTier)}&category=${encodeURIComponent(category || '')}`
+    );
   };
 
   return (
@@ -281,42 +286,16 @@ const ServiceDetail = () => {
                 </ul>
               </div>
 
-              {/* Interactive inline scheduling */}
-              <form onSubmit={handleBookNow}>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', marginBottom: '24px' }}>
-                  <div style={{ marginBottom: 0 }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', fontWeight: 600, color: 'var(--ink)', marginBottom: '6px' }}><HiOutlineCalendar /> {t('serviceDetail.chooseDate')}</label>
-                    <div className="sunken" style={{ padding: '4px 14px', borderRadius: '16px' }}>
-                      <input
-                        type="date"
-                        required
-                        min={new Date().toISOString().split('T')[0]}
-                        value={selectedDate}
-                        onChange={(e) => setSelectedDate(e.target.value)}
-                        style={{ border: 'none', background: 'transparent', outline: 'none', width: '100%', fontSize: '0.88rem', height: '40px', color: 'var(--ink)' }}
-                      />
-                    </div>
-                  </div>
-
-                  <div style={{ marginBottom: 0 }}>
-                    <label style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.82rem', fontWeight: 600, color: 'var(--ink)', marginBottom: '6px' }}><HiOutlineClock /> {t('serviceDetail.selectTimeSlot')}</label>
-                    <div className="sunken" style={{ padding: '4px 14px', borderRadius: '16px' }}>
-                      <select
-                        required
-                        value={selectedTimeSlot}
-                        onChange={(e) => setSelectedTimeSlot(e.target.value)}
-                        style={{ border: 'none', background: 'transparent', outline: 'none', width: '100%', fontSize: '0.88rem', height: '40px', color: 'var(--ink)', cursor: 'pointer' }}
-                      >
-                        <option value="" disabled>Select a slot</option>
-                        <option value="Morning (09:00 AM - 12:00 PM)">Morning (09:00 AM - 12:00 PM)</option>
-                        <option value="Afternoon (12:00 PM - 04:00 PM)">Afternoon (12:00 PM - 04:00 PM)</option>
-                        <option value="Evening (04:00 PM - 08:00 PM)">Evening (04:00 PM - 08:00 PM)</option>
-                        <option value="Flexible (Anytime)">Flexible (Anytime)</option>
-                      </select>
-                    </div>
-                  </div>
+              {backendEligibility?.customerEligibility && (
+                <div style={{ marginBottom: '14px', padding: '10px 14px', borderRadius: '12px', background: 'rgba(22, 70, 214, 0.06)', fontSize: '0.8rem' }}>
+                  <strong>Plan Eligibility ({backendEligibility.customerEligibility.plan?.name}):</strong>{' '}
+                  {backendEligibility.customerEligibility.entitlement?.allowFast ? 'FAST Eligible' : 'FAST Locked'} ·{' '}
+                  {backendEligibility.customerEligibility.entitlement?.allowAdvance ? 'ADVANCE Eligible' : 'ADVANCE Locked'}
                 </div>
+              )}
 
+              {/* Checkout navigates to live PostgreSQL Booking Engine */}
+              <form onSubmit={handleBookNow}>
                 <button type="submit" className="btn-primary" style={{ width: '100%', padding: '14px', fontSize: '0.95rem' }}>
                   {t('serviceDetail.proceedToCheckout')}
                 </button>

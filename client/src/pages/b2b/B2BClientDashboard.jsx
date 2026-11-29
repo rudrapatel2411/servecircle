@@ -33,22 +33,9 @@ const B2BClientDashboard = () => {
  const activeContracts = contracts.filter(c => c.status === 'active').length;
  const totalSpent = contracts.reduce((sum, c) => sum + (c.value || 0), 0);
 
- const upcomingServices = [
- { id: 'SRV-201', service: t('b2bClient.services.servicesList.s1'), tower: 'Tower A', date: '22 Jul 2026', time: '09:00 AM', status: 'confirmed', workers: 4 },
- { id: 'SRV-202', service: t('b2bClient.services.servicesList.s7'), tower: 'All Towers', date: '25 Jul 2026', time: '07:00 AM', status: 'confirmed', workers: 6 },
- { id: 'SRV-203', service: t('b2bClient.services.servicesList.s26'), tower: 'Common Area', date: '28 Jul 2026', time: '06:30 AM', status: 'pending', workers: 3 },
- { id: 'SRV-204', service: t('b2bClient.services.servicesList.s2'), tower: 'Tower B & D', date: '01 Aug 2026', time: '05:00 AM', status: 'pending', workers: 5 },
- { id: 'SRV-205', service: t('b2bClient.services.servicesList.s18'), tower: 'Tower C', date: '03 Aug 2026', time: '10:00 AM', status: 'confirmed', workers: 2 },
- ];
+  const upcomingServices = [];
 
- const recentActivity = [
- { text: 'AC Maintenance completed for Tower A - 3rd Floor', time: '2 hours ago', type: 'success' },
- { text: 'Invoice INV-7023 generated for July Pest Control', time: '5 hours ago', type: 'info' },
- { text: 'New worker assigned for Swimming Pool Cleaning', time: '1 day ago', type: 'info' },
- { text: 'Fire Safety Audit completed - All Clear', time: '2 days ago', type: 'success' },
- { text: 'Plumbing emergency resolved - Tower D Basement', time: '3 days ago', type: 'success' },
- { text: 'Monthly SLA report generated & shared', time: '4 days ago', type: 'info' },
- ];
+  const recentActivity = [];
 
  return (
  <div className="page-content">

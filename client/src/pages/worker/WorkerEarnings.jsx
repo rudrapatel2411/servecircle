@@ -13,6 +13,7 @@ import {
  HiOutlineQrCode,
 } from 'react-icons/hi2';
 import WorkerAuthPrompt from './WorkerAuthPrompt';
+import WorkerAccessGuard from './WorkerAccessGuard';
 import { useWorkerAuth } from './useWorkerAuth';
 import {
  fetchWorkerJobs,
@@ -23,7 +24,7 @@ import {
 } from './workerApi';
 import { formatDate, formatInr } from './workerHelpers';
 import { getWorkerCategory } from '../../utils/workerCategoryHelper';
-import { getWorkflowWorkerEarnings, subscribeWorkflowUpdates } from '../../utils/serviceWorkflowEngine';
+import { subscribeRealtimeEvent } from '../../utils/realtimeClient';
 import '../Dashboard.css';
 import './WorkerPages.css';
 
@@ -51,93 +52,72 @@ const WorkerEarnings = () => {
  accountHolderName: '',
  });
 
- const [wfEarnings, setWfEarnings] = useState(() => getWorkflowWorkerEarnings());
+  const [wfEarnings] = useState({ totalEarned: 0, completedJobs: 0, visitingFees: 0, jobs: [] });
 
- const loadData = async () => {
- setWfEarnings(getWorkflowWorkerEarnings());
- if (!token) return;
- setLoading(true);
- setError('');
- try {
- const [jobsData, ledgerData, accountData] = await Promise.all([
- fetchWorkerJobs(token).catch(() => []),
- fetchWorkerLedger(token).catch(() => null),
- fetchPayoutAccount(token).catch(() => null),
- ]);
- setJobs(Array.isArray(jobsData) ? jobsData : []);
- if (ledgerData) setLedger(ledgerData);
- if (accountData) {
- setPayoutAccount(accountData);
- setPayoutForm({
- payoutType: accountData.payoutType || 'UPI',
- upiId: accountData.upiId || '',
- accountNumber: accountData.accountNumber || '',
- ifscCode: accountData.ifscCode || '',
- accountHolderName: accountData.accountHolderName || '',
- });
- }
- } catch (err) {
- setError(err.message || 'Could not load earnings');
- } finally {
- setLoading(false);
- }
- };
+  const loadData = async () => {
+    if (!token) return;
+    setLoading(true);
+    setError('');
+    try {
+      const [earningsRes, jobsRes] = await Promise.all([
+        fetchWorkerLedger(token),
+        fetchWorkerJobs(token).catch(() => []),
+      ]);
+      setLedger(earningsRes);
+      if (earningsRes?.payoutAccount) {
+        setPayoutAccount(earningsRes.payoutAccount);
+      }
+      setJobs(Array.isArray(jobsRes) ? jobsRes : []);
+    } catch (err) {
+      setError(err.message || 'Unable to load earnings ledger');
+    } finally {
+      setLoading(false);
+    }
+  };
 
- useEffect(() => {
- loadData();
- const unsub = subscribeWorkflowUpdates(() => loadData());
- return unsub;
- // eslint-disable-next-line react-hooks/exhaustive-deps
- }, [token]);
+  useEffect(() => {
+    loadData();
+    const unsub = subscribeRealtimeEvent('booking:payment_updated', loadData);
+    return () => unsub();
+  }, [token]);
 
- const completedJobs = useMemo(
- () => jobs.filter((job) => job.status === 'completed'),
- [jobs]
- );
+  const completedJobs = useMemo(
+    () =>
+      jobs
+        .filter((job) => ['COMPLETED', 'CLOSED'].includes(String(job.status || '').toUpperCase()))
+        .map((job) => ({
+          ...job,
+          bookingId: job.bookingCode || job.bookingId || job.id,
+          service: job.service?.name || job.service || 'Service',
+          amount: job.totalAmount ?? job.amount ?? 0,
+          scheduledDate: job.completedAt || job.scheduledStartAt || job.createdAt,
+        })),
+    [jobs]
+  );
 
- const grossEarnings = useMemo(
- () => (ledger?.grossEarnings ?? completedJobs.reduce((sum, job) => sum + (job.amount || 0), 0)) + (wfEarnings?.totalEarned || 0),
- [ledger, completedJobs, wfEarnings]
- );
+  const grossEarnings = ledger?.grossEarnings ?? completedJobs.reduce((sum, job) => sum + (job.amount || 0), 0);
 
- const weeklyGross = useMemo(() => {
- const now = new Date();
- const weekAgo = new Date();
- weekAgo.setDate(now.getDate() - 7);
+  const weeklyGross = useMemo(() => {
+    const now = new Date();
+    const weekAgo = new Date();
+    weekAgo.setDate(now.getDate() - 7);
+    return (
+      ledger?.totalTakeHome ??
+      completedJobs
+        .filter((job) => new Date(job.scheduledDate) >= weekAgo && new Date(job.scheduledDate) <= now)
+        .reduce((sum, job) => sum + (job.amount || 0), 0)
+    );
+  }, [ledger, completedJobs]);
 
- return completedJobs
- .filter((job) => new Date(job.scheduledDate) >= weekAgo && new Date(job.scheduledDate) <= now)
- .reduce((sum, job) => sum + (job.amount || 0), 0) + (wfEarnings?.totalEarned || 0);
- }, [completedJobs, wfEarnings]);
+  const receivedPayout = ledger?.totalTakeHome ?? 0;
 
- const receivedPayout = useMemo(
- () => ledger?.settledWithdrawals ?? completedJobs
- .filter((job) => job.paymentStatus === 'paid')
- .reduce((sum, job) => sum + (job.amount || 0), 0),
- [ledger, completedJobs]
- );
+  const availableBalance = ledger?.availableBalance ?? Math.max(0, grossEarnings - receivedPayout);
 
- const availableBalance = useMemo(
- () => ledger?.availableBalance ?? Math.max(0, grossEarnings - receivedPayout),
- [ledger, grossEarnings, receivedPayout]
- );
+  const pendingPayout = ledger?.codLiability ?? 0;
 
- const pendingPayout = useMemo(
- () => ledger?.pendingWithdrawals ?? completedJobs
- .filter((job) => job.paymentStatus !== 'paid')
- .reduce((sum, job) => sum + (job.amount || 0), 0),
- [ledger, completedJobs]
- );
+  const totalPlatformFee = ledger?.totalCommission ?? 0;
 
- const totalPlatformFee = useMemo(
- () => completedJobs.reduce((sum, job) => sum + (job.platformCommission ?? Math.round(job.amount * 0.1)), 0),
- [completedJobs]
- );
-
- const totalTakeHome = useMemo(
- () => completedJobs.reduce((sum, job) => sum + (job.workerEarnings ?? Math.round(job.amount * 0.9)), 0),
- [completedJobs]
- );
+  const totalTakeHome = ledger?.totalTakeHome ?? 0;
 
  const monthlyRows = useMemo(() => {
  const bucket = {};
@@ -446,19 +426,19 @@ const WorkerEarnings = () => {
  </tr>
  </thead>
  <tbody>
- {completedJobs.slice(0, 8).map((job) => (
- <tr key={job._id || job.id}>
- <td>{job.bookingId}</td>
- <td>{job.service}</td>
- <td>{formatDate(job.scheduledDate)}</td>
- <td><HiOutlineCurrencyRupee style={{ verticalAlign: 'middle' }} /> {formatInr(job.amount)}</td>
- <td>
- <span className={`badge ${job.paymentStatus === 'paid' ? 'badge-success' : 'badge-warning'}`}>
- {job.paymentStatus}
- </span>
- </td>
- </tr>
- ))}
+          {completedJobs.slice(0, 8).map((job) => (
+            <tr key={job._id || job.id}>
+              <td>{job.bookingId}</td>
+              <td>{job.service}</td>
+              <td>{formatDate(job.scheduledDate)}</td>
+              <td><HiOutlineCurrencyRupee style={{ verticalAlign: 'middle' }} /> {formatInr(job.amount)}</td>
+              <td>
+                <span className={`badge ${job.paymentStatus === 'PAID' ? 'badge-success' : 'badge-warning'}`}>
+                  {job.paymentStatus}
+                </span>
+              </td>
+            </tr>
+          ))}
  </tbody>
  </table>
  </div>
@@ -636,4 +616,10 @@ const WorkerEarnings = () => {
  );
 };
 
-export default WorkerEarnings;
+export default function GuardedWorkerEarnings() {
+  return (
+    <WorkerAccessGuard capability="canAccessEarnings" title="Earnings Access Locked">
+      <WorkerEarnings />
+    </WorkerAccessGuard>
+  );
+}

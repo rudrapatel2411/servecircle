@@ -1,0 +1,642 @@
+import { PrismaClient, UserRole, ApplicationStatus, WorkerLevel, ApprovalDecision, AssessmentOutcome, SkillApprovalStatus, SubscriptionStatus, SubscriptionTier } from '@prisma/client';
+import bcrypt from 'bcryptjs';
+import { seedBookingAndSubscriptionSystem } from './seedCatalogData.js';
+
+const prisma = new PrismaClient();
+
+const CANONICAL_CATEGORIES = [
+  {
+    slug: 'home-repairs',
+    name: 'Home Repairs',
+    description: 'Plumbing, electrical, AC repair, carpentry & painting',
+    rubric: ['Tool Handling & Readiness', 'Electrical/Water Safety', 'Diagnostic Accuracy', 'Finish & Cleanup'],
+    skills: ['Plumber', 'Electrician', 'AC Technician', 'Carpenter', 'Painter', 'Mason / Construction'],
+  },
+  {
+    slug: 'vehicle-services',
+    name: 'Vehicle Services',
+    description: 'Car/bike mechanic, doorstep wash, puncture & detailing',
+    rubric: ['Vehicle Safety & Jacking', 'Diagnostic Skill', 'Equipment Care', 'Surface Protection'],
+    skills: ['Car Mechanic', 'Bike Mechanic', 'Car Washing & Detailing', 'Tyre Puncture & Alignment', 'Auto Electrician'],
+  },
+  {
+    slug: 'cleaning-hygiene',
+    name: 'Cleaning & Hygiene',
+    description: 'Deep home cleaning, sofa/carpet wash & pest control',
+    rubric: ['Chemical Dilution & PPE', 'Surface-Safe Technique', 'Sanitization Thoroughness', 'Odor & Residue Check'],
+    skills: ['Home Deep Cleaning', 'Sofa & Carpet Cleaning', 'Pest Control Specialist', 'Water Tank Cleaning', 'Kitchen & Bathroom Cleaning'],
+  },
+  {
+    slug: 'home-it-smart-devices',
+    name: 'Home IT & Smart Devices',
+    description: 'CCTV setup, WiFi router, PC repair & smart TV',
+    rubric: ['ESD & Hardware Safety', 'Network/Device Configuration', 'Cable Management', 'Client Walkthrough'],
+    skills: ['CCTV Installation', 'WiFi & Router Setup', 'Laptop / PC Repair', 'Smart TV & Home Automation', 'Printer & Network Support'],
+  },
+  {
+    slug: 'care-family',
+    name: 'Care & Family',
+    description: 'Patient attendant, senior companion & post-surgery care',
+    rubric: ['Hygiene & Infection Control', 'Vitals & Mobility Handling', 'Empathy & Communication', 'Emergency Protocol'],
+    skills: ['Patient Caretaker', 'Senior Citizen Companion', 'Post-Operative Nursing', 'Special Needs Attendant'],
+  },
+  {
+    slug: 'utility-daily-help',
+    name: 'Utility & Daily Help',
+    description: 'House maid, clothes laundry, ironing & daily help',
+    rubric: ['Hygiene & Punctuality', 'Fabric & Surface Care', 'Task Organization', 'Customer Etiquette'],
+    skills: ['Full-Time House Maid', 'Clothes Laundry & Ironing', 'Grocery & Daily Errands', 'Cook Assistant'],
+  },
+  {
+    slug: 'learning-support',
+    name: 'Learning & Support',
+    description: 'Private home tutor, language trainer & yoga coach',
+    rubric: ['Subject Mastery', 'Pedagogy & Clarity', 'Posture/Safety Guidance', 'Session Structuring'],
+    skills: ['Private Home Tutor', 'English / Language Coach', 'Music & Guitar Teacher', 'Personal Yoga & Fitness Coach'],
+  },
+  {
+    slug: 'property-society',
+    name: 'Property & Society',
+    description: 'Security guard, pump operator, gate & maintenance',
+    rubric: ['Access Control & Vigilance', 'Equipment Operation', 'Incident Logging', 'Emergency Response'],
+    skills: ['Society Security Guard', 'Facility Supervisor', 'Water Pump Operator', 'Gate & Intercom Tech', 'Boundary Painter'],
+  },
+  {
+    slug: 'seasonal-festive',
+    name: 'Seasonal & Festive',
+    description: 'Festive light cascade, Diwali cleaning & waterproofing',
+    rubric: ['Height & Electrical Safety', 'Weatherproofing Quality', 'Aesthetic Execution', 'Site Cleanup'],
+    skills: ['Festive Light Cascading Tech', 'Pre-Diwali Deep Cleaner', 'Holi & Party Cleanup', 'Monsoon Roof Waterproofing'],
+  },
+  {
+    slug: 'furniture-decor',
+    name: 'Furniture & Decor',
+    description: 'Furniture assembly, modular wardrobe & wallpaper',
+    rubric: ['Measurement & Alignment', 'Hardware & Joinery', 'Wall/Floor Protection', 'Visual Finish'],
+    skills: ['Custom Furniture Carpenter', 'Modular Wardrobe Assembly', 'Upholstery & Cushion Maker', 'Wallpaper & Wall Panel Installer'],
+  },
+  {
+    slug: 'garden-outdoor',
+    name: 'Garden & Outdoor',
+    description: 'Lawn care, gardener, pruning & balcony green setup',
+    rubric: ['Plant & Soil Knowledge', 'Pruning & Tool Safety', 'Irrigation Setup', 'Garden Waste Disposal'],
+    skills: ['Professional Gardener', 'Lawn Mower & Trimmer', 'Balcony Planter Designer', 'Organic Pest & Fertilizer Expert'],
+  },
+  {
+    slug: 'packers-movers',
+    name: 'Packers & Movers',
+    description: 'House shifting, fragile packing & transit truck porter',
+    rubric: ['Fragile Cushioning Technique', 'Safe Lifting Ergonomics', 'Inventory Tagging', 'Loading Balance'],
+    skills: ['Household Shifting Mover', 'Fragile Packing Specialist', 'Loading & Unloading Porter', 'Transit Truck Driver'],
+  },
+  {
+    slug: 'health-wellness',
+    name: 'Health & Wellness',
+    description: 'Physiotherapist at home, certified nurse & doctor visit',
+    rubric: ['Clinical Sterility & PPE', 'Assessment & Technique', 'Patient Comfort', 'Documentation Accuracy'],
+    skills: ['Home Physiotherapist', 'Certified Home Nurse', 'Blood Sample Collector', 'Elderly Healthcare Assistant'],
+  },
+  {
+    slug: 'kids-elderly-care',
+    name: 'Kids & Elderly Care',
+    description: 'Certified babysitter, nanny & bedside elderly care',
+    rubric: ['Child/Elder Safety Awareness', 'First Aid Readiness', 'Patience & Engagement', 'Feeding & Hygiene'],
+    skills: ['Certified Nanny / Babysitter', 'Infant Caregiver', 'Elderly Bedside Assistant', 'Child Homework Support'],
+  },
+  {
+    slug: 'pet-services',
+    name: 'Pet Services',
+    description: 'Dog walker, pet groomer, vet home check & boarding',
+    rubric: ['Animal Handling & Calmness', 'Sanitation & Tool Sterility', 'Leash/Restraint Safety', 'Coat & Skin Check'],
+    skills: ['Professional Pet Groomer', 'Certified Dog Walker', 'Vet Assistant at Home', 'Pet Boarding & Sitting Caretaker'],
+  },
+  {
+    slug: 'food-kitchen',
+    name: 'Food Kitchen',
+    description: 'Gourmet home chef, daily family cook & cake baker',
+    rubric: ['Food Hygiene & FSSAI Basics', 'Knife & Heat Safety', 'Taste & Presentation', 'Kitchen Reset'],
+    skills: ['Gourmet Home Chef', 'North/South Indian Family Cook', 'Mughlai & Biryani Master', 'Custom Cake Baker & Decorator'],
+  },
+  {
+    slug: 'travel-commute',
+    name: 'Travel & Commute',
+    description: 'Outstation chauffeur, daily driver & airport commute',
+    rubric: ['Defensive Driving & Signals', 'Pre-Trip Vehicle Check', 'Route & Navigation', 'Passenger Courtesy'],
+    skills: ['Verified Outstation Chauffeur', 'Daily City Car Driver', 'Airport Commute Driver', 'Luxury Car Chauffeur'],
+  },
+  {
+    slug: 'society-management',
+    name: 'Society Management',
+    description: 'Biometric guard roster, society maintenance & lift tech',
+    rubric: ['System & Roster Discipline', 'Electrical/Lift Safety', 'Resident Coordination', 'Audit Reporting'],
+    skills: ['Biometric Guard Supervisor', 'Society Electrician & Plumber', 'Lift Maintenance Tech', 'RWA Desk Coordinator'],
+  },
+  {
+    slug: 'events-hub',
+    name: 'Events Hub',
+    description: 'Theme balloon decor, sound & DJ setup, event photo',
+    rubric: ['Setup & Rigging Safety', 'Creative Composition / Sound Check', 'Time Management', 'Venue Care'],
+    skills: ['Theme Balloon & Floral Decorator', 'Sound & DJ Setup Specialist', 'Candid Event Photographer', 'Party Event Coordinator'],
+  },
+];
+
+function slugify(input: string): string {
+  return input
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/(^-|-$)/g, '');
+}
+
+async function main() {
+  console.log('Seeding ServeCircle catalog, centres, and core accounts...');
+
+  // 1. Seed 19 canonical categories & skills
+  for (let i = 0; i < CANONICAL_CATEGORIES.length; i++) {
+    const cat = CANONICAL_CATEGORIES[i];
+    const savedCat = await prisma.serviceCategory.upsert({
+      where: { slug: cat.slug },
+      update: {
+        name: cat.name,
+        description: cat.description,
+        sortOrder: i + 1,
+        isActive: true,
+      },
+      create: {
+        slug: cat.slug,
+        name: cat.name,
+        description: cat.description,
+        sortOrder: i + 1,
+        isActive: true,
+      },
+    });
+
+    for (const skillName of cat.skills) {
+      const skillSlug = `${cat.slug}--${slugify(skillName)}`;
+      await prisma.serviceSkill.upsert({
+        where: { slug: skillSlug },
+        update: {
+          categoryId: savedCat.id,
+          name: skillName,
+          assessmentRubricSchema: {
+            criteria: cat.rubric.map((label) => ({
+              key: slugify(label),
+              label,
+              maxScore: 10,
+            })),
+          },
+          isActive: true,
+        },
+        create: {
+          categoryId: savedCat.id,
+          slug: skillSlug,
+          name: skillName,
+          description: `${skillName} under ${cat.name}`,
+          requiresPracticalTest: true,
+          assessmentRubricSchema: {
+            criteria: cat.rubric.map((label) => ({
+              key: slugify(label),
+              label,
+              maxScore: 10,
+            })),
+          },
+          isActive: true,
+        },
+      });
+    }
+  }
+
+  // 2. Seed Assessment Centres
+  const centres = [
+    { name: 'ServeCircle Ahmedabad Hub', city: 'Ahmedabad', address: '104 Titanium City Centre, Prahlad Nagar, Ahmedabad' },
+    { name: 'ServeCircle Surat Hub', city: 'Surat', address: '208 International Business Centre, Piplod, Surat' },
+    { name: 'ServeCircle Vadodara Hub', city: 'Vadodara', address: '302 Windsor Plaza, Alkapuri, Vadodara' },
+    { name: 'ServeCircle Mumbai Hub', city: 'Mumbai', address: '412 Lotus Corporate Park, Goregaon East, Mumbai' },
+  ];
+
+  for (const centre of centres) {
+    await prisma.assessmentCentre.upsert({
+      where: { name_city: { name: centre.name, city: centre.city } },
+      update: { address: centre.address, isActive: true },
+      create: centre,
+    });
+  }
+
+  // 3. Seed Admin, Assessor, Customer, B2B accounts
+  const adminHash = await bcrypt.hash('Admin@123', 10);
+  const userHash = await bcrypt.hash('Customer@123', 10);
+  const b2bHash = await bcrypt.hash('B2b@123', 10);
+  const workerHash = await bcrypt.hash('Worker@123', 10);
+
+  const admin = await prisma.user.upsert({
+    where: { email: 'admin@servecircle.in' },
+    update: {},
+    create: {
+      fullName: 'Platform Administrator',
+      email: 'admin@servecircle.in',
+      phone: '9999900001',
+      passwordHash: adminHash,
+      role: UserRole.ADMIN,
+      city: 'Ahmedabad',
+    },
+  });
+
+  await prisma.user.upsert({
+    where: { email: 'assessor@servecircle.in' },
+    update: {},
+    create: {
+      fullName: 'Lead Practical Assessor',
+      email: 'assessor@servecircle.in',
+      phone: '9999900002',
+      passwordHash: adminHash,
+      role: UserRole.ADMIN,
+      city: 'Ahmedabad',
+    },
+  });
+
+  await prisma.user.upsert({
+    where: { email: 'customer@servecircle.in' },
+    update: {},
+    create: {
+      fullName: 'Aarav Mehta',
+      email: 'customer@servecircle.in',
+      phone: '9999900003',
+      passwordHash: userHash,
+      role: UserRole.CUSTOMER,
+      city: 'Ahmedabad',
+    },
+  });
+
+  await prisma.user.upsert({
+    where: { email: 'b2b@servecircle.in' },
+    update: {},
+    create: {
+      fullName: 'Greenfield Society RWA',
+      email: 'b2b@servecircle.in',
+      phone: '9999900004',
+      passwordHash: b2bHash,
+      role: UserRole.B2B,
+      city: 'Ahmedabad',
+    },
+  });
+
+  // 4. Seed two sample workers (1 unapproved applicant, 1 approved Senior)
+  const plumberSkill = await prisma.serviceSkill.findFirst({ where: { name: 'Plumber' } });
+  const electricianSkill = await prisma.serviceSkill.findFirst({ where: { name: 'Electrician' } });
+
+  const karanUser = await prisma.user.upsert({
+    where: { email: 'karan.worker@servecircle.in' },
+    update: {},
+    create: {
+      fullName: 'Karan Patel',
+      email: 'karan.worker@servecircle.in',
+      phone: '9876500010',
+      passwordHash: workerHash,
+      role: UserRole.WORKER,
+      city: 'Ahmedabad',
+      address: 'Satellite Road, Ahmedabad',
+    },
+  });
+
+  const karanProfile = await prisma.workerProfile.upsert({
+    where: { userId: karanUser.id },
+    update: {},
+    create: {
+      userId: karanUser.id,
+      workerCode: 'SC-W-1001',
+      city: 'Ahmedabad',
+      address: 'Satellite Road, Ahmedabad',
+      bio: 'Aspiring home repair technician',
+      experienceBand: 'fresher',
+      yearsOfExperience: 0,
+      profileCompleted: true,
+      isApprovedWorker: false,
+      qrToken: 'SCQR-1001-KARAN',
+      qrActive: false,
+    },
+  });
+
+  if (plumberSkill) {
+    await prisma.workerSkillApplication.upsert({
+      where: { workerProfileId_skillId: { workerProfileId: karanProfile.id, skillId: plumberSkill.id } },
+      update: {},
+      create: {
+        applicationCode: 'APP-2026-1001',
+        workerProfileId: karanProfile.id,
+        skillId: plumberSkill.id,
+        experienceYears: 0,
+        experienceNotes: 'Completed basic ITI plumbing workshop',
+        status: ApplicationStatus.SUBMITTED,
+      },
+    });
+  }
+
+  const rameshUser = await prisma.user.upsert({
+    where: { email: 'ramesh.worker@servecircle.in' },
+    update: {},
+    create: {
+      fullName: 'Ramesh Kumar',
+      email: 'ramesh.worker@servecircle.in',
+      phone: '9876500011',
+      passwordHash: workerHash,
+      role: UserRole.WORKER,
+      city: 'Ahmedabad',
+      address: 'Navrangpura, Ahmedabad',
+    },
+  });
+
+  const rameshProfile = await prisma.workerProfile.upsert({
+    where: { userId: rameshUser.id },
+    update: {},
+    create: {
+      userId: rameshUser.id,
+      workerCode: 'SC-W-1002',
+      city: 'Ahmedabad',
+      address: 'Navrangpura, Ahmedabad',
+      bio: '6+ years certified electrician',
+      experienceBand: '5_plus',
+      yearsOfExperience: 6,
+      profileCompleted: true,
+      isApprovedWorker: true,
+      qrToken: 'SCQR-1002-RAMESH',
+      qrActive: true,
+    },
+  });
+
+  if (electricianSkill) {
+    const rameshApp = await prisma.workerSkillApplication.upsert({
+      where: { workerProfileId_skillId: { workerProfileId: rameshProfile.id, skillId: electricianSkill.id } },
+      update: {},
+      create: {
+        applicationCode: 'APP-2026-1002',
+        workerProfileId: rameshProfile.id,
+        skillId: electricianSkill.id,
+        experienceYears: 6,
+        experienceNotes: 'Licensed wireman & residential panel specialist',
+        status: ApplicationStatus.APPROVED,
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+      },
+    });
+
+    const existingResult = await prisma.assessmentResult.findFirst({
+      where: { applicationId: rameshApp.id },
+    });
+
+    if (!existingResult) {
+      const result = await prisma.assessmentResult.create({
+        data: {
+          applicationId: rameshApp.id,
+          workerProfileId: rameshProfile.id,
+          skillId: electricianSkill.id,
+          assessorId: admin.id,
+          practicalObservations: 'Demonstrated safe MCB isolation, earthing check, and fault tracing.',
+          safetyScore: 95,
+          qualityScore: 92,
+          technicalScore: 94,
+          outcome: AssessmentOutcome.PASS,
+          assignedLevel: WorkerLevel.SENIOR,
+          approvalDecision: ApprovalDecision.APPROVED,
+          attemptNumber: 1,
+        },
+      });
+
+      await prisma.workerApprovedSkill.upsert({
+        where: { workerProfileId_skillId: { workerProfileId: rameshProfile.id, skillId: electricianSkill.id } },
+        update: {},
+        create: {
+          workerProfileId: rameshProfile.id,
+          skillId: electricianSkill.id,
+          applicationId: rameshApp.id,
+          currentLevel: WorkerLevel.SENIOR,
+          approvalStatus: SkillApprovalStatus.ACTIVE,
+          supervisedJobsRequired: 0,
+          supervisedJobsCompleted: 0,
+          trainingCompleted: true,
+          approvedById: admin.id,
+        },
+      });
+
+      await prisma.workerLevelHistory.create({
+        data: {
+          workerProfileId: rameshProfile.id,
+          skillId: electricianSkill.id,
+          previousLevel: null,
+          newLevel: WorkerLevel.SENIOR,
+          reason: 'Initial practical assessment passed with Senior competence',
+          changedById: admin.id,
+          assessmentResultId: result.id,
+        },
+      });
+    }
+  }
+
+  // Ensure Ramesh has Ahmedabad coordinates for location-based matching demos
+  await prisma.workerProfile.update({
+    where: { id: rameshProfile.id },
+    data: {
+      latitude: rameshProfile.latitude ?? 23.0365,
+      longitude: rameshProfile.longitude ?? 72.5611,
+      locationUpdatedAt: rameshProfile.locationUpdatedAt ?? new Date(),
+    },
+  });
+
+  // 5. Seed Booking Catalog, Subscription Plans, Plan Entitlements & PlatformConfig
+  const { serviceCount, plans } = await seedBookingAndSubscriptionSystem(prisma);
+  console.log(`Seeded ${serviceCount} service catalog items and 4 subscription plans.`);
+
+  // 6. Ensure seeded customer has an active FREE subscription & seed an ULTRA demo customer
+  const mainCustomer = await prisma.user.findUnique({ where: { email: 'customer@servecircle.in' } });
+  if (mainCustomer) {
+    const existingActiveSub = await prisma.customerSubscription.findFirst({
+      where: { userId: mainCustomer.id, status: SubscriptionStatus.ACTIVE },
+    });
+    if (!existingActiveSub) {
+      const freePlan = plans.get(SubscriptionTier.FREE)!;
+      await prisma.customerSubscription.create({
+        data: {
+          userId: mainCustomer.id,
+          planId: freePlan.id,
+          status: SubscriptionStatus.ACTIVE,
+          expiresAt: new Date(Date.now() + 3650 * 24 * 60 * 60 * 1000),
+          isDemo: true,
+          switchReason: 'Initial seeded FREE plan',
+        },
+      });
+    }
+  }
+
+  const ultraCustomer = await prisma.user.upsert({
+    where: { email: 'ultra.customer@servecircle.in' },
+    update: {},
+    create: {
+      fullName: 'Diya Deshmukh (Ultra)',
+      email: 'ultra.customer@servecircle.in',
+      phone: '9999900005',
+      passwordHash: userHash,
+      role: UserRole.CUSTOMER,
+      city: 'Ahmedabad',
+      address: 'Sindhu Bhavan Road, Ahmedabad',
+    },
+  });
+  const ultraActive = await prisma.customerSubscription.findFirst({
+    where: { userId: ultraCustomer.id, status: SubscriptionStatus.ACTIVE },
+  });
+  if (!ultraActive) {
+    const ultraPlan = plans.get(SubscriptionTier.ULTRA)!;
+    await prisma.customerSubscription.create({
+      data: {
+        userId: ultraCustomer.id,
+        planId: ultraPlan.id,
+        status: SubscriptionStatus.ACTIVE,
+        expiresAt: new Date(Date.now() + 30 * 24 * 60 * 60 * 1000),
+        isDemo: true,
+        switchReason: 'Seeded ULTRA demo subscription',
+      },
+    });
+  }
+
+  // 7. Seed an approved Senior AC Technician + Plumber worker (Suresh) and a Junior Electrician (Vijay)
+  const acSkill = await prisma.serviceSkill.findFirst({ where: { slug: 'home-repairs--ac-technician' } });
+  const sureshUser = await prisma.user.upsert({
+    where: { email: 'suresh.worker@servecircle.in' },
+    update: {},
+    create: {
+      fullName: 'Suresh Solanki',
+      email: 'suresh.worker@servecircle.in',
+      phone: '9876500012',
+      passwordHash: workerHash,
+      role: UserRole.WORKER,
+      city: 'Ahmedabad',
+      address: 'Prahlad Nagar, Ahmedabad',
+    },
+  });
+  const sureshProfile = await prisma.workerProfile.upsert({
+    where: { userId: sureshUser.id },
+    update: {},
+    create: {
+      userId: sureshUser.id,
+      workerCode: 'SC-W-1003',
+      city: 'Ahmedabad',
+      address: 'Prahlad Nagar, Ahmedabad',
+      bio: 'Senior AC & Plumbing specialist',
+      experienceBand: '5_plus',
+      yearsOfExperience: 7,
+      profileCompleted: true,
+      isApprovedWorker: true,
+      latitude: 23.0125,
+      longitude: 72.5078,
+      locationUpdatedAt: new Date(),
+      qrToken: 'SCQR-1003-SURESH',
+      qrActive: true,
+    },
+  });
+  for (const sk of [acSkill, plumberSkill].filter(Boolean)) {
+    if (!sk) continue;
+    const app = await prisma.workerSkillApplication.upsert({
+      where: { workerProfileId_skillId: { workerProfileId: sureshProfile.id, skillId: sk.id } },
+      update: {},
+      create: {
+        applicationCode: `APP-2026-1003-${sk.name.slice(0, 3).toUpperCase()}`,
+        workerProfileId: sureshProfile.id,
+        skillId: sk.id,
+        experienceYears: 7,
+        experienceNotes: 'Verified senior field technician',
+        status: ApplicationStatus.APPROVED,
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+      },
+    });
+    await prisma.workerApprovedSkill.upsert({
+      where: { workerProfileId_skillId: { workerProfileId: sureshProfile.id, skillId: sk.id } },
+      update: {},
+      create: {
+        workerProfileId: sureshProfile.id,
+        skillId: sk.id,
+        applicationId: app.id,
+        currentLevel: WorkerLevel.SENIOR,
+        approvalStatus: SkillApprovalStatus.ACTIVE,
+        supervisedJobsRequired: 0,
+        supervisedJobsCompleted: 0,
+        trainingCompleted: true,
+        approvedById: admin.id,
+      },
+    });
+  }
+
+  // Junior Electrician (Vijay) — requires supervised jobs alongside a Senior before independent access
+  const vijayUser = await prisma.user.upsert({
+    where: { email: 'vijay.worker@servecircle.in' },
+    update: {},
+    create: {
+      fullName: 'Vijay Chauhan',
+      email: 'vijay.worker@servecircle.in',
+      phone: '9876500013',
+      passwordHash: workerHash,
+      role: UserRole.WORKER,
+      city: 'Ahmedabad',
+      address: 'Vastrapur, Ahmedabad',
+    },
+  });
+  const vijayProfile = await prisma.workerProfile.upsert({
+    where: { userId: vijayUser.id },
+    update: {},
+    create: {
+      userId: vijayUser.id,
+      workerCode: 'SC-W-1004',
+      city: 'Ahmedabad',
+      address: 'Vastrapur, Ahmedabad',
+      bio: 'Junior electrician completing supervised field jobs',
+      experienceBand: '1_2_years',
+      yearsOfExperience: 2,
+      profileCompleted: true,
+      isApprovedWorker: true,
+      latitude: 23.0396,
+      longitude: 72.5290,
+      locationUpdatedAt: new Date(),
+      qrToken: 'SCQR-1004-VIJAY',
+      qrActive: true,
+    },
+  });
+  if (electricianSkill) {
+    const vijayApp = await prisma.workerSkillApplication.upsert({
+      where: { workerProfileId_skillId: { workerProfileId: vijayProfile.id, skillId: electricianSkill.id } },
+      update: {},
+      create: {
+        applicationCode: 'APP-2026-1004-ELE',
+        workerProfileId: vijayProfile.id,
+        skillId: electricianSkill.id,
+        experienceYears: 2,
+        experienceNotes: 'ITI wireman apprentice',
+        status: ApplicationStatus.APPROVED,
+        reviewedById: admin.id,
+        reviewedAt: new Date(),
+      },
+    });
+    await prisma.workerApprovedSkill.upsert({
+      where: { workerProfileId_skillId: { workerProfileId: vijayProfile.id, skillId: electricianSkill.id } },
+      update: {},
+      create: {
+        workerProfileId: vijayProfile.id,
+        skillId: electricianSkill.id,
+        applicationId: vijayApp.id,
+        currentLevel: WorkerLevel.JUNIOR,
+        approvalStatus: SkillApprovalStatus.ACTIVE,
+        supervisedJobsRequired: 3,
+        supervisedJobsCompleted: 1,
+        trainingCompleted: true,
+        approvedById: admin.id,
+      },
+    });
+  }
+
+  console.log('Seed completed successfully.');
+}
+
+main()
+  .catch((err) => {
+    console.error('Seed error:', err);
+    process.exit(1);
+  })
+  .finally(async () => {
+    await prisma.$disconnect();
+  });

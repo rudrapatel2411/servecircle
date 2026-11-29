@@ -7,6 +7,8 @@ import {
   HiOutlineExclamationCircle,
 } from 'react-icons/hi2';
 import { updateDutyStatus } from '../pages/worker/workerApi';
+import { getSmartBrowserLocation } from '../utils/geolocationHelper';
+import { connectRealtime, unlockAlertAudio } from '../utils/realtimeClient';
 
 export default function WorkerDutySwitch({
   token,
@@ -19,8 +21,28 @@ export default function WorkerDutySwitch({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [locationNote, setLocationNote] = useState('');
+  const [gpsMeta, setGpsMeta] = useState({ permission: 'unknown', lat: null, lng: null, accuracyM: null, updatedAt: null });
 
   const status = (currentStatus || 'offline').toLowerCase();
+
+  React.useEffect(() => {
+    if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: 'geolocation' })
+        .then((perm) => {
+          setGpsMeta((prev) => ({ ...prev, permission: perm.state }));
+          perm.onchange = () => setGpsMeta((prev) => ({ ...prev, permission: perm.state }));
+        })
+        .catch(() => {});
+    }
+    const handleGpsEvent = (e) => {
+      if (e.detail) {
+        setGpsMeta((prev) => ({ ...prev, ...e.detail }));
+      }
+    };
+    window.addEventListener('servecircle:worker-gps-updated', handleGpsEvent);
+    return () => window.removeEventListener('servecircle:worker-gps-updated', handleGpsEvent);
+  }, []);
 
   // Synchronize if duty changed from top Navbar or another component
   React.useEffect(() => {
@@ -46,24 +68,38 @@ export default function WorkerDutySwitch({
     }
 
     setLoading(true);
+    if (targetStatus === 'online') {
+      await unlockAlertAudio();
+      connectRealtime();
+    }
 
     let coords = {};
-    if (targetStatus === 'online' && typeof navigator !== 'undefined' && navigator.geolocation) {
+    if (targetStatus === 'online') {
       try {
-        const pos = await new Promise((resolve, reject) => {
-          navigator.geolocation.getCurrentPosition(resolve, reject, {
-            timeout: 5000,
-            maximumAge: 60000,
-          });
-        });
+        const loc = await getSmartBrowserLocation({ onStatus: setLocationNote });
         coords = {
-          latitude: pos.coords.latitude,
-          longitude: pos.coords.longitude,
+          latitude: loc.latitude,
+          longitude: loc.longitude,
+          accuracyMeters: loc.accuracyMeters,
+          locationPermissionState: 'granted',
         };
-        setLocationNote('GPS location updated for dispatch.');
+        setGpsMeta({
+          permission: 'granted',
+          lat: coords.latitude,
+          lng: coords.longitude,
+          accuracyM: coords.accuracyMeters,
+          updatedAt: new Date().toISOString(),
+        });
+        setLocationNote(
+          `Live location locked (${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}, ±${coords.accuracyMeters}m).`
+        );
       } catch (geoErr) {
-        // As per spec: permission denial does not block manual online status
-        setLocationNote('Location optional. Dispatch will use registered service city.');
+        const permState = geoErr?.permState || 'unavailable';
+        setGpsMeta((prev) => ({ ...prev, permission: permState }));
+        updateDutyStatus(token, { dutyStatus: 'offline', locationPermissionState: permState }).catch(() => {});
+        setError(geoErr.message || 'Location access is required to go online.');
+        setLoading(false);
+        return;
       }
     }
 
@@ -254,9 +290,26 @@ export default function WorkerDutySwitch({
           }}
         >
           <HiOutlineExclamationCircle />
-          <span>{error}</span>
+          <span style={{ flex: 1 }}>{error}</span>
+          <button type="button" className="btn btn-outline btn-sm" onClick={() => handleToggle('online')}>
+            Retry GPS
+          </button>
         </div>
       )}
+
+      <div style={{ marginTop: '8px', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', fontSize: '0.76rem', color: '#475569' }}>
+        <span>
+          GPS Permission: <strong style={{ textTransform: 'capitalize' }}>{gpsMeta.permission}</strong>
+          {gpsMeta.lat !== null && gpsMeta.lng !== null
+            ? ` · ${gpsMeta.lat.toFixed(4)}, ${gpsMeta.lng.toFixed(4)} (±${gpsMeta.accuracyM ?? '?'}m)`
+            : ''}
+        </span>
+        <span>
+          {gpsMeta.updatedAt
+            ? `GPS updated: ${new Date(gpsMeta.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
+            : 'Keep this worker tab open for live GPS updates (browsers throttle suspended background tabs).'}
+        </span>
+      </div>
 
       {locationNote && (
         <div

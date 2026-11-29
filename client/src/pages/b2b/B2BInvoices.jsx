@@ -8,17 +8,9 @@ import {
 } from 'react-icons/hi2';
 import '../Dashboard.css';
 import './B2BPages.css';
-import PaymentModal from '../../components/PaymentModal';
 import PdfViewerModal from '../../components/PdfViewerModal';
 
-const initialInvoiceRows = [
-  { id: 'INV-5001', month: 'May 2026', contract: 'CON-1001', amount: 29500, status: 'sent', dueDate: '31 May 2026' },
-  { id: 'INV-5000', month: 'Apr 2026', contract: 'CON-1001', amount: 29500, status: 'paid', dueDate: '30 Apr 2026' },
-  { id: 'INV-4998', month: 'Mar 2026', contract: 'CON-1002', amount: 23600, status: 'overdue', dueDate: '31 Mar 2026' },
-  { id: 'INV-4999', month: 'Apr 2026', contract: 'CON-1002', amount: 23600, status: 'paid', dueDate: '30 Apr 2026' },
-  { id: 'INV-5002', month: 'May 2026', contract: 'CON-1003', amount: 105020, status: 'sent', dueDate: '31 May 2026' },
-  { id: 'INV-5003', month: 'Jun 2026', contract: 'CON-1003', amount: 105020, status: 'paid', dueDate: '30 Jun 2026' },
-];
+const initialInvoiceRows = [];
 
 const B2BInvoices = () => {
   const { t } = useTranslation();
@@ -274,15 +266,6 @@ const B2BInvoices = () => {
           </div>
         }
       />
-
-      {activePaymentInvoice && (
-        <PaymentModal
-          isOpen={paymentModalOpen}
-          onClose={() => { setPaymentModalOpen(false); setActivePaymentInvoice(null); }}
-          onSuccess={handlePaymentSuccess}
-          amount={activePaymentInvoice.amount}
-        />
-      )}
     </div>
   );
 };

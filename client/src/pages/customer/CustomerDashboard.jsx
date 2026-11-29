@@ -7,7 +7,9 @@ import {
   HiOutlineClock, HiOutlineArrowRight, HiOutlineArrowUpRight, HiOutlineMapPin, HiOutlineInbox,
   HiOutlineHome
 } from 'react-icons/hi2';
-import { getSession, requestApi } from '../../utils/authSession';
+import { getSession } from '../../utils/authSession';
+import { fetchCustomerBookings, fetchMySubscription } from '../../utils/bookingApi';
+import { subscribeRealtimeEvent } from '../../utils/realtimeClient';
 import {
   GlassCard,
   PrimaryButton,
@@ -21,27 +23,18 @@ import '../Dashboard.css';
 const CustomerDashboard = () => {
   const { t } = useTranslation();
   const [realBookings, setRealBookings] = useState([]);
+  const [activePlan, setActivePlan] = useState(null);
+
+  const loadDashboardData = () => {
+    fetchCustomerBookings().then(setRealBookings).catch(() => {});
+    fetchMySubscription().then((d) => setActivePlan(d.activePlan || null)).catch(() => {});
+  };
 
   useEffect(() => {
-    const session = getSession();
-    if (!session?.token) return;
-    requestApi('/bookings/my', { token: session.token })
-      .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
-          const mapped = data.map((b) => ({
-            id: b.bookingId ? `#${b.bookingId}` : `#SC-${String(b.id || b._id).slice(0, 6)}`,
-            rawId: b.id || b._id,
-            service: b.service || b.serviceName || 'Home Service',
-            worker: b.worker?.name || 'Assigning Pro...',
-            date: b.scheduledDate ? new Date(b.scheduledDate).toLocaleDateString('en-IN') : 'Scheduled',
-            status: ['completed', 'closed'].includes(b.status) ? t('dashboardTable.completed', 'Completed') : t('dashboardTable.active', 'Active'),
-            statusColor: ['completed', 'closed'].includes(b.status) ? 'success' : 'primary',
-          }));
-          setRealBookings(mapped);
-        }
-      })
-      .catch(() => { });
-  }, [t]);
+    loadDashboardData();
+    const unsub = subscribeRealtimeEvent('booking:status_updated', loadDashboardData);
+    return () => unsub();
+  }, []);
 
   // Dynamic time-based greeting
   const getGreeting = () => {
@@ -51,35 +44,27 @@ const CustomerDashboard = () => {
     return t('common.goodEvening', 'Good Evening');
   };
 
-  const recentBookings = [
-    { id: '#SC-2841', service: t('dashboardTable.acServicing', 'AC Servicing'), worker: 'Ramesh Kumar', date: '14 May 2026', status: t('dashboardTable.completed', 'Completed'), statusColor: 'success' },
-    { id: '#SC-2839', service: t('dashboardTable.deepCleaning', 'Deep Cleaning'), worker: 'Priya Sharma', date: '12 May 2026', status: t('dashboardTable.active', 'Active'), statusColor: 'primary' },
-    { id: '#SC-2835', service: t('dashboardTable.plumbingFix', 'Plumbing Fix'), worker: 'Ajay Patel', date: '10 May 2026', status: t('dashboardTable.completed', 'Completed'), statusColor: 'success' },
-    { id: '#SC-2830', service: t('dashboardTable.carWashing', 'Car Washing'), worker: 'Deepak Singh', date: '8 May 2026', status: t('dashboardTable.completed', 'Completed'), statusColor: 'success' },
-  ];
-
-  const displayBookings = realBookings.length > 0 ? [...realBookings, ...recentBookings] : recentBookings;
-  const activeBookings = displayBookings.filter(
-    (b) => b.status === t('dashboardTable.active', 'Active') || b.statusColor === 'primary'
-  );
+  const activeStatuses = ['SEARCHING', 'PENDING_WORKER_ACCEPTANCE', 'AWAITING_PAYMENT', 'CONFIRMED', 'ASSIGNED', 'ACCEPTED', 'EN_ROUTE', 'ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS'];
+  const activeBookings = realBookings.filter((b) => activeStatuses.includes(b.status));
+  const completedCount = realBookings.filter((b) => ['COMPLETED', 'CLOSED'].includes(b.status)).length;
 
   const stats = [
     {
       iconComponent: HiOutlineCalendarDays,
       value: String(activeBookings.length),
-      label: 'Upcoming',
+      label: 'Active Bookings',
       tone: 'teal'
     },
     {
       iconComponent: HiOutlineClipboardDocumentCheck,
-      value: String(displayBookings.length || 5),
+      value: String(completedCount),
       label: 'Completed',
       tone: 'ok'
     },
     {
       iconComponent: HiOutlineWallet,
-      value: '₹1,250',
-      label: 'Wallet Balance',
+      value: activePlan ? activePlan.name : 'Free',
+      label: 'Active Plan (Demo)',
       tone: 'info'
     },
   ];
@@ -125,100 +110,6 @@ const CustomerDashboard = () => {
         ))}
       </div>
 
-      {/* 2. Track Your Service in Real-Time Card */}
-      <GlassCard className="track-realtime-card" style={{
-        background: 'linear-gradient(135deg, rgba(15, 30, 75, 0.94) 0%, rgba(11, 20, 55, 0.98) 100%)',
-        padding: '24px 28px',
-        color: '#FFFFFF',
-        display: 'flex',
-        alignItems: 'center',
-        justifyContent: 'space-between',
-        position: 'relative',
-        overflow: 'hidden',
-        border: '1px solid rgba(255, 255, 255, 0.25)',
-        boxShadow: '0 16px 36px -12px rgba(22, 70, 214, 0.48), inset 0 1px 0 rgba(255, 255, 255, 0.26)',
-        gap: '24px',
-        flexWrap: 'wrap'
-      }}>
-        <div style={{ flex: '1 1 320px', zIndex: 2 }}>
-          <h3 style={{ fontSize: '1.45rem', fontWeight: 800, color: '#FFFFFF', margin: '0 0 6px 0', letterSpacing: '-0.02em', fontFamily: 'Outfit, sans-serif' }}>
-            Track your service in real-time
-          </h3>
-          <p style={{ color: 'rgba(255, 255, 255, 0.75)', fontSize: '0.88rem', margin: '0 0 18px 0', lineHeight: 1.45, maxWidth: '380px' }}>
-            Know exactly where your worker is and get updates instantly.
-          </p>
-          <div
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '8px',
-              padding: '6px 16px',
-              background: 'rgba(255, 255, 255, 0.12)',
-              color: '#FFFFFF',
-              borderRadius: '100px',
-              fontWeight: 600,
-              fontSize: '0.82rem',
-              border: '1px solid rgba(255, 255, 255, 0.22)',
-              userSelect: 'none'
-            }}
-          >
-            <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: '#4ade80', display: 'inline-block' }} />
-            Live GPS Simulation (Demo)
-          </div>
-        </div>
-
-        {/* Mini Map Graphic */}
-        <div style={{
-          width: '240px',
-          height: '130px',
-          borderRadius: '18px',
-          background: 'rgba(227, 235, 250, 0.7)',
-          position: 'relative',
-          overflow: 'hidden',
-          boxShadow: '0 8px 20px rgba(22, 70, 214, 0.25)',
-          border: '1px solid rgba(255, 255, 255, 0.4)',
-          flexShrink: 0
-        }}>
-          <svg width="240" height="130" viewBox="0 0 240 130" style={{ position: 'absolute', top: 0, left: 0 }}>
-            <rect width="240" height="130" fill="rgba(227, 235, 250, 0.6)" />
-            <path d="M-10 40 Q 60 70, 120 45 T 250 80" stroke="#FFFFFF" strokeWidth="8" fill="none" />
-            <path d="M40 -10 L 100 140" stroke="#FFFFFF" strokeWidth="6" fill="none" />
-            <path d="M150 -10 L 170 140" stroke="#FFFFFF" strokeWidth="6" fill="none" />
-            <path d="M30 65 Q 90 35, 140 70 T 195 50" stroke="var(--blue)" strokeWidth="3" strokeDasharray="4 3" fill="none" />
-          </svg>
-          <div style={{
-            position: 'absolute',
-            right: '42px',
-            top: '36px',
-            color: 'var(--blue)',
-            fontSize: '1.4rem',
-            filter: 'drop-shadow(0 2px 4px rgba(22, 70, 214, 0.3))'
-          }}>
-            <HiOutlineMapPin />
-          </div>
-          <div style={{
-            position: 'absolute',
-            bottom: '12px',
-            right: '12px',
-            background: 'rgba(11, 30, 79, 0.88)',
-            color: '#FFFFFF',
-            padding: '5px 10px',
-            borderRadius: '10px',
-            fontSize: '0.68rem',
-            fontWeight: 700,
-            display: 'flex',
-            flexDirection: 'column',
-            alignItems: 'center',
-            boxShadow: '0 4px 12px rgba(0,0,0,0.3)',
-            backdropFilter: 'blur(8px)',
-            border: '1px solid rgba(255,255,255,0.15)'
-          }}>
-            <span style={{ fontSize: '0.62rem', opacity: 0.8 }}>Arriving in</span>
-            <span style={{ color: '#4ade80', fontWeight: 800 }}>5 min</span>
-          </div>
-        </div>
-      </GlassCard>
-
       {/* Upcoming Bookings Section */}
       <div className="dash-section" style={{ margin: 0 }}>
         <div className="dash-section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
@@ -236,12 +127,16 @@ const CustomerDashboard = () => {
                 <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
                   <IconTile icon={HiOutlineWrench} tone="info" />
                   <div>
-                    <strong style={{ fontSize: '0.98rem', color: 'var(--ink)', display: 'block', fontWeight: 700, fontFamily: 'Outfit, sans-serif' }}>{b.service}</strong>
-                    <span style={{ fontSize: '0.8rem', color: 'var(--ink2)' }}>Tomorrow • 10:30 AM • {b.worker}</span>
+                    <strong style={{ fontSize: '0.98rem', color: 'var(--ink)', display: 'block', fontWeight: 700, fontFamily: 'Outfit, sans-serif' }}>
+                      {b.service?.name || 'Service'} ({b.bookingMode})
+                    </strong>
+                    <span style={{ fontSize: '0.8rem', color: 'var(--ink2)' }}>
+                      {b.bookingCode} • {b.assignedWorker?.user?.fullName || 'Matching Nearby Pro'}
+                    </span>
                   </div>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-                  <StatusPill status="confirmed">Confirmed</StatusPill>
+                  <StatusPill status="confirmed">{b.status}</StatusPill>
                   <Link
                     to="/customer/bookings"
                     title="View Booking Details"
@@ -318,7 +213,7 @@ const CustomerDashboard = () => {
             { id: 'salon', name: 'Salon at Home', serviceId: 'beauty-home', category: 'care-family', img: 'https://images.unsplash.com/photo-1560066984-138dadb4c035?auto=format&fit=crop&w=200&q=80', price: 799 }
           ].map((svc) => (
             <Link
-              to={`/customer/book?service=${encodeURIComponent(svc.name)}&serviceId=${svc.serviceId}&category=${svc.category}&price=${svc.price}&expressMode=true`}
+              to={`/customer/services/${svc.category}/${svc.serviceId}`}
               key={svc.id}
               className="express-card glass is-clickable"
               style={{ textDecoration: 'none', display: 'flex', flexDirection: 'column', overflow: 'hidden', borderRadius: '26px' }}
@@ -375,70 +270,6 @@ const CustomerDashboard = () => {
               </span>
             </Link>
           ))}
-        </div>
-      </div>
-
-      {/* 5. Active Tracking Alerts */}
-      <div className="dash-section" style={{ margin: 0 }}>
-        <div className="dash-section-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-          <h3 className="dash-section-title" style={{ fontFamily: 'Outfit, sans-serif', fontSize: '1.2rem', fontWeight: 700, color: 'var(--ink)', margin: 0 }}>
-            Active Tracking Alerts
-          </h3>
-          <Link to="/customer/bookings" className="dash-view-all" style={{ color: 'var(--blue)', fontSize: '0.85rem', fontWeight: 600, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-            {t('common.viewAll', 'View All')} <HiOutlineArrowRight size={14} />
-          </Link>
-        </div>
-
-        <div className="active-tracking-grid">
-          {activeBookings.length > 0 ? (
-            activeBookings.map((b) => (
-              <Link
-                key={b.id}
-                to={`/customer/live-tracking?bookingId=${encodeURIComponent(b.rawId || b.id.replace('#', ''))}&service=${encodeURIComponent(b.service)}&worker=${encodeURIComponent(b.worker)}`}
-                className="active-tracking-pass"
-                style={{ textDecoration: 'none', padding: '18px 22px', display: 'block' }}
-              >
-                <div className="tracking-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                  <StatusPill status="in-progress" label="Live Map Tracking" />
-                  <span className="tracking-id" style={{ color: 'var(--ink3)', fontSize: '0.78rem', fontWeight: 600 }}>
-                    {b.id}
-                  </span>
-                </div>
-
-                <h4 className="tracking-title" style={{ color: 'var(--ink)', fontFamily: 'Outfit, sans-serif', fontSize: '1.05rem', fontWeight: 700, margin: '8px 0' }}>{b.service}</h4>
-
-                <div style={{ height: '1px', background: 'rgba(22, 70, 214, 0.08)', margin: '12px 0' }} />
-
-                <div className="tracking-worker-profile" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                    <img
-                      src={`https://ui-avatars.com/api/?name=${encodeURIComponent(b.worker)}&background=eff6ff&color=1d4ed8&bold=true`}
-                      alt={b.worker}
-                      className="tracking-worker-avatar"
-                      style={{ width: '38px', height: '38px', borderRadius: '50%' }}
-                    />
-                    <div className="tracking-worker-details">
-                      <div className="tracking-worker-name" style={{ color: 'var(--ink)', fontWeight: 700, fontSize: '0.88rem' }}>{b.worker}</div>
-                      <div className="tracking-worker-eta" style={{ color: 'var(--status-success-text)', fontSize: '0.75rem', fontWeight: 600, display: 'flex', alignItems: 'center', gap: '4px' }}>
-                        <HiOutlineMapPin size={13} /> Arriving in 15 mins
-                      </div>
-                    </div>
-                  </div>
-                  <span className="btn-primary" style={{ padding: '8px 18px', fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
-                    Track Live <HiOutlineArrowUpRight size={13} />
-                  </span>
-                </div>
-              </Link>
-            ))
-          ) : (
-            <GlassCard style={{ padding: '24px' }}>
-              <EmptyState
-                icon={HiOutlineInbox}
-                title="No active tracking alerts right now"
-                description="When your booked service is in transit, live updates and ETA will appear right here."
-              />
-            </GlassCard>
-          )}
         </div>
       </div>
 

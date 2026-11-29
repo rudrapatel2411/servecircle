@@ -12,14 +12,16 @@ import {
  HiOutlineExclamationCircle,
 } from 'react-icons/hi2';
 import WorkerAuthPrompt from './WorkerAuthPrompt';
+import WorkerAccessGuard from './WorkerAccessGuard';
 import { useWorkerAuth } from './useWorkerAuth';
 import {
- fetchWorkerJobs,
- fetchWorkerAvailability,
- saveWorkerAvailability,
- requestWorkerLeave,
- deleteWorkerLeave,
+  fetchWorkerSchedule,
+  respondToJobRequest,
+  saveWorkerAvailability,
+  requestWorkerLeave,
+  deleteWorkerLeave,
 } from './workerApi';
+import { subscribeRealtimeEvent } from '../../utils/realtimeClient';
 import { formatDate, isSameDay } from './workerHelpers';
 import '../Dashboard.css';
 import './WorkerPages.css';
@@ -67,7 +69,9 @@ const WorkerSchedule = () => {
  const { t } = useTranslation();
  const { token, user, isAuthenticated, signIn, authError, authLoading, workerStatus, dutyStatus } = useWorkerAuth();
 
- const [jobs, setJobs] = useState([]);
+  const [jobs, setJobs] = useState([]);
+  const [pendingAdvanceRequests, setPendingAdvanceRequests] = useState([]);
+  const [respondingReqId, setRespondingReqId] = useState('');
  const [loading, setLoading] = useState(false);
  const [savingSchedule, setSavingSchedule] = useState(false);
  const [error, setError] = useState('');
@@ -161,82 +165,109 @@ const WorkerSchedule = () => {
  }
  };
 
- // Load jobs and weekly availability/leaves from PostgreSQL
- const loadSchedule = async () => {
- if (!token) return;
- setLoading(true);
- setError('');
- try {
- const [jobsData, availData] = await Promise.all([
- fetchWorkerJobs(token).catch(() => []),
- fetchWorkerAvailability(token).catch(() => null),
- ]);
+  // Load scheduled ADVANCE jobs, pending requests, availability & leaves from PostgreSQL
+  const loadSchedule = async () => {
+    if (!token) return;
+    setLoading(true);
+    setError('');
+    try {
+      const availData = await fetchWorkerSchedule(token);
+      if (availData) {
+        const mappedJobs = (availData.advanceBookings || []).map((b) => ({
+          _id: b.id,
+          bookingCode: b.bookingCode,
+          service: b.service?.name || 'Service',
+          address: b.address,
+          scheduledDate: b.scheduledStartAt || b.scheduledDate || b.createdAt,
+          scheduledTime: b.scheduledStartAt ? new Date(b.scheduledStartAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : 'Scheduled',
+          status: b.status,
+          customerName: b.customer?.fullName || 'Customer',
+          customerPhone: b.customer?.phone || null,
+        }));
+        setJobs(mappedJobs);
+        setPendingAdvanceRequests(availData.pendingAdvanceRequests || []);
 
- setJobs(Array.isArray(jobsData) ? jobsData : []);
+        if (Array.isArray(availData.availabilities) && availData.availabilities.length > 0) {
+          const activeDays = availData.availabilities
+            .filter((a) => a.isActive !== false)
+            .map((a) => NUM_TO_DAY_KEY[a.dayOfWeek])
+            .filter(Boolean);
+          if (activeDays.length > 0) setWorkingDays(activeDays);
+          if (availData.availabilities[0]?.startTime) setShiftStart(availData.availabilities[0].startTime);
+          if (availData.availabilities[0]?.endTime) setShiftEnd(availData.availabilities[0].endTime);
+        }
+        if (Array.isArray(availData.leaves)) {
+          setLeaves(
+            availData.leaves.map((l) => ({
+              id: l.id,
+              date: typeof l.startDate === 'string' ? l.startDate.split('T')[0] : new Date(l.startDate).toISOString().split('T')[0],
+              reason: l.reason || 'Personal Leave',
+            }))
+          );
+        }
+      }
+    } catch (err) {
+      setError(err.message || 'Failed to load schedule from server');
+    } finally {
+      setLoading(false);
+    }
+  };
 
- if (availData) {
- if (Array.isArray(availData.availabilities) && availData.availabilities.length > 0) {
- const activeDays = availData.availabilities
- .filter((a) => a.isActive !== false)
- .map((a) => NUM_TO_DAY_KEY[a.dayOfWeek])
- .filter(Boolean);
- if (activeDays.length > 0) {
- setWorkingDays(activeDays);
- }
- if (availData.availabilities[0]?.startTime) {
- setShiftStart(availData.availabilities[0].startTime);
- }
- if (availData.availabilities[0]?.endTime) {
- setShiftEnd(availData.availabilities[0].endTime);
- }
- }
- if (Array.isArray(availData.leaves)) {
- const mappedLeaves = availData.leaves.map((l) => ({
- id: l.id,
- date:
- typeof l.startDate === 'string'
- ? l.startDate.split('T')[0]
- : new Date(l.startDate).toISOString().split('T')[0],
- reason: l.reason || 'Personal Leave',
- }));
- setLeaves(mappedLeaves);
- }
- }
- } catch (err) {
- setError(err.message || 'Failed to load schedule from server');
- } finally {
- setLoading(false);
- }
- };
+  useEffect(() => {
+    loadSchedule();
+    const unsub = subscribeRealtimeEvent('booking:advance_request', loadSchedule);
+    const unsub2 = subscribeRealtimeEvent('booking:status_updated', loadSchedule);
+    return () => {
+      unsub();
+      unsub2();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [token]);
 
- useEffect(() => {
- loadSchedule();
- // eslint-disable-next-line react-hooks/exhaustive-deps
- }, [token]);
+  const upcomingJobs = useMemo(() => {
+    const today = new Date();
+    today.setHours(0, 0, 0, 0);
 
- const upcomingJobs = useMemo(() => {
- const today = new Date();
- today.setHours(0, 0, 0, 0);
+    return jobs
+      .filter((job) =>
+        ['PENDING_WORKER_ACCEPTANCE', 'AWAITING_PAYMENT', 'CONFIRMED', 'ASSIGNED', 'ACCEPTED', 'EN_ROUTE', 'ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS'].includes(
+          String(job.status || '').toUpperCase()
+        )
+      )
+      .filter((job) => new Date(job.scheduledDate) >= today)
+      .sort((a, b) => new Date(a.scheduledDate) - new Date(b.scheduledDate));
+  }, [jobs]);
 
- return jobs
- .filter((job) => ['pending', 'confirmed', 'active', 'accepted', 'en-route', 'arrived', 'started'].includes(job.status))
- .filter((job) => new Date(job.scheduledDate) >= today)
- .sort((a, b) => new Date(a.scheduledDate) - new Date(b.scheduledDate));
- }, [jobs]);
+  const todayJobs = useMemo(
+    () => upcomingJobs.filter((job) => isSameDay(job.scheduledDate)),
+    [upcomingJobs]
+  );
 
- const todayJobs = useMemo(
- () => upcomingJobs.filter((job) => isSameDay(job.scheduledDate)),
- [upcomingJobs]
- );
+  const monthlyCompleted = useMemo(() => {
+    const now = new Date();
+    return jobs.filter((job) => {
+      if (!['COMPLETED', 'CLOSED'].includes(String(job.status || '').toUpperCase())) return false;
+      const date = new Date(job.scheduledDate);
+      return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
+    }).length;
+  }, [jobs]);
 
- const monthlyCompleted = useMemo(() => {
- const now = new Date();
- return jobs.filter((job) => {
- if (job.status !== 'completed') return false;
- const date = new Date(job.scheduledDate);
- return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
- }).length;
- }, [jobs]);
+  const handleAdvanceDecision = async (bookingId, decision) => {
+    setRespondingReqId(bookingId);
+    try {
+      await respondToJobRequest(token, bookingId, 'advance', { decision });
+      showToast(
+        decision === 'ACCEPT'
+          ? 'ADVANCE appointment accepted! Customer will now complete Demo confirmation deposit.'
+          : 'ADVANCE request declined cleanly.'
+      );
+      await loadSchedule();
+    } catch (err) {
+      setError(err.message || 'Could not process ADVANCE response');
+    } finally {
+      setRespondingReqId('');
+    }
+  };
 
  const groupedByDate = useMemo(() => {
  return upcomingJobs.reduce((acc, job) => {
@@ -355,7 +386,45 @@ const WorkerSchedule = () => {
  </div>
  </div>
 
- <div className="dashboard-grid">
+      {pendingAdvanceRequests.length > 0 && (
+        <div className="schedule-planner-card" style={{ border: '2px solid #2563eb', background: '#eff6ff', marginBottom: '20px' }}>
+          <h3 style={{ margin: '0 0 10px', fontSize: '1.08rem', fontWeight: 800, color: '#1e3a8a' }}>
+            Pending Scheduled ADVANCE Requests ({pendingAdvanceRequests.length})
+          </h3>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+            {pendingAdvanceRequests.map((req) => (
+              <div key={req.id} style={{ background: '#fff', padding: '14px', borderRadius: '12px', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', alignItems: 'center' }}>
+                <div>
+                  <strong>{req.booking?.service?.name}</strong> ({req.booking?.bookingCode})
+                  <div style={{ fontSize: '0.82rem', color: '#475569' }}>
+                    {req.booking?.scheduledStartAt ? new Date(req.booking.scheduledStartAt).toLocaleString('en-IN') : ''} · Est. ₹{req.estimatedEarning}
+                  </div>
+                </div>
+                <div style={{ display: 'flex', gap: '8px' }}>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    disabled={respondingReqId === req.bookingId}
+                    onClick={() => handleAdvanceDecision(req.bookingId, 'REJECT')}
+                  >
+                    Decline
+                  </button>
+                  <button
+                    type="button"
+                    className="btn btn-primary btn-sm"
+                    disabled={respondingReqId === req.bookingId}
+                    onClick={() => handleAdvanceDecision(req.bookingId, 'ACCEPT')}
+                  >
+                    Accept Slot
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
+
+      <div className="dashboard-grid">
  <div className="stat-card">
  <div className="stat-icon" style={{ background: '#dbeafe', color: '#2563eb' }}>
  <HiOutlineCalendarDays />
@@ -597,4 +666,10 @@ const WorkerSchedule = () => {
  );
 };
 
-export default WorkerSchedule;
+export default function GuardedWorkerSchedule() {
+  return (
+    <WorkerAccessGuard capability="canAccessSchedule" title="Schedule Access Locked">
+      <WorkerSchedule />
+    </WorkerAccessGuard>
+  );
+}

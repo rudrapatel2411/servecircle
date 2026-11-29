@@ -8,22 +8,10 @@ import {
 } from 'react-icons/hi2';
 import '../Dashboard.css';
 import './B2BPages.css';
-import PaymentModal from '../../components/PaymentModal';
 import PdfViewerModal from '../../components/PdfViewerModal';
 import Pagination from '../../components/Pagination';
 
-const defaultInvoices = [
-  { id: 'INV-7001', month: 'Jul 2026', contract: 'AMC-3001', service: 'Lobby & Staircase Cleaning', vendor: 'CleanMax Services', amount: 8000, status: 'sent', dueDate: '31 Jul 2026' },
-  { id: 'INV-7002', month: 'Jul 2026', contract: 'AMC-3004', service: 'Security Guard Deployment', vendor: 'SIS Security', amount: 72000, status: 'sent', dueDate: '31 Jul 2026' },
-  { id: 'INV-7003', month: 'Jun 2026', contract: 'AMC-3001', service: 'Lobby & Staircase Cleaning', vendor: 'CleanMax Services', amount: 8000, status: 'paid', dueDate: '30 Jun 2026' },
-  { id: 'INV-7004', month: 'Jun 2026', contract: 'AMC-3002', service: 'Pest Control (All Towers)', vendor: 'Rentokil PCI', amount: 15000, status: 'paid', dueDate: '30 Jun 2026' },
-  { id: 'INV-7005', month: 'Jun 2026', contract: 'AMC-3003', service: 'Elevator Maintenance', vendor: 'Otis Elevator India', amount: 24000, status: 'paid', dueDate: '30 Jun 2026' },
-  { id: 'INV-7006', month: 'Jun 2026', contract: 'AMC-3004', service: 'Security Guard Deployment', vendor: 'SIS Security', amount: 72000, status: 'paid', dueDate: '30 Jun 2026' },
-  { id: 'INV-7007', month: 'Jun 2026', contract: 'AMC-3006', service: 'Swimming Pool Maintenance', vendor: 'AquaCare India', amount: 12000, status: 'paid', dueDate: '30 Jun 2026' },
-  { id: 'INV-7008', month: 'May 2026', contract: 'AMC-3008', service: 'STP Plant Operation', vendor: 'Aquatech Systems', amount: 25000, status: 'overdue', dueDate: '31 May 2026' },
-  { id: 'INV-7009', month: 'Jul 2026', contract: 'AMC-3003', service: 'Elevator Maintenance', vendor: 'Otis Elevator India', amount: 24000, status: 'sent', dueDate: '31 Jul 2026' },
-  { id: 'INV-7010', month: 'Jul 2026', contract: 'AMC-3006', service: 'Swimming Pool Maintenance', vendor: 'AquaCare India', amount: 12000, status: 'sent', dueDate: '31 Jul 2026' },
-];
+const defaultInvoices = [];
 
 const B2BClientInvoices = () => {
   const { t } = useTranslation();
@@ -362,15 +350,6 @@ const B2BClientInvoices = () => {
           </div>
         }
       />
-
-      {activePaymentInvoice && (
-        <PaymentModal
-          isOpen={paymentModalOpen}
-          onClose={() => { setPaymentModalOpen(false); setActivePaymentInvoice(null); }}
-          onSuccess={handlePaymentSuccess}
-          amount={activePaymentInvoice.amount}
-        />
-      )}
 
       {toastMsg && (
         <div style={{

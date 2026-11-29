@@ -1,334 +1,148 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { useTranslation } from 'react-i18next';
-import {
- HiOutlineArrowPath,
- HiOutlineCheckBadge,
- HiOutlineUserCircle,
- HiOutlineShieldCheck,
- HiOutlineClock,
-} from 'react-icons/hi2';
-import WorkerAuthPrompt from './WorkerAuthPrompt';
-import WorkerIDCardModal from '../../components/WorkerIDCardModal';
+import { HiOutlineCheckBadge, HiOutlineUserCircle } from 'react-icons/hi2';
 import { useWorkerAuth } from './useWorkerAuth';
-import {
- fetchWorkerJobs,
- fetchWorkerProfile,
- updateWorkerProfile,
-} from './workerApi';
-import { formatInr } from './workerHelpers';
+import { fetchWorkerProfile, updateWorkerProfile } from './workerApi';
 import '../Dashboard.css';
 import './WorkerPages.css';
 
 const WorkerProfile = () => {
- const { t } = useTranslation();
- const {
- token,
- user,
- isAuthenticated,
- workerStatus,
- signIn,
- authError,
- authLoading,
- refreshProfile,
- } = useWorkerAuth();
+  const { token, refreshProfile } = useWorkerAuth();
+  const [profile, setProfile] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
 
- const [profile, setProfile] = useState(null);
- const [jobs, setJobs] = useState([]);
- const [loading, setLoading] = useState(false);
- const [saving, setSaving] = useState(false);
- const [error, setError] = useState('');
- const [success, setSuccess] = useState('');
- const [showIdCardModal, setShowIdCardModal] = useState(false);
+  const [form, setForm] = useState({
+    fullName: '',
+    phone: '',
+    city: '',
+    address: '',
+    bio: '',
+    experienceBand: 'fresher',
+    yearsOfExperience: 0,
+  });
 
- const [form, setForm] = useState({
- name: '',
- phone: '',
- avatar: '',
- skills: '',
- });
+  useEffect(() => {
+    if (!token) return;
+    setLoading(true);
+    fetchWorkerProfile(token)
+      .then((p) => {
+        setProfile(p);
+        setForm({
+          fullName: p.fullName || '',
+          phone: p.phone || '',
+          city: p.city || '',
+          address: p.address || '',
+          bio: p.bio || '',
+          experienceBand: p.experienceBand || 'fresher',
+          yearsOfExperience: p.yearsOfExperience || 0,
+        });
+      })
+      .catch((err) => setError(err.message || 'Could not load profile'))
+      .finally(() => setLoading(false));
+  }, [token]);
 
- const loadProfile = async () => {
- if (!token) return;
- setLoading(true);
- setError('');
- try {
- const [profileData, jobsData] = await Promise.all([
- fetchWorkerProfile(token),
- fetchWorkerJobs(token),
- ]);
- setProfile(profileData);
- setJobs(jobsData);
- setForm({
- name: profileData.name || '',
- phone: profileData.phone || '',
- avatar: profileData.avatar || '',
- skills: (profileData.skills || []).join(', '),
- });
- } catch (err) {
- setError(err.message || 'Could not load profile');
- } finally {
- setLoading(false);
- }
- };
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setError('');
+    setSuccess('');
+    try {
+      const updated = await updateWorkerProfile(token, {
+        ...form,
+        yearsOfExperience: Number(form.yearsOfExperience) || 0,
+      });
+      setProfile((prev) => ({ ...prev, ...updated }));
+      await refreshProfile().catch(() => {});
+      setSuccess('Profile updated in PostgreSQL.');
+    } catch (err) {
+      setError(err.message || 'Failed to update profile');
+    } finally {
+      setSaving(false);
+    }
+  };
 
- useEffect(() => {
- loadProfile();
- // eslint-disable-next-line react-hooks/exhaustive-deps
- }, [token]);
+  if (loading) {
+    return (
+      <div className="page-content">
+        <div className="card" style={{ padding: '24px' }}>Loading profile...</div>
+      </div>
+    );
+  }
 
- const completedJobs = useMemo(
- () => jobs.filter((job) => job.status === 'completed').length,
- [jobs]
- );
+  return (
+    <div className="page-content">
+      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+        <div>
+          <h1 className="page-title">Worker Profile</h1>
+          <p className="page-subtitle">Worker Code: <strong>{profile?.workerCode}</strong></p>
+        </div>
+        <Link to="/worker" className="btn btn-outline btn-sm">← Back to Onboarding Dashboard</Link>
+      </div>
 
- const monthlyEarnings = useMemo(() => {
- const now = new Date();
- return jobs
- .filter((job) => {
- if (job.status !== 'completed') return false;
- const date = new Date(job.scheduledDate);
- return date.getMonth() === now.getMonth() && date.getFullYear() === now.getFullYear();
- })
- .reduce((sum, job) => sum + (job.amount || 0), 0);
- }, [jobs]);
+      {error && <div style={{ background: '#fef2f2', color: '#b91c1c', padding: '10px 14px', borderRadius: '10px', marginBottom: '16px' }}>{error}</div>}
+      {success && <div style={{ background: '#f0fdf4', color: '#166534', padding: '10px 14px', borderRadius: '10px', marginBottom: '16px' }}>{success}</div>}
 
- const isProUnlocked = completedJobs >= 50;
+      <div className="card" style={{ padding: '24px', maxWidth: '720px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '20px' }}>
+          <HiOutlineUserCircle size={40} style={{ color: '#1E40AF' }} />
+          <div>
+            <div style={{ fontWeight: 800, fontSize: '1.05rem' }}>{profile?.fullName}</div>
+            <div style={{ fontSize: '0.84rem', color: '#64748b' }}>
+              {profile?.email} · {profile?.isApprovedWorker ? (
+                <span style={{ color: '#16a34a', fontWeight: 700 }}><HiOutlineCheckBadge style={{ verticalAlign: 'middle' }} /> Verified Worker</span>
+              ) : (
+                <span>Onboarding Applicant</span>
+              )}
+            </div>
+          </div>
+        </div>
 
- const handleChange = (field, value) => {
- setForm((current) => ({ ...current, [field]: value }));
- setSuccess('');
- };
-
- const handleSave = async (event) => {
- event.preventDefault();
- if (!token) return;
-
- const payload = {
- name: form.name.trim(),
- phone: form.phone.trim(),
- avatar: form.avatar.trim(),
- skills: form.skills
- .split(',')
- .map((skill) => skill.trim())
- .filter(Boolean),
- };
-
- setSaving(true);
- setError('');
- setSuccess('');
- try {
- const updated = await updateWorkerProfile(token, payload);
- setProfile(updated);
- setSuccess('Profile updated successfully');
- await refreshProfile();
- } catch (err) {
- setError(err.message || 'Profile update failed');
- } finally {
- setSaving(false);
- }
- };
-
- if (!isAuthenticated) {
- return <WorkerAuthPrompt onSignIn={signIn} loading={authLoading} error={authError} currentUser={user} workerStatus={workerStatus} />;
- }
-
- return (
- <div className="page-content worker-page-content">
- <div className="page-header">
- <div>
- <h1 className="page-title" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
- {t('worker.profile', 'My Profile')}
- {isProUnlocked && <HiOutlineShieldCheck style={{ color: '#7c3aed', fontSize: '1.8rem' }} title="ServeCircle Verified Pro" />}
- </h1>
- <p className="page-subtitle">Manage your details, skills, and visibility profile.</p>
- </div>
- <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
- <Link
- to="/worker/activity"
- className="btn btn-primary"
- style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', textDecoration: 'none' }}
- >
- <HiOutlineClock /> Your Activity
- </Link>
- <button className="btn btn-outline" onClick={loadProfile}>
- <HiOutlineArrowPath /> Refresh
- </button>
- </div>
- </div>
-
- <div className="dashboard-grid">
- <div className="stat-card">
- <div className="stat-icon" style={{ background: '#dbeafe', color: '#2563eb' }}>
- <HiOutlineUserCircle />
- </div>
- <div>
- <div className="stat-value">{profile?.rating || '4.9'} <span style={{ fontSize: '1rem', color: '#f59e0b' }}></span></div>
- <div className="stat-label">Current Rating</div>
- </div>
- </div>
- <div className="stat-card">
- <div className="stat-icon" style={{ background: '#ede9fe', color: '#7c3aed' }}>
- <HiOutlineCheckBadge />
- </div>
- <div>
- <div className="stat-value">{completedJobs}</div>
- <div className="stat-label">Completed Jobs</div>
- </div>
- </div>
- <div className="stat-card">
- <div className="stat-icon" style={{ background: '#e1ebf5', color: '#224c82' }}>
- <HiOutlineCheckBadge />
- </div>
- <div>
- <div className="stat-value">{formatInr(monthlyEarnings)}</div>
- <div className="stat-label">This Month Earnings</div>
- </div>
- </div>
- </div>
-
- {error && (
- <div className="card" style={{ marginBottom: 16, borderColor: '#fecaca', color: '#991b1b' }}>
- {error}
- </div>
- )}
-
- {success && (
- <div className="card" style={{ marginBottom: 16, borderColor: '#bbf7d0', color: '#166534', background: '#f0fdf4' }}>
- {success}
- </div>
- )}
-
- {loading ? (
- <div className="chart-placeholder">Loading profile...</div>
- ) : (
- <div className="dashboard-grid" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '24px' }}>
- <div className="dash-section" style={{ flex: 1, margin: 0 }}>
- <h3 className="dash-section-title">Profile Details</h3>
- <form className="card" onSubmit={handleSave}>
- <div className="input-group">
- <label htmlFor="worker-name">Full Name</label>
- <input
- id="worker-name"
- className="input-field"
- value={form.name}
- onChange={(event) => handleChange('name', event.target.value)}
- required
- />
- </div>
-
- <div className="input-group">
- <label htmlFor="worker-phone">Phone</label>
- <input
- id="worker-phone"
- className="input-field"
- value={form.phone}
- onChange={(event) => handleChange('phone', event.target.value)}
- />
- </div>
-
- <div className="input-group">
- <label htmlFor="worker-avatar">Avatar URL</label>
- <input
- id="worker-avatar"
- className="input-field"
- value={form.avatar}
- onChange={(event) => handleChange('avatar', event.target.value)}
- placeholder="https://..."
- />
- </div>
-
- <div className="input-group">
- <label htmlFor="worker-skills">Skills (comma separated)</label>
- <input
- id="worker-skills"
- className="input-field"
- value={form.skills}
- onChange={(event) => handleChange('skills', event.target.value)}
- placeholder="Electrician, AC Repair, Plumbing"
- />
- </div>
-
- <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 24 }}>
- <button type="submit" className="btn btn-primary" disabled={saving}>
- {saving ? 'Saving...' : 'Save Profile'}
- </button>
- <button type="button" className="btn btn-outline" onClick={loadProfile}>
- Reset
- </button>
- </div>
- </form>
- </div>
-
- {!loading && profile && (
- <div className="dash-section" style={{ flex: 1, margin: 0 }}>
- <h3 className="dash-section-title">Account Snapshot</h3>
- <div className="card" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
- <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', paddingBottom: '12px' }}>
- <strong style={{ color: 'var(--navy-600)' }}>Email</strong>
- <span>{profile.email}</span>
- </div>
- <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', paddingBottom: '12px' }}>
- <strong style={{ color: 'var(--navy-600)' }}>Role</strong>
- <span>{profile.role}</span>
- </div>
- <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', paddingBottom: '12px' }}>
- <strong style={{ color: 'var(--navy-600)' }}>Verification</strong>
- <span style={{ color: profile.isVerified ? '#3b7dc1' : '#f59e0b', fontWeight: 700 }}>
- {profile.isVerified ? 'Verified' : 'Pending Verification'}
- </span>
- </div>
- <div style={{ display: 'flex', justifyContent: 'space-between', borderBottom: '1px solid #e2e8f0', paddingBottom: '12px' }}>
- <strong style={{ color: 'var(--navy-600)' }}>Earnings (Lifetime)</strong>
- <span>{formatInr(profile.earnings || 0)}</span>
- </div>
- <div style={{ display: 'flex', justifyContent: 'space-between' }}>
- <strong style={{ color: 'var(--navy-600)' }}>Pro Badge</strong>
- <span style={{ color: isProUnlocked ? '#7c3aed' : 'var(--gray-500)', fontWeight: 700 }}>
- {isProUnlocked ? 'Unlocked' : 'Not unlocked yet'}
- </span>
- </div>
- </div>
- 
- {/* OFFICIAL ID CARD SECTION */}
- <div className="card" style={{ marginTop: '20px', background: 'linear-gradient(135deg, #1e3a5f 0%, #0f172a 100%)', color: 'white', borderRadius: '16px', border: '1.5px solid #38bdf8', padding: '20px' }}>
- <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
- <div>
- <h4 style={{ margin: 0, fontSize: '1rem', fontWeight: 800, color: 'white' }}>Official ServeCircle ID Card</h4>
- <p style={{ margin: '4px 0 0', fontSize: '0.78rem', color: '#93c5fd' }}>
- Worker ID: <strong>{profile.workerIdCode || 'SC-W-1001'}</strong> • QR Scannable
- </p>
- </div>
- <button
- className="btn btn-primary"
- style={{ background: '#2563eb', padding: '8px 16px', fontSize: '0.85rem', fontWeight: 800 }}
- onClick={() => setShowIdCardModal(true)}
- >
- View & Print ID Card
- </button>
- </div>
- </div>
-
- {isProUnlocked && (
- <div className="card" style={{ marginTop: '20px', background: 'linear-gradient(135deg, #f3e8ff 0%, #e9d5ff 100%)', borderColor: '#d8b4fe', textAlign: 'center' }}>
- <HiOutlineShieldCheck style={{ fontSize: '3rem', color: '#9333ea', margin: '0 auto 12px' }} />
- <h4 style={{ color: '#6b21a8', margin: '0 0 8px 0' }}>Verified Pro Status Active</h4>
- <p style={{ color: '#7e22ce', fontSize: '0.9rem', margin: 0 }}>You are receiving priority job requests and premium listings in your service area.</p>
- </div>
- )}
- </div>
- )}
- </div>
- )}
-
- {showIdCardModal && (
- <WorkerIDCardModal
- worker={profile || user}
- onClose={() => setShowIdCardModal(false)}
- />
- )}
- </div>
- );
+        <form onSubmit={handleSave} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '14px' }}>
+          <div>
+            <label className="form-label">Full Name</label>
+            <input className="form-input" required value={form.fullName} onChange={(e) => setForm({ ...form, fullName: e.target.value })} />
+          </div>
+          <div>
+            <label className="form-label">Mobile Number</label>
+            <input className="form-input" required value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+          </div>
+          <div>
+            <label className="form-label">City</label>
+            <input className="form-input" required value={form.city} onChange={(e) => setForm({ ...form, city: e.target.value })} />
+          </div>
+          <div>
+            <label className="form-label">Address</label>
+            <input className="form-input" value={form.address} onChange={(e) => setForm({ ...form, address: e.target.value })} />
+          </div>
+          <div>
+            <label className="form-label">Experience Band</label>
+            <select className="form-input" value={form.experienceBand} onChange={(e) => setForm({ ...form, experienceBand: e.target.value })}>
+              <option value="fresher">Fresher</option>
+              <option value="1_2_years">1–2 Years</option>
+              <option value="3_5_years">3–5 Years</option>
+              <option value="5_plus">5+ Years</option>
+            </select>
+          </div>
+          <div>
+            <label className="form-label">Years of Experience</label>
+            <input type="number" min={0} max={50} className="form-input" value={form.yearsOfExperience} onChange={(e) => setForm({ ...form, yearsOfExperience: e.target.value })} />
+          </div>
+          <div style={{ gridColumn: '1 / -1' }}>
+            <label className="form-label">Professional Bio</label>
+            <textarea className="form-input" rows={3} value={form.bio} onChange={(e) => setForm({ ...form, bio: e.target.value })} placeholder="Describe your practical skills and tools..." />
+          </div>
+          <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end' }}>
+            <button type="submit" disabled={saving} className="btn btn-primary">
+              {saving ? 'Saving...' : 'Save Profile'}
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
 };
 
 export default WorkerProfile;
