@@ -17,8 +17,9 @@ import {
 import { env } from '../config/env.js';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
-import { getCommercialConfig } from './configService.js';
+import { getCommercialConfig, getMatchingConfig } from './configService.js';
 import { enqueueNotificationOutbox, flushNotificationOutbox } from './outboxService.js';
+import { broadcastWorkerLocationToActiveBookings } from './presenceService.js';
 import { getOrCreateCustomerWallet } from './walletService.js';
 
 function getOtpKey(): Buffer {
@@ -67,10 +68,70 @@ export async function transitionWorkerArrivalStage(params: {
   workerUserId: string;
   bookingId: string;
   stage: 'EN_ROUTE' | 'ARRIVED';
+  latitude?: number;
+  longitude?: number;
+  accuracyMeters?: number;
 }) {
   const { profile, booking } = await assertAssignedWorkerOwnsBooking(params.workerUserId, params.bookingId);
-  const commercialCfg = await getCommercialConfig();
+  const [commercialCfg, matchingCfg] = await Promise.all([getCommercialConfig(), getMatchingConfig()]);
   const now = new Date();
+
+  const hasValidIncomingCoords =
+    typeof params.latitude === 'number' &&
+    typeof params.longitude === 'number' &&
+    Number.isFinite(params.latitude) &&
+    Number.isFinite(params.longitude) &&
+    (typeof params.accuracyMeters !== 'number' || params.accuracyMeters <= (matchingCfg.maxLocationAccuracyM || 5000));
+
+  let activeLat = profile.latitude;
+  let activeLng = profile.longitude;
+  let activeAccuracy = profile.locationAccuracyM;
+  let activePermission = profile.locationPermissionState;
+
+  if (hasValidIncomingCoords && profile.locationPermissionState !== 'denied') {
+    const updatedProfile = await prisma.workerProfile.update({
+      where: { id: profile.id },
+      data: {
+        latitude: params.latitude,
+        longitude: params.longitude,
+        locationAccuracyM: params.accuracyMeters ?? null,
+        locationUpdatedAt: now,
+        locationPermissionState: 'granted',
+        lastHeartbeatAt: now,
+      },
+    });
+    activeLat = updatedProfile.latitude;
+    activeLng = updatedProfile.longitude;
+    activeAccuracy = updatedProfile.locationAccuracyM;
+    activePermission = updatedProfile.locationPermissionState;
+  } else if (
+    profile.latitude != null &&
+    profile.longitude != null &&
+    profile.locationPermissionState !== 'denied' &&
+    profile.locationPermissionState !== 'unavailable'
+  ) {
+    // Refresh timestamp when worker actively updates travel/arrival stage with valid profile location
+    await prisma.workerProfile.update({
+      where: { id: profile.id },
+      data: { locationUpdatedAt: now, lastHeartbeatAt: now },
+    });
+  }
+
+  const broadcastStageLocation = async () => {
+    if (
+      activeLat != null &&
+      activeLng != null &&
+      activePermission !== 'denied' &&
+      activePermission !== 'unavailable'
+    ) {
+      await broadcastWorkerLocationToActiveBookings(profile.id, {
+        status: 'LIVE',
+        latitude: activeLat,
+        longitude: activeLng,
+        accuracyMeters: activeAccuracy ?? null,
+      }).catch(() => {});
+    }
+  };
 
   if (params.stage === 'EN_ROUTE') {
     if (
@@ -104,7 +165,7 @@ export async function transitionWorkerArrivalStage(params: {
           priority: NotificationPriority.NORMAL,
           title: 'Worker En Route',
           message: `${profile.user.fullName} is on the way for ${booking.service.name} (${booking.bookingCode}).`,
-          payload: { bookingId: booking.id, status: BookingStatus.EN_ROUTE },
+          payload: { bookingId: booking.id, status: BookingStatus.EN_ROUTE, enRouteAt: now.toISOString() },
           dedupeKey: `enroute:${booking.id}`,
         },
         tx
@@ -112,6 +173,7 @@ export async function transitionWorkerArrivalStage(params: {
       return b;
     });
     await flushNotificationOutbox();
+    await broadcastStageLocation();
     return updated;
   }
 
@@ -196,6 +258,7 @@ export async function transitionWorkerArrivalStage(params: {
   });
 
   await flushNotificationOutbox();
+  await broadcastStageLocation();
   return updated;
 }
 

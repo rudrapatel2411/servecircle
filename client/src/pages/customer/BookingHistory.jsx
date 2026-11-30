@@ -24,6 +24,7 @@ import {
 } from '../../utils/bookingApi';
 import { playAlertSound, subscribeRealtimeEvent } from '../../utils/realtimeClient';
 import LocationMapPicker from '../../components/LocationMapPicker';
+import { computeTrackedWorkerPosition } from '../../utils/trackingProgress';
 import Pagination from '../../components/Pagination';
 import '../Dashboard.css';
 import './CustomerPages.css';
@@ -301,25 +302,49 @@ const BookingHistory = () => {
                       )}
                     </div>
 
-                    {b.workerLiveLocation && ['ACCEPTED', 'CONFIRMED', 'EN_ROUTE', 'ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS'].includes(b.status) && (
-                      <div style={{ padding: '12px', borderRadius: '12px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
-                          <strong>Live Specialist Location</strong>
-                          <span style={{ color: b.workerLiveLocation.status === 'LIVE' ? '#15803d' : '#b45309' }}>
-                            {b.workerLiveLocation.status === 'LIVE'
-                              ? `Live GPS (${new Date(b.workerLiveLocation.updatedAt).toLocaleTimeString('en-IN')})`
-                              : 'Location temporarily unavailable'}
-                          </span>
+                    {b.workerLiveLocation && ['ACCEPTED', 'CONFIRMED', 'EN_ROUTE', 'ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS'].includes(b.status) && (() => {
+                      const isDoorstepStage = ['ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS'].includes(b.status);
+                      const isLiveGps = b.workerLiveLocation.status === 'LIVE' || isDoorstepStage;
+                      const tracked = computeTrackedWorkerPosition({
+                        status: b.status,
+                        enRouteAt: b.enRouteAt,
+                        customerLat: b.latitude,
+                        customerLng: b.longitude,
+                        workerLat: isLiveGps ? b.workerLiveLocation.latitude : null,
+                        workerLng: isLiveGps ? b.workerLiveLocation.longitude : null,
+                        fallbackDistanceKm: b.estimatedDistanceKm,
+                      });
+                      return (
+                        <div style={{ padding: '12px', borderRadius: '12px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '0.82rem', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
+                            <strong>Live Specialist Location</strong>
+                            <span style={{ color: tracked.workerPosition ? '#15803d' : '#b45309' }}>
+                              {tracked.atDoorstep
+                                ? 'Arrived at Doorstep · 0.00 km'
+                                : tracked.workerPosition && b.workerLiveLocation.updatedAt
+                                ? `Live GPS (${new Date(b.workerLiveLocation.updatedAt).toLocaleTimeString('en-IN')})`
+                                : 'Location temporarily unavailable'}
+                            </span>
+                          </div>
+                          <LocationMapPicker
+                            latitude={b.latitude}
+                            longitude={b.longitude}
+                            workerLocation={tracked.workerPosition}
+                            interactive={false}
+                            showRouteLine={Boolean(tracked.workerPosition && !tracked.atDoorstep)}
+                            customerLabel="Your House"
+                            workerLabel={
+                              ['OTP_VERIFIED', 'IN_PROGRESS'].includes(b.status)
+                                ? 'Worker (Working Here)'
+                                : b.status === 'ARRIVED'
+                                ? 'Worker (At Doorstep)'
+                                : 'Worker (Live)'
+                            }
+                            height="180px"
+                          />
                         </div>
-                        <LocationMapPicker
-                          latitude={b.latitude}
-                          longitude={b.longitude}
-                          workerLocation={b.workerLiveLocation.status === 'LIVE' ? b.workerLiveLocation : null}
-                          interactive={false}
-                          height="180px"
-                        />
-                      </div>
-                    )}
+                      );
+                    })()}
 
                     {/* OTP Verification Card (only when ARRIVED) */}
                     {b.status === 'ARRIVED' && b.otpRecord?.otp && (

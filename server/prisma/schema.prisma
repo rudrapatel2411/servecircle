@@ -489,6 +489,7 @@ model Booking {
   categoryId              String
   requiredSkillId         String
   bookingMode             BookingMode
+  isEmergency             Boolean              @default(false)
   serviceTier             String               @default("standard")
   preferredPaymentMode    String               @default("ONLINE_DEMO")
   status                  BookingStatus

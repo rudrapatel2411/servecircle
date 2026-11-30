@@ -26,7 +26,8 @@ const emergencyPresets = [
     description: 'Burst pipelines, overflowing overhead tanks, or active bathroom floods.',
     iconComponent: HiOutlineWrench,
     service: 'Water Leakage Plumber',
-    price: 699,
+    catalogSlug: 'plumbing-fix',
+    price: 399,
     actionNeeded: 'Close the main washroom control valve immediately.',
     tone: 'bad'
   },
@@ -36,7 +37,8 @@ const emergencyPresets = [
     description: 'Electrical spark noises, burning plastic smell, or total room blackout.',
     iconComponent: HiOutlineBolt,
     service: 'Electrical Emergency Specialist',
-    price: 599,
+    catalogSlug: 'electrician-visit',
+    price: 349,
     actionNeeded: 'Flip the main circuit breaker (MCB) switch to OFF immediately.',
     tone: 'bad'
   },
@@ -46,26 +48,29 @@ const emergencyPresets = [
     description: 'Keys lost, lock barrel jammed, or children locked inside a room.',
     iconComponent: HiOutlineKey,
     service: 'Emergency Locksmith',
+    catalogSlug: 'locksmith-pro',
     price: 499,
     actionNeeded: 'Do not attempt to force the handle. Wait for locksmith tools.',
     tone: 'warn'
   },
   {
     id: 'gas-leak',
-    name: 'LPG Gas Cylinder Seepage',
-    description: 'Pungent sulfur gas odor detected near kitchen stove or cylinder.',
+    name: 'LPG Gas & Exhaust Emergency',
+    description: 'Pungent sulfur gas odor near stove, pipe, or kitchen exhaust hood.',
     iconComponent: HiOutlineFire,
-    service: 'Gas Line Emergency Specialist',
-    price: 799,
+    service: 'Gas Line & Kitchen Emergency Tech',
+    catalogSlug: 'chimney-service',
+    price: 549,
     actionNeeded: 'Open all windows immediately. Do NOT turn on any light switches.',
     tone: 'bad'
   },
   {
     id: 'roof-collapse',
-    name: 'Roof Collapse & Structural Risk',
-    description: 'Severe ceiling plaster cracking, concrete crumbling, or structural sagging.',
+    name: 'Severe Roof Leak & Structural Risk',
+    description: 'Heavy ceiling water ingress, plaster cracking, or structural damp collapse.',
     iconComponent: HiOutlineBuildingOffice,
-    service: 'Civil Structure Expert',
+    service: 'Civil Waterproofing & Structure Expert',
+    catalogSlug: 'waterproofing',
     price: 999,
     actionNeeded: 'Evacuate the affected room/area immediately and stay away from load-bearing beams.',
     tone: 'bad'
@@ -73,10 +78,11 @@ const emergencyPresets = [
   {
     id: 'vehicle-breakdown',
     name: 'Roadside Vehicle Breakdown',
-    description: 'Car/bike engine failure, flat tyre puncture on highway, or battery dead mid-transit.',
+    description: 'Car/bike battery dead, starter failure, or urgent roadside stall.',
     iconComponent: HiOutlineTruck,
     service: 'On-Demand Emergency Mechanic',
-    price: 399,
+    catalogSlug: 'battery-jumpstart',
+    price: 499,
     actionNeeded: 'Park the vehicle safely on the shoulder, turn on hazard lights, and wait in a safe area.',
     tone: 'warn'
   },
@@ -86,18 +92,20 @@ const emergencyPresets = [
     description: 'Minor household burns, sprains, high fever spikes, or emergency dressing assistance.',
     iconComponent: HiOutlineHeart,
     service: 'Home Paramedic Attendant',
-    price: 499,
+    catalogSlug: 'nurse-home-care',
+    price: 599,
     actionNeeded: 'Apply basic first aid if trained, keep the patient calm, and do not self-medicate.',
     tone: 'bad'
   },
   {
     id: 'animal-removal',
-    name: 'Emergency Animal/Stray Removal',
-    description: 'Stray dogs, snakes, wild monkeys, or dangerous nests inside residential premises.',
+    name: 'Emergency Pest / Stray Hazard',
+    description: 'Dangerous wasp/hornet nests, snakes, or urgent residential pest intrusion.',
     iconComponent: HiOutlineShieldExclamation,
-    service: 'Verified Wildlife/Stray Expert',
-    price: 599,
-    actionNeeded: 'Keep a safe distance, do not lock eyes, and monitor the animal from a secure room.',
+    service: 'Verified Emergency Pest & Safety Expert',
+    catalogSlug: 'pest-control',
+    price: 799,
+    actionNeeded: 'Keep a safe distance, do not disturb the hazard, and isolate from a closed room.',
     tone: 'warn'
   }
 ];
@@ -123,8 +131,14 @@ const EmergencyHub = () => {
   const getPresetService = (preset) => t(`emergencyHub.presets.${presetKeyMap[preset.id]}.service`, preset.service);
 
   const handleBookEmergency = (preset) => {
-    const cat = preset.id === 'vehicle-breakdown' ? 'vehicle-services' : 'home-repairs';
-    navigate(`/customer/book?service=${encodeURIComponent(getPresetService(preset))}&category=${cat}&price=${preset.price}&expressMode=true`);
+    const slug = preset.catalogSlug || 'electrician-visit';
+    const scenarioName = getPresetName(preset);
+    const problemText = `${scenarioName}: ${getPresetDesc(preset)}`;
+    navigate(
+      `/customer/book?service=${encodeURIComponent(slug)}&emergency=1&scenario=${encodeURIComponent(
+        scenarioName
+      )}&problem=${encodeURIComponent(problemText)}`
+    );
   };
 
   const [searchQuery, setSearchQuery] = useState('');

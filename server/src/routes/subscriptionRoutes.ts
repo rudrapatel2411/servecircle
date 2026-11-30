@@ -83,6 +83,7 @@ const evaluateSchema = z.object({
   requirementsDelta: z.number().min(0).max(100000).optional(),
   requestedMode: z.nativeEnum(BookingMode).optional(),
   preferredWorkerLevel: z.nativeEnum(WorkerLevel).nullable().optional(),
+  isEmergency: z.boolean().optional(),
 });
 
 subscriptionRouter.post(
@@ -97,6 +98,7 @@ subscriptionRouter.post(
       requirementsDelta: data.requirementsDelta,
       requestedMode: data.requestedMode,
       preferredWorkerLevel: data.preferredWorkerLevel,
+      isEmergency: data.isEmergency,
     });
     res.json(evaluation);
   })

@@ -42,6 +42,8 @@ const bookingCreateLimiter = rateLimit({
 const createBookingSchema = z.object({
   serviceSlugOrId: z.string().min(1),
   bookingMode: z.nativeEnum(BookingMode),
+  isEmergency: z.boolean().optional(),
+  emergencyScenario: z.string().trim().max(160).optional(),
   serviceTier: z.enum(['standard', 'premium']).optional(),
   preferredPaymentMode: z
     .enum(['WALLET_DEMO', 'UPI_DEMO', 'CARD_DEMO', 'ONLINE_DEMO', 'CASH_DEMO', 'WALLET', 'UPI', 'CARD', 'CASH'])
@@ -108,33 +110,62 @@ function sanitizeBookingForViewer(booking: any, viewerId: string, viewerRole: Us
 
   if (canSeeLiveWorkerLocation && booking.assignedWorker) {
     const w = booking.assignedWorker;
+    const doorstepStages: BookingStatus[] = [
+      BookingStatus.ARRIVED,
+      BookingStatus.OTP_VERIFIED,
+      BookingStatus.IN_PROGRESS,
+    ];
+    const isDoorstepStage = doorstepStages.includes(booking.status);
+    const permissionOk =
+      w.locationPermissionState !== 'denied' && w.locationPermissionState !== 'unavailable';
     const freshLoc =
       w.latitude != null &&
       w.longitude != null &&
-      w.locationPermissionState !== 'denied' &&
-      w.locationPermissionState !== 'unavailable' &&
+      permissionOk &&
       w.locationUpdatedAt &&
-      Date.now() - new Date(w.locationUpdatedAt).getTime() <= 180_000;
+      Date.now() - new Date(w.locationUpdatedAt).getTime() <= 900_000;
 
-    workerLiveLocation = freshLoc
-      ? {
-          status: 'LIVE',
-          latitude: w.latitude,
-          longitude: w.longitude,
-          accuracyM: w.locationAccuracyM ?? null,
-          updatedAt: new Date(w.locationUpdatedAt).toISOString(),
-        }
-      : {
-          status: 'UNAVAILABLE',
-          latitude: null,
-          longitude: null,
-          accuracyM: null,
-          updatedAt: w.locationUpdatedAt ? new Date(w.locationUpdatedAt).toISOString() : null,
-        };
+    if (isDoorstepStage && permissionOk) {
+      const distKm =
+        w.latitude != null && w.longitude != null
+          ? Math.hypot(
+              (w.latitude - booking.latitude) * 111.32,
+              (w.longitude - booking.longitude) * 111.32 * Math.cos((booking.latitude * Math.PI) / 180)
+            )
+          : null;
+      const useDoorstepAnchor = distKm === null || distKm > 0.15;
+      workerLiveLocation = {
+        status: 'LIVE',
+        latitude: useDoorstepAnchor ? booking.latitude : w.latitude,
+        longitude: useDoorstepAnchor ? booking.longitude : w.longitude,
+        accuracyM: w.locationAccuracyM ?? null,
+        updatedAt: w.locationUpdatedAt ? new Date(w.locationUpdatedAt).toISOString() : new Date().toISOString(),
+      };
+    } else {
+      workerLiveLocation = freshLoc
+        ? {
+            status: 'LIVE',
+            latitude: w.latitude,
+            longitude: w.longitude,
+            accuracyM: w.locationAccuracyM ?? null,
+            updatedAt: new Date(w.locationUpdatedAt).toISOString(),
+          }
+        : {
+            status: 'UNAVAILABLE',
+            latitude: null,
+            longitude: null,
+            accuracyM: null,
+            updatedAt: w.locationUpdatedAt ? new Date(w.locationUpdatedAt).toISOString() : null,
+          };
+    }
   }
 
   return {
     ...booking,
+    isEmergency:
+      booking.subStatus === 'emergency_admin_dispatch' ||
+      booking.subStatus === 'emergency_dispatched' ||
+      Boolean((booking.workflowState as any)?.isEmergency),
     workerLiveLocation,
     otpRecord: booking.otpRecord
       ? {

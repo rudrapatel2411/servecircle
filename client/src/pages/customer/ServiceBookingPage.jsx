@@ -31,6 +31,7 @@ import CustomerAddressSelector, {
   formatStructuredAddress,
 } from '../../components/CustomerAddressSelector';
 import LocationMapPicker from '../../components/LocationMapPicker';
+import { computeTrackedWorkerPosition } from '../../utils/trackingProgress';
 import '../Dashboard.css';
 import './CustomerPages.css';
 
@@ -48,6 +49,10 @@ const ServiceBookingPage = () => {
   const initialSlug =
     searchParams.get('serviceId') || searchParams.get('service') || 'ac-repair';
   const initialTier = searchParams.get('tier') === 'premium' ? 'premium' : 'standard';
+  const isEmergencyMode =
+    searchParams.get('emergency') === '1' || searchParams.get('expressMode') === 'true';
+  const emergencyScenario = searchParams.get('scenario') || '';
+  const initialProblem = searchParams.get('problem') || '';
 
   const [allServices, setAllServices] = useState([]);
   const [walletInfo, setWalletInfo] = useState({ balance: 0, pendingDue: 0 });
@@ -61,7 +66,7 @@ const ServiceBookingPage = () => {
 
   const [bookingMode, setBookingMode] = useState('FAST');
   const [addressState, setAddressState] = useState(() => ({ ...EMPTY_ADDRESS_STATE }));
-  const [problemDescription, setProblemDescription] = useState('');
+  const [problemDescription, setProblemDescription] = useState(initialProblem);
   const [requirements, setRequirements] = useState({});
   const [scheduledLocal, setScheduledLocal] = useState(defaultTomorrowLocalInput);
   const [preferredLevel, setPreferredLevel] = useState('');
@@ -108,9 +113,12 @@ const ServiceBookingPage = () => {
         serviceSlugOrId: detailRes.service.slug,
         serviceTier: tier,
         requirementsDelta: extraDelta,
+        isEmergency: isEmergencyMode,
       });
       setEvaluation(evalRes);
-      if (evalRes?.entitlement) {
+      if (isEmergencyMode) {
+        setBookingMode('FAST');
+      } else if (evalRes?.entitlement) {
         if (evalRes.entitlement.allowFast) {
           setBookingMode('FAST');
         } else if (evalRes.entitlement.allowAdvance) {
@@ -214,7 +222,9 @@ const ServiceBookingPage = () => {
     try {
       const payload = {
         serviceSlugOrId: serviceDetail.slug,
-        bookingMode,
+        bookingMode: isEmergencyMode ? 'FAST' : bookingMode,
+        isEmergency: isEmergencyMode,
+        ...(isEmergencyMode && emergencyScenario ? { emergencyScenario } : {}),
         serviceTier,
         preferredPaymentMode,
         city: addressState.city.trim(),
@@ -416,33 +426,55 @@ const ServiceBookingPage = () => {
             </div>
           )}
 
-          {showTrackerMap && (
-            <div style={{ padding: '16px', borderRadius: '14px', background: '#ecfdf5', border: '1px solid #a7f3d0', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, color: '#047857' }}>
-                <HiOutlineCheckCircle />
-                <span>
-                  Specialist Assigned: {createdBooking.assignedWorker?.user?.fullName || 'Verified Pro'}{' '}
-                  {createdBooking.estimatedArrivalNote ? `· ${createdBooking.estimatedArrivalNote}` : ''}
-                </span>
+          {showTrackerMap && (() => {
+            const isDoorstepStage = ['ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS'].includes(createdBooking.status);
+            const canShowPin = liveWorkerLoc?.status === 'LIVE' || isDoorstepStage;
+            const tracked = computeTrackedWorkerPosition({
+              status: createdBooking.status,
+              enRouteAt: createdBooking.enRouteAt,
+              customerLat: createdBooking.latitude,
+              customerLng: createdBooking.longitude,
+              workerLat: canShowPin ? liveWorkerLoc?.latitude : null,
+              workerLng: canShowPin ? liveWorkerLoc?.longitude : null,
+              fallbackDistanceKm: createdBooking.estimatedDistanceKm,
+            });
+            return (
+              <div style={{ padding: '16px', borderRadius: '14px', background: '#ecfdf5', border: '1px solid #a7f3d0', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 700, color: '#047857' }}>
+                  <HiOutlineCheckCircle />
+                  <span>
+                    Specialist Assigned: {createdBooking.assignedWorker?.user?.fullName || 'Verified Pro'}{' '}
+                    {tracked.atDoorstep ? '· Arrived at Doorstep (0.00 km)' : createdBooking.estimatedArrivalNote ? `· ${createdBooking.estimatedArrivalNote}` : ''}
+                  </span>
+                </div>
+                {liveWorkerLoc?.status === 'UNAVAILABLE' && !tracked.atDoorstep ? (
+                  <div style={{ fontSize: '0.82rem', color: '#b45309' }}>
+                    Worker live location temporarily unavailable.
+                  </div>
+                ) : tracked.workerPosition && liveWorkerLoc?.updatedAt ? (
+                  <div style={{ fontSize: '0.8rem', color: '#065f46' }}>
+                    Live GPS updated at {new Date(liveWorkerLoc.updatedAt).toLocaleTimeString('en-IN')}
+                  </div>
+                ) : null}
+                <LocationMapPicker
+                  latitude={createdBooking.latitude}
+                  longitude={createdBooking.longitude}
+                  workerLocation={tracked.workerPosition}
+                  interactive={false}
+                  showRouteLine={Boolean(tracked.workerPosition && !tracked.atDoorstep)}
+                  customerLabel="Your House"
+                  workerLabel={
+                    ['OTP_VERIFIED', 'IN_PROGRESS'].includes(createdBooking.status)
+                      ? 'Worker (Working Here)'
+                      : createdBooking.status === 'ARRIVED'
+                      ? 'Worker (At Doorstep)'
+                      : 'Worker (Live)'
+                  }
+                  height="200px"
+                />
               </div>
-              {liveWorkerLoc?.status === 'UNAVAILABLE' ? (
-                <div style={{ fontSize: '0.82rem', color: '#b45309' }}>
-                  Worker live location temporarily unavailable.
-                </div>
-              ) : liveWorkerLoc?.status === 'LIVE' ? (
-                <div style={{ fontSize: '0.8rem', color: '#065f46' }}>
-                  Live GPS updated at {new Date(liveWorkerLoc.updatedAt).toLocaleTimeString('en-IN')}
-                </div>
-              ) : null}
-              <LocationMapPicker
-                latitude={createdBooking.latitude}
-                longitude={createdBooking.longitude}
-                workerLocation={liveWorkerLoc?.status === 'LIVE' ? liveWorkerLoc : null}
-                interactive={false}
-                height="200px"
-              />
-            </div>
-          )}
+            );
+          })()}
 
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '12px', fontSize: '0.86rem' }}>
             <div>
@@ -480,6 +512,37 @@ const ServiceBookingPage = () => {
           </div>
         )}
       </div>
+
+      {isEmergencyMode && (
+        <div
+          className="sc-card"
+          style={{
+            padding: '14px 18px',
+            marginBottom: '16px',
+            borderRadius: '16px',
+            background: '#fef2f2',
+            border: '1.5px solid #fca5a5',
+            color: '#991b1b',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '10px',
+          }}
+        >
+          <div>
+            <strong style={{ display: 'block', fontSize: '0.96rem' }}>
+              🚨 24/7 Emergency Priority Dispatch {emergencyScenario ? `— ${emergencyScenario}` : ''}
+            </strong>
+            <span style={{ fontSize: '0.82rem' }}>
+              Your request goes directly to Admin Control Hub so the nearest available worker can be dispatched to you immediately.
+            </span>
+          </div>
+          <a href="tel:112" className="btn btn-outline btn-sm" style={{ borderColor: '#ef4444', color: '#b91c1c', fontWeight: 800 }}>
+            Life Danger? Dial 112
+          </a>
+        </div>
+      )}
 
       {loading && !serviceDetail ? (
         <div className="sc-card" style={{ padding: '40px', textAlign: 'center' }}>Loading service rules and plan eligibility...</div>

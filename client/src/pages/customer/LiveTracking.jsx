@@ -28,22 +28,9 @@ import {
   triggerAlertVibration,
 } from '../../utils/realtimeClient';
 import LocationMapPicker from '../../components/LocationMapPicker';
+import { computeTrackedWorkerPosition } from '../../utils/trackingProgress';
 import '../Dashboard.css';
 import './CustomerPages.css';
-
-function haversineKm(lat1, lng1, lat2, lng2) {
-  if ([lat1, lng1, lat2, lng2].some((v) => typeof v !== 'number' || !Number.isFinite(v))) return null;
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLng = ((lng2 - lng1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLng / 2) *
-      Math.sin(dLng / 2);
-  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
 
 const STEPPER_STAGES = [
   { key: 'CONFIRMED', label: 'Confirmed' },
@@ -74,6 +61,7 @@ export default function LiveTracking() {
   const [toast, setToast] = useState('');
   const [payMethod, setPayMethod] = useState('UPI_DEMO');
   const [duePendingInfo, setDuePendingInfo] = useState(null);
+  const [nowMs, setNowMs] = useState(() => Date.now());
   const [convertDate, setConvertDate] = useState(() => {
     const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
     d.setMinutes(0, 0, 0);
@@ -110,11 +98,22 @@ export default function LiveTracking() {
           ) || list[0] || null;
       }
       setBooking(target);
-      if (target?.workerLiveLocation?.status === 'LIVE') {
-        setLiveWorkerLoc(target.workerLiveLocation);
-      } else {
-        setLiveWorkerLoc(null);
-      }
+      setLiveWorkerLoc((prev) => {
+        if (target?.workerLiveLocation?.status === 'LIVE') {
+          return target.workerLiveLocation;
+        }
+        // Keep fresher live socket GPS if we already received it more recently than DB poll,
+        // unless permission was explicitly lost/unavailable or DB has no worker coords at all.
+        if (
+          prev?.status === 'LIVE' &&
+          prev.updatedAt &&
+          (!target?.workerLiveLocation?.updatedAt ||
+            new Date(prev.updatedAt).getTime() > new Date(target.workerLiveLocation.updatedAt).getTime())
+        ) {
+          return prev;
+        }
+        return null;
+      });
       if (target?.preferredPaymentMode && ['WALLET_DEMO', 'UPI_DEMO', 'CARD_DEMO', 'CASH_DEMO'].includes(target.preferredPaymentMode)) {
         setPayMethod(target.preferredPaymentMode);
       }
@@ -139,7 +138,7 @@ export default function LiveTracking() {
     };
     const u1 = subscribeRealtimeEvent('booking:status_updated', (p) => {
       if (p?.bookingId === booking.id) {
-        playAlertSound('normal');
+        playAlertSound(p?.isEmergency ? 'URGENT' : 'normal');
         triggerAlertVibration();
         loadBooking();
       }
@@ -183,12 +182,30 @@ export default function LiveTracking() {
     };
   }, [booking?.id, booking?.status]);
 
-  const distanceKm = useMemo(() => {
-    if (!booking || !liveWorkerLoc || liveWorkerLoc.status !== 'LIVE') return null;
-    return haversineKm(liveWorkerLoc.latitude, liveWorkerLoc.longitude, booking.latitude, booking.longitude);
-  }, [booking, liveWorkerLoc]);
+  useEffect(() => {
+    if (booking?.status !== 'EN_ROUTE') return undefined;
+    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(timer);
+  }, [booking?.status]);
 
-  const etaMin = distanceKm != null ? Math.max(2, Math.round((distanceKm / 24) * 60)) : null;
+  const trackedLoc = useMemo(() => {
+    if (!booking) return { workerPosition: null, distanceKm: null, etaMin: null, atDoorstep: false };
+    const isDoorstepStage = ['ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS'].includes(booking.status);
+    const workerCoordsOk = liveWorkerLoc?.status === 'LIVE' || isDoorstepStage;
+    return computeTrackedWorkerPosition({
+      status: booking.status,
+      enRouteAt: booking.enRouteAt,
+      customerLat: booking.latitude,
+      customerLng: booking.longitude,
+      workerLat: workerCoordsOk ? liveWorkerLoc?.latitude : null,
+      workerLng: workerCoordsOk ? liveWorkerLoc?.longitude : null,
+      fallbackDistanceKm: booking.estimatedDistanceKm,
+      nowMs,
+    });
+  }, [booking, liveWorkerLoc, nowMs]);
+
+  const distanceKm = trackedLoc.distanceKm;
+  const etaMin = trackedLoc.etaMin;
 
   const handleRegenerateOtp = async () => {
     if (!booking) return;
@@ -328,6 +345,7 @@ export default function LiveTracking() {
           </p>
         </div>
         <span className="pill s-info" style={{ fontSize: '0.82rem', fontWeight: 800 }}>
+          {booking.isEmergency ? '🚨 EMERGENCY · ' : ''}
           {booking.subStatus === 'cancelled_visiting_fee' ? 'CANCELLED (VISITING FEE)' : booking.status}
         </span>
       </div>
@@ -380,14 +398,20 @@ export default function LiveTracking() {
           <div style={{ fontWeight: 800, fontSize: '0.96rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
             <HiOutlineMapPin style={{ color: '#1E40AF' }} />
             {isStandby
-              ? `Standby Radar — Searching verified ${booking.category?.name || ''} pros within 15 km`
+              ? booking.isEmergency
+                ? '🚨 Emergency Queue — Sent Directly to Admin Operations for Immediate Worker Dispatch'
+                : `Standby Radar — Searching verified ${booking.category?.name || ''} pros within 15 km`
               : booking.status === 'EN_ROUTE'
               ? 'Specialist On The Way — Live GPS Route'
               : booking.status === 'ARRIVED'
               ? 'Specialist at Doorstep'
               : 'Service Location & Live Tracking'}
           </div>
-          {etaMin != null && distanceKm != null && (
+          {trackedLoc.atDoorstep ? (
+            <span className="pill s-success" style={{ fontWeight: 800 }}>
+              <HiOutlineCheckCircle /> {['OTP_VERIFIED', 'IN_PROGRESS'].includes(booking.status) ? 'Work In Progress · 0.00 km' : 'Arrived at Doorstep · 0.00 km'}
+            </span>
+          ) : etaMin != null && distanceKm != null && (
             <span className="pill s-success" style={{ fontWeight: 800 }}>
               <HiOutlineClock /> {distanceKm.toFixed(2)} km · ETA ~{etaMin} min
             </span>
@@ -397,14 +421,22 @@ export default function LiveTracking() {
         <LocationMapPicker
           latitude={booking.latitude}
           longitude={booking.longitude}
-          workerLocation={liveWorkerLoc?.status === 'LIVE' ? liveWorkerLoc : null}
+          workerLocation={!isStandby && !isCompleted && booking.status !== 'CANCELLED' ? trackedLoc.workerPosition : null}
           height="280px"
           interactive={false}
           radarMode={isStandby}
-          showRouteLine={Boolean(liveWorkerLoc?.status === 'LIVE' && !isStandby)}
+          showRouteLine={Boolean(trackedLoc.workerPosition && !trackedLoc.atDoorstep && !isStandby && !isCompleted && booking.status !== 'CANCELLED')}
+          customerLabel="Your House"
+          workerLabel={
+            ['OTP_VERIFIED', 'IN_PROGRESS'].includes(booking.status)
+              ? 'Worker (Working Here)'
+              : booking.status === 'ARRIVED'
+              ? 'Worker (At Doorstep)'
+              : 'Worker (Live)'
+          }
         />
 
-        {!isStandby && booking.assignedWorker && liveWorkerLoc?.status !== 'LIVE' && !isCompleted && booking.status !== 'CANCELLED' && (
+        {!isStandby && booking.assignedWorker && !trackedLoc.workerPosition && !isCompleted && booking.status !== 'CANCELLED' && (
           <div style={{ marginTop: '10px', fontSize: '0.82rem', color: '#92400e', background: '#fffbeb', padding: '8px 12px', borderRadius: '8px', border: '1px solid #fde68a' }}>
             Live worker GPS signal temporarily unavailable — your booking remains active.
           </div>

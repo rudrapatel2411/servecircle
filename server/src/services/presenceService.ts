@@ -247,25 +247,45 @@ export async function broadcastWorkerLocationToActiveBookings(
     select: {
       id: true,
       customerId: true,
+      status: true,
       latitude: true,
       longitude: true,
     },
   });
 
   const nowIso = new Date().toISOString();
+  const doorstepStatuses: BookingStatus[] = [
+    BookingStatus.ARRIVED,
+    BookingStatus.OTP_VERIFIED,
+    BookingStatus.IN_PROGRESS,
+  ];
+
   for (const b of activeBookings) {
-    const distanceKm =
+    const rawDistKm =
       coords.status === 'LIVE' && coords.latitude !== null && coords.longitude !== null
         ? haversineDistanceKm(coords.latitude, coords.longitude, b.latitude, b.longitude)
         : null;
+    const lockAtDoorstep =
+      coords.status === 'LIVE' &&
+      doorstepStatuses.includes(b.status) &&
+      (rawDistKm === null || rawDistKm > 0.15);
+
+    const emitLat = lockAtDoorstep ? b.latitude : coords.status === 'LIVE' ? coords.latitude : null;
+    const emitLng = lockAtDoorstep ? b.longitude : coords.status === 'LIVE' ? coords.longitude : null;
+    const distanceKm = lockAtDoorstep ? 0 : rawDistKm;
+
     emitToRoom(`user:${b.customerId}`, 'booking:worker_location', {
       bookingId: b.id,
       status: coords.status,
-      latitude: coords.status === 'LIVE' ? coords.latitude : null,
-      longitude: coords.status === 'LIVE' ? coords.longitude : null,
+      latitude: emitLat,
+      longitude: emitLng,
       accuracyM: coords.accuracyMeters ?? null,
       distanceKm,
-      arrivalNote: distanceKm !== null ? buildArrivalDistanceNote(distanceKm) : 'Location temporarily unavailable',
+      arrivalNote: lockAtDoorstep
+        ? 'Arrived at doorstep'
+        : distanceKm !== null
+        ? buildArrivalDistanceNote(distanceKm)
+        : 'Location temporarily unavailable',
       updatedAt: nowIso,
     });
   }

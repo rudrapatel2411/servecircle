@@ -195,6 +195,8 @@ const KNOWN_EVENTS = [
   'booking:requests:sync',
   'booking:fast_request',
   'booking:advance_request',
+  'booking:emergency_request',
+  'booking:emergency_assigned',
   'booking:request_removed',
   'booking:matching_stage',
   'booking:status_updated',

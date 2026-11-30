@@ -28,6 +28,8 @@ import { recordAdminAudit } from '../services/auditService.js';
 import { getMatchingConfig, updatePlatformConfig } from '../services/configService.js';
 import { evaluateWorkerFastEligibility } from '../services/presenceService.js';
 import { pairSupervisedJunior } from '../services/executionService.js';
+import { adminDispatchEmergencyWorker } from '../services/bookingService.js';
+import { haversineDistanceKm } from '../services/geoService.js';
 import { enqueueNotificationOutbox, flushNotificationOutbox } from '../services/outboxService.js';
 
 export const adminRouter = Router();
@@ -1119,6 +1121,19 @@ adminRouter.patch(
 );
 
 // ── Bookings, Matching Diagnostics & Operational Controls ─────────────────
+function withEmergencyMeta<T extends { subStatus?: string | null; workflowState?: unknown }>(b: T) {
+  const wf = (b.workflowState as Record<string, unknown> | null) || {};
+  const isEmergency =
+    b.subStatus === 'emergency_admin_dispatch' ||
+    b.subStatus === 'emergency_dispatched' ||
+    Boolean(wf.isEmergency);
+  return {
+    ...b,
+    isEmergency,
+    emergencyScenario: typeof wf.emergencyScenario === 'string' ? wf.emergencyScenario : null,
+  };
+}
+
 adminRouter.get(
   '/bookings',
   asyncHandler(async (req, res) => {
@@ -1126,12 +1141,14 @@ adminRouter.get(
     const bookingMode = typeof req.query.bookingMode === 'string' && req.query.bookingMode ? req.query.bookingMode : undefined;
     const categorySlug = typeof req.query.categorySlug === 'string' && req.query.categorySlug ? req.query.categorySlug : undefined;
     const serviceSlug = typeof req.query.serviceSlug === 'string' && req.query.serviceSlug ? req.query.serviceSlug : undefined;
+    const isEmergencyOnly = req.query.isEmergency === 'true';
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
 
     const bookings = await prisma.booking.findMany({
       where: {
         ...(status ? { status: status as BookingStatus } : {}),
         ...(bookingMode ? { bookingMode: bookingMode as BookingMode } : {}),
+        ...(isEmergencyOnly ? { subStatus: { in: ['emergency_admin_dispatch', 'emergency_dispatched'] } } : {}),
         ...(categorySlug ? { category: { slug: categorySlug } } : {}),
         ...(serviceSlug ? { service: { slug: serviceSlug } } : {}),
         ...(search
@@ -1167,7 +1184,7 @@ adminRouter.get(
       take: 100,
     });
 
-    res.json({ bookings });
+    res.json({ bookings: bookings.map(withEmergencyMeta) });
   })
 );
 
@@ -1221,43 +1238,120 @@ adminRouter.get(
     });
     if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
 
-    // Compute live diagnostic reason for why approved/city workers did or did not receive this booking
+    // Compute live diagnostic & dispatch roster with full live operational details
     const matchingCfg = await getMatchingConfig();
     const now = new Date();
     const allWorkers = await prisma.workerProfile.findMany({
       include: {
-        user: { select: { id: true, fullName: true, accountStatus: true } },
-        approvedSkills: { include: { skill: true } },
+        user: { select: { id: true, fullName: true, phone: true, email: true, accountStatus: true } },
+        approvedSkills: {
+          include: { skill: { include: { category: { select: { id: true, name: true } } } } },
+        },
       },
-      take: 100,
+      take: 150,
     });
 
     const requestByWorkerId = new Map(booking.workerRequests.map((r) => [r.workerProfileId, r]));
-    const workerDiagnostics = allWorkers.map((w) => {
-      const reqRecord = requestByWorkerId.get(w.id);
-      const evalRes = evaluateWorkerFastEligibility({
-        worker: w,
-        requiredSkillId: booking.requiredSkillId,
-        targetLat: booking.latitude,
-        targetLng: booking.longitude,
-        maxRadiusKm: 15,
-        now,
-        requireLiveSocket: matchingCfg.requireLiveSocket !== false,
-      });
-      return {
-        workerProfileId: w.id,
-        workerCode: w.workerCode,
-        fullName: w.user.fullName,
-        city: w.city,
-        requestStatus: reqRecord?.status ?? 'NOT_NOTIFIED',
-        distanceKm: evalRes.distanceKm,
-        skillLevel: evalRes.skillLevel,
-        eligibleNow: evalRes.eligible,
-        reasons: evalRes.reasons,
-      };
-    });
+    const workerDiagnostics = allWorkers
+      .map((w) => {
+        const reqRecord = requestByWorkerId.get(w.id);
+        const evalRes = evaluateWorkerFastEligibility({
+          worker: w,
+          requiredSkillId: booking.requiredSkillId,
+          targetLat: booking.latitude,
+          targetLng: booking.longitude,
+          maxRadiusKm: 15,
+          now,
+          requireLiveSocket: matchingCfg.requireLiveSocket !== false,
+        });
+        const exactSkill = w.approvedSkills.find(
+          (s) => s.skillId === booking.requiredSkillId && s.approvalStatus === SkillApprovalStatus.ACTIVE
+        );
+        const categorySkill = w.approvedSkills.find(
+          (s) => s.skill?.categoryId === booking.categoryId && s.approvalStatus === SkillApprovalStatus.ACTIVE
+        );
+        const rawDistKm =
+          evalRes.distanceKm ??
+          (w.latitude != null && w.longitude != null
+            ? haversineDistanceKm(w.latitude, w.longitude, booking.latitude, booking.longitude)
+            : null);
+        const etaMin = rawDistKm != null ? Math.max(2, Math.round((rawDistKm / 24) * 60)) : null;
 
-    res.json({ booking, workerDiagnostics });
+        return {
+          workerProfileId: w.id,
+          userId: w.user.id,
+          workerCode: w.workerCode,
+          fullName: w.user.fullName,
+          phone: w.user.phone,
+          email: w.user.email,
+          city: w.city,
+          accountStatus: w.user.accountStatus,
+          dutyStatus: w.dutyStatus,
+          isReadyToGo: w.isReadyToGo,
+          isOccupied: w.isOccupied,
+          activeFastBookingId: w.activeFastBookingId,
+          socketConnected: w.socketConnected,
+          locationPermissionState: w.locationPermissionState,
+          locationUpdatedAt: w.locationUpdatedAt,
+          latitude: w.latitude,
+          longitude: w.longitude,
+          etaMin,
+          ratingAvg: w.ratingAvg,
+          completedBookingsCount: w.completedBookingsCount,
+          hasExactSkill: Boolean(exactSkill),
+          hasCategorySkill: Boolean(categorySkill),
+          matchedSkillName: exactSkill?.skill?.name || categorySkill?.skill?.name || null,
+          requestStatus: reqRecord?.status ?? 'NOT_NOTIFIED',
+          distanceKm: rawDistKm,
+          skillLevel: exactSkill?.currentLevel || categorySkill?.currentLevel || evalRes.skillLevel || null,
+          eligibleNow: evalRes.eligible,
+          eligible: evalRes.eligible,
+          reasons: evalRes.reasons,
+        };
+      })
+      .sort((a, b) => {
+        if (a.hasExactSkill !== b.hasExactSkill) return a.hasExactSkill ? -1 : 1;
+        if (a.hasCategorySkill !== b.hasCategorySkill) return a.hasCategorySkill ? -1 : 1;
+        if (a.isOccupied !== b.isOccupied) return a.isOccupied ? 1 : -1;
+        if (a.dutyStatus === 'online' && b.dutyStatus !== 'online') return -1;
+        if (b.dutyStatus === 'online' && a.dutyStatus !== 'online') return 1;
+        const da = a.distanceKm ?? 9999;
+        const db = b.distanceKm ?? 9999;
+        return da - db;
+      });
+
+    res.json({ booking: withEmergencyMeta(booking), workerDiagnostics });
+  })
+);
+
+adminRouter.post(
+  '/bookings/:id/dispatch-worker',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      workerProfileId: z.string().uuid(),
+      forceAssign: z.boolean().optional(),
+      adminNote: z.string().trim().max(300).optional(),
+    });
+    const body = schema.parse(req.body);
+    const updated = await adminDispatchEmergencyWorker({
+      adminId: req.auth!.userId,
+      bookingId: String(req.params.id),
+      workerProfileId: body.workerProfileId,
+      forceAssign: body.forceAssign,
+      adminNote: body.adminNote,
+    });
+    await recordAdminAudit({
+      adminId: req.auth!.userId,
+      action: 'ADMIN_DIRECT_WORKER_DISPATCH',
+      targetType: 'Booking',
+      targetId: updated.id,
+      newState: {
+        assignedWorkerId: body.workerProfileId,
+        forceAssign: Boolean(body.forceAssign),
+        subStatus: updated.subStatus,
+      },
+    });
+    res.json({ booking: withEmergencyMeta(updated) });
   })
 );
 

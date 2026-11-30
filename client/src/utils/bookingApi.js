@@ -198,6 +198,7 @@ export async function fetchAdminBookings(params = {}) {
   const qs = new URLSearchParams();
   if (params.status && params.status !== 'ALL') qs.set('status', params.status);
   if (params.bookingMode && params.bookingMode !== 'ALL') qs.set('bookingMode', params.bookingMode);
+  if (params.isEmergency) qs.set('isEmergency', 'true');
   if (params.categoryId) qs.set('categoryId', params.categoryId);
   if (params.search) qs.set('search', params.search);
   const q = qs.toString();
@@ -207,6 +208,13 @@ export async function fetchAdminBookings(params = {}) {
 
 export async function fetchAdminBookingDetail(bookingId) {
   return requestApi(`/api/admin/bookings/${encodeURIComponent(bookingId)}`);
+}
+
+export async function dispatchWorkerToBooking(bookingId, payload) {
+  return requestApi(`/api/admin/bookings/${encodeURIComponent(bookingId)}/dispatch-worker`, {
+    method: 'POST',
+    body: payload,
+  });
 }
 
 export async function pairJuniorToBooking(bookingId, juniorWorkerProfileId) {

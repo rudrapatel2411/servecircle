@@ -15,10 +15,10 @@ import {
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { getCommercialConfig, getMatchingConfig, type MatchingConfig } from './configService.js';
-import { buildArrivalDistanceNote, forwardGeocodeAddress } from './geoService.js';
+import { buildArrivalDistanceNote, forwardGeocodeAddress, haversineDistanceKm } from './geoService.js';
 import { createFastMatchingSession, dispatchMatchingStage } from './matchingService.js';
 import { enqueueNotificationOutbox, flushNotificationOutbox } from './outboxService.js';
-import { evaluateWorkerFastEligibility, findEligibleAdvanceWorkers } from './presenceService.js';
+import { evaluateWorkerFastEligibility, findEligibleAdvanceWorkers, broadcastWorkerLocationToActiveBookings } from './presenceService.js';
 import { evaluateServiceEligibility } from './subscriptionService.js';
 
 function generateBookingCode(): string {
@@ -30,6 +30,8 @@ function generateBookingCode(): string {
 export interface CreateBookingInput {
   serviceSlugOrId: string;
   bookingMode: BookingMode;
+  isEmergency?: boolean;
+  emergencyScenario?: string;
   serviceTier?: 'standard' | 'premium';
   preferredPaymentMode?: string;
   city: string;
@@ -68,13 +70,18 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
     }
   }
 
-  const wallet = await prisma.customerWallet.findUnique({ where: { userId: customerId } });
-  if (wallet && wallet.pendingDue > 0) {
-    throw new AppError(
-      402,
-      `You have an unpaid Platform Visiting Fee of ₹${wallet.pendingDue}. Please settle it in your Wallet or checkout before creating a new booking.`,
-      'VISITING_FEE_DUE'
-    );
+  const isEmergency = Boolean(input.isEmergency);
+  const effectiveMode = isEmergency ? BookingMode.FAST : input.bookingMode;
+
+  if (!isEmergency) {
+    const wallet = await prisma.customerWallet.findUnique({ where: { userId: customerId } });
+    if (wallet && wallet.pendingDue > 0) {
+      throw new AppError(
+        402,
+        `You have an unpaid Platform Visiting Fee of ₹${wallet.pendingDue}. Please settle it in your Wallet or checkout before creating a new booking.`,
+        'VISITING_FEE_DUE'
+      );
+    }
   }
 
   // Revalidate active subscription, service eligibility, mode permission & pricing on backend
@@ -83,8 +90,9 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
     serviceSlugOrId: input.serviceSlugOrId,
     serviceTier: input.serviceTier,
     requirementsDelta: input.requirementsDelta,
-    requestedMode: input.bookingMode,
+    requestedMode: effectiveMode,
     preferredWorkerLevel: input.preferredWorkerLevel,
+    isEmergency,
   });
 
   if (!evaluation.entitlement.canAccessService) {
@@ -138,7 +146,7 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
     distanceKm: number | null;
   } | null = null;
 
-  if (input.bookingMode === BookingMode.ADVANCE) {
+  if (!isEmergency && effectiveMode === BookingMode.ADVANCE) {
     if (!input.scheduledStartAt) {
       throw new AppError(400, 'Future date and time are required for ADVANCE bookings', 'MISSING_SCHEDULE_TIME');
     }
@@ -171,9 +179,17 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
   }
 
   const initialStatus =
-    input.bookingMode === BookingMode.FAST
+    effectiveMode === BookingMode.FAST
       ? BookingStatus.SEARCHING
       : BookingStatus.PENDING_WORKER_ACCEPTANCE;
+
+  const adminsForEmergency = isEmergency
+    ? await prisma.user.findMany({
+        where: { role: 'ADMIN' },
+        select: { id: true },
+        take: 5,
+      })
+    : [];
 
   const created = await prisma.$transaction(async (tx) => {
     const booking = await tx.booking.create({
@@ -184,10 +200,11 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
         serviceId: evaluation.service.id,
         categoryId: evaluation.service.categoryId,
         requiredSkillId: evaluation.service.requiredSkillId,
-        bookingMode: input.bookingMode,
+        bookingMode: effectiveMode,
         serviceTier: evaluation.pricing.serviceTier,
         preferredPaymentMode: input.preferredPaymentMode || 'ONLINE_DEMO',
         status: initialStatus,
+        ...(isEmergency ? { subStatus: 'emergency_admin_dispatch' } : {}),
         paymentStatus: BookingPaymentStatus.UNPAID,
         city: input.city,
         address: input.address,
@@ -206,6 +223,12 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
         workflowState: {
           workflowKey: evaluation.service.workflowKey,
           completedSteps: [],
+          ...(isEmergency
+            ? {
+                isEmergency: true,
+                emergencyScenario: input.emergencyScenario || evaluation.service.name,
+              }
+            : {}),
         } as Prisma.InputJsonValue,
         scheduledDate: scheduledStart,
         scheduledStartAt: scheduledStart,
@@ -219,7 +242,7 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
         platformFee: evaluation.pricing.platformFee,
         totalAmount: evaluation.pricing.totalAmount,
         depositRequired:
-          input.bookingMode === BookingMode.ADVANCE ? evaluation.pricing.advanceDepositRequired : 0,
+          effectiveMode === BookingMode.ADVANCE ? evaluation.pricing.advanceDepositRequired : 0,
         workerContactUnlocked: false,
         customerContactUnlocked: false,
       },
@@ -237,16 +260,49 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
         toStatus: initialStatus,
         actorId: customerId,
         actorRole: 'CUSTOMER',
-        note:
-          input.bookingMode === BookingMode.FAST
-            ? evaluation.entitlement.ultraFastUnlocked
-              ? 'FAST booking created under Ultra FAST entitlement'
-              : 'FAST booking created; progressive radius matching initiated'
-            : `ADVANCE booking created for ${scheduledStart?.toISOString()}`,
+        note: isEmergency
+          ? `Emergency priority request submitted (${input.emergencyScenario || booking.service.name}) — routed directly to Admin Hub`
+          : effectiveMode === BookingMode.FAST
+          ? evaluation.entitlement.ultraFastUnlocked
+            ? 'FAST booking created under Ultra FAST entitlement'
+            : 'FAST booking created; progressive radius matching initiated'
+          : `ADVANCE booking created for ${scheduledStart?.toISOString()}`,
       },
     });
 
-    if (input.bookingMode === BookingMode.FAST) {
+    if (isEmergency) {
+      const targetAdminUserId = adminsForEmergency[0]?.id ?? customerId;
+      await enqueueNotificationOutbox(
+        {
+          userId: targetAdminUserId,
+          bookingId: booking.id,
+          eventType: 'booking:emergency_request',
+          room: 'admin:ops',
+          priority: NotificationPriority.HIGH,
+          title: `🚨 EMERGENCY DISPATCH: ${input.emergencyScenario || booking.service.name}`,
+          message: `${booking.bookingCode} · ${booking.city} (${booking.address}) — Assign nearest specialist now!`,
+          actionUrl: '/admin/bookings',
+          payload: {
+            bookingId: booking.id,
+            bookingCode: booking.bookingCode,
+            serviceId: booking.serviceId,
+            serviceName: booking.service.name,
+            emergencyScenario: input.emergencyScenario || booking.service.name,
+            city: booking.city,
+            address: booking.address,
+            latitude: booking.latitude,
+            longitude: booking.longitude,
+            isEmergency: true,
+          },
+          dedupeKey: `emergency_admin:${booking.id}`,
+          persistInApp: adminsForEmergency.length > 0,
+        },
+        tx
+      );
+      return { booking, matchingSessionId: null };
+    }
+
+    if (effectiveMode === BookingMode.FAST) {
       const session = await createFastMatchingSession(booking.id, tx, input.matchingOverrides);
       return { booking, matchingSessionId: session.id };
     }
@@ -596,6 +652,20 @@ export async function acceptFastBookingRequest(workerUserId: string, bookingId: 
   });
 
   await flushNotificationOutbox();
+  if (
+    result.assignedWorker &&
+    result.assignedWorker.latitude != null &&
+    result.assignedWorker.longitude != null &&
+    result.assignedWorker.locationPermissionState !== 'denied' &&
+    result.assignedWorker.locationPermissionState !== 'unavailable'
+  ) {
+    await broadcastWorkerLocationToActiveBookings(result.assignedWorker.id, {
+      status: 'LIVE',
+      latitude: result.assignedWorker.latitude,
+      longitude: result.assignedWorker.longitude,
+      accuracyMeters: result.assignedWorker.locationAccuracyM ?? null,
+    }).catch(() => {});
+  }
   return result;
 }
 
@@ -1107,4 +1177,301 @@ export async function cancelBooking(params: {
 
   await flushNotificationOutbox();
   return cancelled;
+}
+
+/**
+ * Admin Direct Emergency Dispatch: assigns any verified worker to a customer's emergency
+ * (or searching) booking immediately, unlocking contacts for both sides and notifying in real time.
+ */
+export async function adminDispatchEmergencyWorker(params: {
+  adminId: string;
+  bookingId: string;
+  workerProfileId: string;
+  forceAssign?: boolean;
+  adminNote?: string;
+}) {
+  const now = new Date();
+  const matchingCfg = await getMatchingConfig();
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const locked = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "bookings" WHERE "id" = ${params.bookingId} FOR UPDATE
+    `;
+    if (locked.length === 0) {
+      throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
+    }
+
+    const booking = await tx.booking.findUnique({
+      where: { id: params.bookingId },
+      include: {
+        service: true,
+        category: true,
+        matchingSession: true,
+        customer: { select: { id: true, fullName: true, phone: true } },
+      },
+    });
+    if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
+
+    if (
+      ([BookingStatus.COMPLETED, BookingStatus.CLOSED, BookingStatus.CANCELLED] as BookingStatus[]).includes(
+        booking.status
+      )
+    ) {
+      throw new AppError(409, `Cannot dispatch worker for ${booking.status} booking`, 'INVALID_STATE');
+    }
+
+    await tx.$queryRaw`
+      SELECT "id" FROM "worker_profiles" WHERE "id" = ${params.workerProfileId} FOR UPDATE
+    `;
+
+    const worker = await tx.workerProfile.findUnique({
+      where: { id: params.workerProfileId },
+      include: {
+        user: { select: { id: true, fullName: true, phone: true, accountStatus: true } },
+      },
+    });
+    if (!worker) throw new AppError(404, 'Worker profile not found', 'WORKER_NOT_FOUND');
+
+    if (worker.user.accountStatus !== AccountStatus.ACTIVE) {
+      throw new AppError(409, `Worker account is ${worker.user.accountStatus}`, 'WORKER_INACTIVE');
+    }
+
+    if (
+      (worker.isOccupied || worker.activeFastBookingId) &&
+      worker.activeFastBookingId !== booking.id &&
+      !params.forceAssign
+    ) {
+      throw new AppError(
+        409,
+        `${worker.user.fullName} is currently occupied on another active job. Enable Force Dispatch if urgent.`,
+        'WORKER_OCCUPIED'
+      );
+    }
+
+    // If re-assigning from a previous worker, release old worker's occupancy on this booking
+    if (booking.assignedWorkerId && booking.assignedWorkerId !== worker.id) {
+      await tx.workerProfile.updateMany({
+        where: { id: booking.assignedWorkerId, activeFastBookingId: booking.id },
+        data: { isOccupied: false, activeFastBookingId: null },
+      });
+    }
+
+    const distanceKm =
+      worker.latitude != null && worker.longitude != null
+        ? haversineDistanceKm(worker.latitude, worker.longitude, booking.latitude, booking.longitude)
+        : null;
+
+    const commissionPct =
+      (booking.subscriptionSnapshot as any)?.commissionPctDemo ?? 25;
+    const estEarning = Math.max(
+      1,
+      Math.round((booking.baseAmount + booking.requirementsDelta) * (1 - commissionPct / 100))
+    );
+
+    const prevWf = (booking.workflowState as Record<string, unknown> | null) || {};
+    const isEmergency =
+      booking.subStatus === 'emergency_admin_dispatch' ||
+      booking.subStatus === 'emergency_dispatched' ||
+      Boolean(prevWf.isEmergency);
+
+    await tx.workerProfile.update({
+      where: { id: worker.id },
+      data: {
+        isOccupied: true,
+        activeFastBookingId: booking.id,
+      },
+    });
+
+    const savedBooking = await tx.booking.update({
+      where: { id: booking.id },
+      data: {
+        assignedWorkerId: worker.id,
+        status: BookingStatus.ACCEPTED,
+        subStatus: isEmergency ? 'emergency_dispatched' : 'admin_dispatched',
+        assignedAt: now,
+        acceptedAt: now,
+        workerContactUnlocked: true,
+        customerContactUnlocked: true,
+        estimatedDistanceKm: distanceKm,
+        estimatedArrivalNote: buildArrivalDistanceNote(distanceKm),
+        workflowState: {
+          ...prevWf,
+          isEmergency,
+          dispatchedByAdminId: params.adminId,
+          dispatchedAt: now.toISOString(),
+        } as Prisma.InputJsonValue,
+      },
+      include: {
+        service: true,
+        category: true,
+        requiredSkill: true,
+        customer: { select: { id: true, fullName: true, phone: true } },
+        assignedWorker: {
+          include: { user: { select: { id: true, fullName: true, phone: true } } },
+        },
+      },
+    });
+
+    if (booking.matchingSession) {
+      await tx.matchingSession.update({
+        where: { id: booking.matchingSession.id },
+        data: {
+          status: MatchingSessionStatus.MATCHED,
+          endedAt: now,
+          endReason: `Admin directly dispatched ${worker.workerCode}`,
+        },
+      });
+    }
+
+    // Supersede any open requests on other workers and log an ACCEPTED request for the dispatched worker
+    await tx.workerBookingRequest.updateMany({
+      where: {
+        bookingId: booking.id,
+        workerProfileId: { not: worker.id },
+        status: WorkerRequestStatus.PENDING,
+      },
+      data: {
+        status: WorkerRequestStatus.SUPERSEDED,
+        respondedAt: now,
+        responseNote: 'Admin directly dispatched another specialist',
+      },
+    });
+
+    await tx.workerBookingRequest.upsert({
+      where: {
+        bookingId_workerProfileId: {
+          bookingId: booking.id,
+          workerProfileId: worker.id,
+        },
+      },
+      update: {
+        status: WorkerRequestStatus.ACCEPTED,
+        distanceKm,
+        estimatedEarning: estEarning,
+        respondedAt: now,
+        responseNote: params.adminNote || 'Dispatched directly by Admin Operations',
+      },
+      create: {
+        bookingId: booking.id,
+        workerProfileId: worker.id,
+        bookingMode: booking.bookingMode,
+        stageNumber: 1,
+        radiusKm: 0,
+        distanceKm,
+        estimatedEarning: estEarning,
+        status: WorkerRequestStatus.ACCEPTED,
+        expiresAt: new Date(now.getTime() + 60 * 60 * 1000),
+        respondedAt: now,
+        responseNote: params.adminNote || 'Dispatched directly by Admin Operations',
+      },
+    });
+
+    await tx.bookingStatusHistory.create({
+      data: {
+        bookingId: booking.id,
+        fromStatus: booking.status,
+        toStatus: BookingStatus.ACCEPTED,
+        actorId: params.adminId,
+        actorRole: 'ADMIN',
+        note: `Admin directly dispatched ${worker.user.fullName} (${worker.workerCode})${params.adminNote ? ` — ${params.adminNote}` : ''}`,
+      },
+    });
+
+    await enqueueNotificationOutbox(
+      {
+        userId: worker.user.id,
+        bookingId: booking.id,
+        eventType: 'booking:emergency_assigned',
+        room: `worker:${worker.id}`,
+        priority: NotificationPriority.HIGH,
+        title: `${isEmergency ? '🚨 EMERGENCY' : '⚡ ADMIN'} DISPATCH: ${booking.service.name}`,
+        message: `Admin sent you to ${booking.customer.fullName} (${booking.address}). Phone: ${booking.customer.phone}. Start Journey now!`,
+        actionUrl: '/worker/jobs',
+        payload: {
+          bookingId: booking.id,
+          bookingCode: booking.bookingCode,
+          serviceName: booking.service.name,
+          isEmergency,
+          customerName: booking.customer.fullName,
+          customerPhone: booking.customer.phone,
+          address: booking.address,
+          distanceKm,
+        },
+        dedupeKey: `admin_dispatch_worker:${booking.id}:${worker.id}:${now.getTime()}`,
+      },
+      tx
+    );
+
+    await enqueueNotificationOutbox(
+      {
+        userId: booking.customerId,
+        bookingId: booking.id,
+        eventType: 'booking:status_updated',
+        room: `user:${booking.customerId}`,
+        priority: NotificationPriority.HIGH,
+        title: `${isEmergency ? '🚨 Emergency Specialist Dispatched!' : 'Specialist Assigned by Admin!'}`,
+        message: `${worker.user.fullName} (${worker.user.phone || worker.workerCode}) has been dispatched to your location for ${booking.service.name}.`,
+        actionUrl: `/customer/live-tracking/${booking.id}`,
+        payload: {
+          bookingId: booking.id,
+          bookingCode: booking.bookingCode,
+          status: BookingStatus.ACCEPTED,
+          isEmergency,
+          worker: {
+            id: worker.id,
+            name: worker.user.fullName,
+            phone: worker.user.phone,
+            workerCode: worker.workerCode,
+            ratingAvg: worker.ratingAvg,
+          },
+          estimatedDistanceKm: distanceKm,
+          estimatedArrivalNote: savedBooking.estimatedArrivalNote,
+        },
+        dedupeKey: `admin_dispatch_cust:${booking.id}:${worker.id}:${now.getTime()}`,
+      },
+      tx
+    );
+
+    await enqueueNotificationOutbox(
+      {
+        userId: params.adminId,
+        bookingId: booking.id,
+        eventType: 'booking:status_updated',
+        room: 'admin:ops',
+        priority: NotificationPriority.NORMAL,
+        title: 'Admin Dispatch Confirmed',
+        message: `${worker.user.fullName} dispatched for ${booking.bookingCode}`,
+        payload: {
+          bookingId: booking.id,
+          status: BookingStatus.ACCEPTED,
+          isEmergency,
+        },
+        dedupeKey: `admin_dispatch_ops:${booking.id}:${now.getTime()}`,
+        persistInApp: false,
+      },
+      tx
+    );
+
+    void matchingCfg;
+    return savedBooking;
+  });
+
+  await flushNotificationOutbox();
+
+  if (
+    updated.assignedWorker &&
+    updated.assignedWorker.latitude != null &&
+    updated.assignedWorker.longitude != null &&
+    updated.assignedWorker.locationPermissionState !== 'denied' &&
+    updated.assignedWorker.locationPermissionState !== 'unavailable'
+  ) {
+    await broadcastWorkerLocationToActiveBookings(updated.assignedWorker.id, {
+      status: 'LIVE',
+      latitude: updated.assignedWorker.latitude,
+      longitude: updated.assignedWorker.longitude,
+      accuracyMeters: updated.assignedWorker.locationAccuracyM ?? null,
+    }).catch(() => {});
+  }
+
+  return updated;
 }

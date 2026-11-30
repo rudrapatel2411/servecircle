@@ -675,15 +675,23 @@ workerRouter.get(
       status: r.status,
     }));
 
-    const sanitizedAssigned = assignedBookings.map((b) => ({
-      ...b,
-      address: b.customerContactUnlocked ? b.address : maskCustomerArea(b.city, b.address, b.landmark),
-      customer: {
-        id: b.customer.id,
-        fullName: b.customer.fullName,
-        phone: b.customerContactUnlocked ? b.customer.phone : null,
-      },
-    }));
+    const sanitizedAssigned = assignedBookings.map((b) => {
+      const wf = (b.workflowState as Record<string, unknown> | null) || {};
+      return {
+        ...b,
+        isEmergency:
+          b.subStatus === 'emergency_admin_dispatch' ||
+          b.subStatus === 'emergency_dispatched' ||
+          Boolean(wf.isEmergency),
+        emergencyScenario: typeof wf.emergencyScenario === 'string' ? wf.emergencyScenario : null,
+        address: b.customerContactUnlocked ? b.address : maskCustomerArea(b.city, b.address, b.landmark),
+        customer: {
+          id: b.customer.id,
+          fullName: b.customer.fullName,
+          phone: b.customerContactUnlocked ? b.customer.phone : null,
+        },
+      };
+    });
 
     res.json({
       pendingRequests: sanitizedPending,
@@ -744,14 +752,22 @@ workerRouter.post(
   })
 );
 
+const stageLocationSchema = z.object({
+  latitude: z.number().min(-90).max(90).optional(),
+  longitude: z.number().min(-180).max(180).optional(),
+  accuracyMeters: z.number().min(0).max(50000).optional(),
+});
+
 workerRouter.post(
   '/bookings/:id/en-route',
   requireWorkerCapability('canAccessIndependentJobs'),
   asyncHandler(async (req, res) => {
+    const loc = stageLocationSchema.parse(req.body || {});
     const booking = await transitionWorkerArrivalStage({
       workerUserId: req.auth!.userId,
       bookingId: String(req.params.id),
       stage: 'EN_ROUTE',
+      ...loc,
     });
     res.json({ booking });
   })
@@ -761,10 +777,12 @@ workerRouter.post(
   '/bookings/:id/arrived',
   requireWorkerCapability('canAccessIndependentJobs'),
   asyncHandler(async (req, res) => {
+    const loc = stageLocationSchema.parse(req.body || {});
     const booking = await transitionWorkerArrivalStage({
       workerUserId: req.auth!.userId,
       bookingId: String(req.params.id),
       stage: 'ARRIVED',
+      ...loc,
     });
     res.json({ booking });
   })

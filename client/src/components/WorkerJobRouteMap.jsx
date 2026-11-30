@@ -1,18 +1,6 @@
+import { useEffect, useMemo, useState } from 'react';
 import LocationMapPicker from './LocationMapPicker';
-
-function haversineKm(lat1, lng1, lat2, lng2) {
-  if ([lat1, lng1, lat2, lng2].some((v) => typeof v !== 'number' || !Number.isFinite(v))) return null;
-  const R = 6371;
-  const dLat = ((lat2 - lat1) * Math.PI) / 180;
-  const dLng = ((lng2 - lng1) * Math.PI) / 180;
-  const a =
-    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
-    Math.cos((lat1 * Math.PI) / 180) *
-      Math.cos((lat2 * Math.PI) / 180) *
-      Math.sin(dLng / 2) *
-      Math.sin(dLng / 2);
-  return 2 * R * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
+import { computeTrackedWorkerPosition, toFiniteCoord } from '../utils/trackingProgress';
 
 export default function WorkerJobRouteMap({
   customerLat,
@@ -21,45 +9,105 @@ export default function WorkerJobRouteMap({
   workerLng,
   fallbackDistanceKm = null,
   addressLabel = '',
+  jobStatus = '',
+  enRouteAt = null,
+  onRefreshGps,
+  gpsBusy = false,
 }) {
-  const hasCustomer = typeof customerLat === 'number' && typeof customerLng === 'number';
-  const hasWorker = typeof workerLat === 'number' && typeof workerLng === 'number';
-  const distKm =
-    hasCustomer && hasWorker
-      ? haversineKm(workerLat, workerLng, customerLat, customerLng)
-      : fallbackDistanceKm;
-  const etaMin = distKm != null ? Math.max(2, Math.round((distKm / 24) * 60)) : null;
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (jobStatus !== 'EN_ROUTE') return undefined;
+    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [jobStatus]);
+
+  const cLat = toFiniteCoord(customerLat);
+  const cLng = toFiniteCoord(customerLng);
+  const hasCustomer = cLat !== null && cLng !== null;
+
+  const tracked = useMemo(
+    () =>
+      computeTrackedWorkerPosition({
+        status: jobStatus,
+        enRouteAt,
+        customerLat,
+        customerLng,
+        workerLat,
+        workerLng,
+        fallbackDistanceKm,
+        nowMs,
+      }),
+    [jobStatus, enRouteAt, customerLat, customerLng, workerLat, workerLng, fallbackDistanceKm, nowMs]
+  );
+
+  const hasWorker = Boolean(tracked.workerPosition);
+  const displayLat = tracked.workerPosition?.latitude ?? null;
+  const displayLng = tracked.workerPosition?.longitude ?? null;
+  const distKm = tracked.distanceKm;
+  const etaMin = tracked.etaMin;
 
   if (!hasCustomer) return null;
 
   const mapsUrl = hasWorker
-    ? `https://www.google.com/maps/dir/?api=1&origin=${workerLat},${workerLng}&destination=${customerLat},${customerLng}&travelmode=driving`
-    : `https://www.google.com/maps/search/?api=1&query=${customerLat},${customerLng}`;
+    ? `https://www.google.com/maps/dir/?api=1&origin=${displayLat},${displayLng}&destination=${cLat},${cLng}&travelmode=driving`
+    : `https://www.google.com/maps/search/?api=1&query=${cLat},${cLng}`;
+
+  const statusHeading = tracked.atDoorstep
+    ? `Arrived at Customer Location · 0.00 km`
+    : distKm != null
+    ? `${distKm.toFixed(2)} km away · ETA ~${etaMin} min${tracked.stageNote ? ` (${tracked.stageNote})` : ''}`
+    : 'Customer Pin';
 
   return (
     <div style={{ marginTop: '10px', marginBottom: '10px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '6px', fontSize: '0.82rem' }}>
-        <div style={{ fontWeight: 700, color: '#1e3a8a' }}>
-          {distKm != null ? `${distKm.toFixed(2)} km away · ETA ~${etaMin} min` : 'Customer Pin'}
+        <div style={{ fontWeight: 700, color: tracked.atDoorstep ? '#15803d' : '#1e3a8a' }}>
+          {statusHeading}
           {addressLabel ? ` · ${addressLabel}` : ''}
         </div>
-        <a
-          href={mapsUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="btn btn-outline btn-sm"
-          style={{ textDecoration: 'none' }}
-        >
-          Open in Google Maps ↗
-        </a>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
+          {onRefreshGps && (
+            <button
+              type="button"
+              onClick={onRefreshGps}
+              disabled={gpsBusy}
+              className="btn btn-outline btn-sm"
+            >
+              {gpsBusy ? 'Updating GPS...' : hasWorker ? 'Refresh My GPS' : 'Share My GPS on Map'}
+            </button>
+          )}
+          <a
+            href={mapsUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="btn btn-outline btn-sm"
+            style={{ textDecoration: 'none' }}
+          >
+            Open in Google Maps ↗
+          </a>
+        </div>
       </div>
+      {!hasWorker && (
+        <div style={{ marginBottom: '6px', padding: '6px 10px', borderRadius: '8px', background: '#fffbeb', border: '1px solid #fde68a', fontSize: '0.78rem', color: '#92400e', fontWeight: 600 }}>
+          Worker pin not locked yet — allow browser location or click &quot;Share My GPS on Map&quot; so both pins appear.
+        </div>
+      )}
       <LocationMapPicker
-        latitude={customerLat}
-        longitude={customerLng}
-        workerLocation={hasWorker ? { latitude: workerLat, longitude: workerLng } : null}
-        height="190px"
+        latitude={cLat}
+        longitude={cLng}
+        workerLocation={tracked.workerPosition}
+        height="210px"
         interactive={false}
-        showRouteLine={hasWorker}
+        showRouteLine={hasWorker && !tracked.atDoorstep}
+        customerLabel="Customer Location"
+        workerLabel={
+          ['IN_PROGRESS', 'OTP_VERIFIED'].includes(jobStatus)
+            ? 'You (Working Here)'
+            : jobStatus === 'ARRIVED'
+            ? 'You (At Doorstep)'
+            : 'You (Worker)'
+        }
       />
     </div>
   );

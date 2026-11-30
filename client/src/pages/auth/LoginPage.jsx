@@ -51,6 +51,21 @@ const WORKER_OPTIONS = [
   { num: 19, service: 'Events Hub', email: 'eventshub.worker@gmail.com', password: 'worker123' },
 ];
 
+const JUNIOR_WORKER_OPTIONS = [
+  { num: 1, name: 'Rohan Parmar', skill: 'Plumber', area: 'Satellite', email: 'plumber.jr1@gmail.com', password: 'worker123' },
+  { num: 2, name: 'Deepak Makwana', skill: 'Plumber', area: 'Bopal', email: 'plumber.jr2@gmail.com', password: 'worker123' },
+  { num: 3, name: 'Kishan Prajapati', skill: 'Electrician', area: 'Vastrapur', email: 'electrician.jr1@gmail.com', password: 'worker123' },
+  { num: 4, name: 'Harshil Rathod', skill: 'Electrician', area: 'Navrangpura', email: 'electrician.jr2@gmail.com', password: 'worker123' },
+  { num: 5, name: 'Nikhil Gohil', skill: 'AC Technician', area: 'Prahlad Nagar', email: 'ac.jr1@gmail.com', password: 'worker123' },
+  { num: 6, name: 'Chirag Jadeja', skill: 'AC Technician', area: 'Thaltej', email: 'ac.jr2@gmail.com', password: 'worker123' },
+  { num: 7, name: 'Mahesh Panchal', skill: 'Carpenter', area: 'Gota', email: 'carpenter.jr1@gmail.com', password: 'worker123' },
+  { num: 8, name: 'Prakash Suthar', skill: 'Carpenter', area: 'Bodakdev', email: 'carpenter.jr2@gmail.com', password: 'worker123' },
+  { num: 9, name: 'Sanjay Vaghela', skill: 'Painter', area: 'Maninagar', email: 'painter.jr1@gmail.com', password: 'worker123' },
+  { num: 10, name: 'Rakesh Baria', skill: 'Painter', area: 'Chandkheda', email: 'painter.jr2@gmail.com', password: 'worker123' },
+  { num: 11, name: 'Bhavesh Solanki', skill: 'Mason Construction', area: 'Nikol', email: 'mason.jr1@gmail.com', password: 'worker123' },
+  { num: 12, name: 'Jignesh Thakor', skill: 'Mason Construction', area: 'Naroda', email: 'mason.jr2@gmail.com', password: 'worker123' },
+];
+
 const ADMIN_OPTION = { name: 'Admin System', email: 'admin2@gmail.com', password: 'Admin@123' };
 const B2B_OPTION = { name: 'Green Valley Manager', email: 'b2b@gmail.com', password: 'B2B@123' };
 
@@ -67,7 +82,9 @@ const LoginPage = () => {
   const [email, setEmail] = useState(CUSTOMER_OPTIONS[0].email);
   const [password, setPassword] = useState(CUSTOMER_OPTIONS[0].password);
   const [showPassword, setShowPassword] = useState(false);
+  const [workerTier, setWorkerTier] = useState('senior');
   const [selectedWorkerId, setSelectedWorkerId] = useState(WORKER_OPTIONS[0].email);
+  const [selectedJuniorWorkerId, setSelectedJuniorWorkerId] = useState(JUNIOR_WORKER_OPTIONS[0].email);
   const [selectedCustomerId, setSelectedCustomerId] = useState(CUSTOMER_OPTIONS[0].email);
 
   const [error, setError] = useState('');
@@ -89,7 +106,10 @@ const LoginPage = () => {
       setEmail(c.email);
       setPassword(c.password);
     } else if (panelRole === 'worker') {
-      const w = WORKER_OPTIONS.find((item) => item.email === selectedWorkerId) || WORKER_OPTIONS[0];
+      const isJunior = workerTier === 'junior';
+      const list = isJunior ? JUNIOR_WORKER_OPTIONS : WORKER_OPTIONS;
+      const selectedId = isJunior ? selectedJuniorWorkerId : selectedWorkerId;
+      const w = list.find((item) => item.email === selectedId) || list[0];
       setEmail(w.email);
       setPassword(w.password);
     } else if (panelRole === 'admin') {
@@ -111,10 +131,26 @@ const LoginPage = () => {
     }
   };
 
-  const handleWorkerOptionChange = (selectedEmail) => {
-    setSelectedWorkerId(selectedEmail);
+  const handleWorkerTierChange = (tier) => {
+    setWorkerTier(tier);
     setError('');
-    const item = WORKER_OPTIONS.find((w) => w.email === selectedEmail);
+    const list = tier === 'junior' ? JUNIOR_WORKER_OPTIONS : WORKER_OPTIONS;
+    const targetEmail = tier === 'junior' ? selectedJuniorWorkerId : selectedWorkerId;
+    const item = list.find((w) => w.email === targetEmail) || list[0];
+    setEmail(item.email);
+    setPassword(item.password);
+  };
+
+  const handleWorkerOptionChange = (selectedEmail, tier = workerTier) => {
+    setWorkerTier(tier);
+    if (tier === 'junior') {
+      setSelectedJuniorWorkerId(selectedEmail);
+    } else {
+      setSelectedWorkerId(selectedEmail);
+    }
+    setError('');
+    const list = tier === 'junior' ? JUNIOR_WORKER_OPTIONS : WORKER_OPTIONS;
+    const item = list.find((w) => w.email === selectedEmail);
     if (item) {
       setEmail(item.email);
       setPassword(item.password);
@@ -298,21 +334,51 @@ const LoginPage = () => {
                 <>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                     <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--sc-dark-accent, #1E40AF)' }}>
-                      Select Worker Domain (All 19 Services):
+                      {workerTier === 'junior' ? 'Select Junior Worker (12 Home Repairs):' : 'Select Senior Worker (19 Services):'}
                     </span>
                     <span style={{ fontSize: '0.72rem', color: 'var(--sc-text-secondary, #6B665C)', fontWeight: 600 }}>
                       Pass: <code style={{ color: 'var(--sc-primary-accent, #536D57)', fontWeight: 700 }}>worker123</code>
                     </span>
                   </div>
+                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', marginBottom: '8px' }}>
+                    {[
+                      { id: 'senior', label: 'Senior Workers (19)' },
+                      { id: 'junior', label: 'Junior Workers (12)' },
+                    ].map((tierOption) => {
+                      const active = workerTier === tierOption.id;
+                      return (
+                        <button
+                          key={tierOption.id}
+                          type="button"
+                          onClick={() => handleWorkerTierChange(tierOption.id)}
+                          style={{
+                            padding: '6px 10px',
+                            borderRadius: '8px',
+                            fontSize: '0.75rem',
+                            fontWeight: 700,
+                            cursor: 'pointer',
+                            border: `1px solid ${active ? 'var(--sc-dark-accent, #1E40AF)' : 'var(--sc-surface-secondary, #E2E8F0)'}`,
+                            background: active ? 'var(--sc-dark-accent, #1E40AF)' : '#FFFFFF',
+                            color: active ? '#FFFFFF' : 'var(--sc-text-secondary, #6B665C)',
+                            transition: 'all 0.15s ease',
+                          }}
+                        >
+                          {tierOption.label}
+                        </button>
+                      );
+                    })}
+                  </div>
                   <select
                     className="input-field"
                     value={email}
-                    onChange={(e) => handleWorkerOptionChange(e.target.value)}
+                    onChange={(e) => handleWorkerOptionChange(e.target.value, workerTier)}
                     style={{ background: '#FFFFFF', fontWeight: 600, fontSize: '0.82rem', borderColor: 'var(--sc-surface-secondary, #E2E8F0)', borderRadius: '10px' }}
                   >
-                    {WORKER_OPTIONS.map((w) => (
+                    {(workerTier === 'junior' ? JUNIOR_WORKER_OPTIONS : WORKER_OPTIONS).map((w) => (
                       <option key={w.email} value={w.email}>
-                        {w.num}. {w.service} — {w.email}
+                        {workerTier === 'junior'
+                          ? `${w.num}. ${w.name} (${w.skill} · ${w.area}) — ${w.email}`
+                          : `${w.num}. ${w.service} — ${w.email}`}
                       </option>
                     ))}
                   </select>
@@ -519,17 +585,50 @@ const LoginPage = () => {
 
           {role === 'worker' && (
             <div>
-              <h2 className="auth-side-title">19 Worker Services Network</h2>
-              <p style={{ fontSize: '0.82rem', color: 'var(--sc-text-secondary, #6B665C)', marginBottom: '12px' }}>
-                Direct access for all 19 service domains (Password: <code style={{ color: 'var(--sc-primary-accent, #536D57)', fontWeight: 800 }}>worker123</code>):
+              <h2 className="auth-side-title">
+                {workerTier === 'junior' ? '12 Home Repairs Junior Workers' : '19 Senior Worker Services Network'}
+              </h2>
+              <p style={{ fontSize: '0.82rem', color: 'var(--sc-text-secondary, #6B665C)', marginBottom: '10px' }}>
+                {workerTier === 'junior'
+                  ? 'Direct access for 12 Junior apprentice accounts (Password: '
+                  : 'Direct access for all 19 Senior service domains (Password: '}
+                <code style={{ color: 'var(--sc-primary-accent, #536D57)', fontWeight: 800 }}>worker123</code>):
               </p>
-              <div style={{ maxHeight: '350px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px', paddingRight: '4px' }}>
-                {WORKER_OPTIONS.map((w) => {
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', marginBottom: '10px' }}>
+                {[
+                  { id: 'senior', label: 'Senior (19)' },
+                  { id: 'junior', label: 'Junior (12)' },
+                ].map((tierOption) => {
+                  const active = workerTier === tierOption.id;
+                  return (
+                    <button
+                      key={tierOption.id}
+                      type="button"
+                      onClick={() => handleWorkerTierChange(tierOption.id)}
+                      style={{
+                        padding: '6px 10px',
+                        borderRadius: '8px',
+                        fontSize: '0.75rem',
+                        fontWeight: 700,
+                        cursor: 'pointer',
+                        border: `1px solid ${active ? 'var(--sc-dark-accent, #1E40AF)' : 'var(--sc-surface-secondary, #E2E8F0)'}`,
+                        background: active ? 'var(--sc-dark-accent, #1E40AF)' : '#FFFFFF',
+                        color: active ? '#FFFFFF' : 'var(--sc-text-secondary, #6B665C)',
+                        transition: 'all 0.15s ease',
+                      }}
+                    >
+                      {tierOption.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <div style={{ maxHeight: '320px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px', paddingRight: '4px' }}>
+                {(workerTier === 'junior' ? JUNIOR_WORKER_OPTIONS : WORKER_OPTIONS).map((w) => {
                   const active = email === w.email;
                   return (
                     <div
                       key={w.email}
-                      onClick={() => handleWorkerOptionChange(w.email)}
+                      onClick={() => handleWorkerOptionChange(w.email, workerTier)}
                       style={{
                         padding: '8px 12px',
                         borderRadius: '10px',
@@ -544,7 +643,14 @@ const LoginPage = () => {
                       }}
                     >
                       <div>
-                        <strong style={{ color: 'var(--sc-dark-accent, #1E40AF)' }}>{w.num}. {w.service}</strong>
+                        <strong style={{ color: 'var(--sc-dark-accent, #1E40AF)' }}>
+                          {workerTier === 'junior' ? `${w.num}. ${w.name}` : `${w.num}. ${w.service}`}
+                        </strong>
+                        {workerTier === 'junior' && (
+                          <span style={{ display: 'block', fontSize: '0.7rem', color: 'var(--sc-primary-accent, #536D57)', fontWeight: 600 }}>
+                            {w.skill} · {w.area}
+                          </span>
+                        )}
                         <span style={{ display: 'block', fontSize: '0.7rem', color: 'var(--sc-text-secondary, #6B665C)', fontFamily: 'monospace' }}>{w.email}</span>
                       </div>
                       {active && <HiOutlineCheckCircle style={{ color: 'var(--sc-dark-accent, #1E40AF)', fontSize: '1.05rem' }} />}

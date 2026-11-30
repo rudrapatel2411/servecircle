@@ -23,6 +23,7 @@ import {
   fetchWorkerJobsBundle,
   rateCustomer,
   respondToJobRequest,
+  sendWorkerHeartbeat,
   submitQuoteRevision,
   updateWorkerJobStatus,
   updateWorkerWorkflowState,
@@ -30,6 +31,7 @@ import {
   verifyWorkerOtp,
 } from './workerApi';
 import { subscribeRealtimeEvent } from '../../utils/realtimeClient';
+import { getSmartBrowserLocation } from '../../utils/geolocationHelper';
 import { formatDate, formatInr } from './workerHelpers';
 import { getWorkerCategory } from '../../utils/workerCategoryHelper';
 import { getQuotationPresetsForJob } from '../../utils/quotationPresets';
@@ -87,6 +89,8 @@ const WorkerJobs = () => {
   const [quoteForms, setQuoteForms] = useState({});
   const [completionNotes, setCompletionNotes] = useState({});
   const [customerRatings, setCustomerRatings] = useState({});
+  const [liveWorkerCoords, setLiveWorkerCoords] = useState(null);
+  const [gpsRefreshing, setGpsRefreshing] = useState(false);
 
   const showToast = (msg) => {
     setToast(msg);
@@ -103,6 +107,22 @@ const WorkerJobs = () => {
         supervisedJobs: res.supervisedJobs || [],
         presence: res.presence || null,
       });
+      if (
+        res.presence?.latitude != null &&
+        res.presence?.longitude != null &&
+        res.presence?.locationPermissionState !== 'denied'
+      ) {
+        setLiveWorkerCoords((prev) =>
+          prev?.ts && res.presence?.locationUpdatedAt && prev.ts > new Date(res.presence.locationUpdatedAt).getTime()
+            ? prev
+            : {
+                latitude: Number(res.presence.latitude),
+                longitude: Number(res.presence.longitude),
+                accuracyMeters: res.presence.locationAccuracyM ?? null,
+                ts: res.presence.locationUpdatedAt ? new Date(res.presence.locationUpdatedAt).getTime() : Date.now(),
+              }
+        );
+      }
     } catch (err) {
       showToast(err.message || 'Could not load worker jobs');
     } finally {
@@ -110,13 +130,64 @@ const WorkerJobs = () => {
     }
   };
 
+  const refreshWorkerGps = async ({ silent = false } = {}) => {
+    if (!token) return null;
+    if (!silent) setGpsRefreshing(true);
+    try {
+      const loc = await getSmartBrowserLocation();
+      const next = {
+        latitude: loc.latitude,
+        longitude: loc.longitude,
+        accuracyMeters: loc.accuracyMeters,
+        ts: Date.now(),
+      };
+      setLiveWorkerCoords(next);
+      window.dispatchEvent(
+        new CustomEvent('servecircle:worker-gps-updated', {
+          detail: {
+            permission: 'granted',
+            lat: loc.latitude,
+            lng: loc.longitude,
+            accuracyM: loc.accuracyMeters,
+            updatedAt: new Date(next.ts).toISOString(),
+          },
+        })
+      );
+      await sendWorkerHeartbeat(token, {
+        latitude: loc.latitude,
+        longitude: loc.longitude,
+        accuracyMeters: loc.accuracyMeters,
+        locationPermissionState: 'granted',
+      }).catch(() => {});
+      if (!silent) showToast('Live GPS location synced on map.');
+      return next;
+    } catch (err) {
+      if (!silent) showToast(err?.message || 'Unable to detect browser GPS location.');
+      return null;
+    } finally {
+      if (!silent) setGpsRefreshing(false);
+    }
+  };
+
   useEffect(() => {
     loadJobs();
     const refresh = () => loadJobs();
+    const onGpsUpdate = (e) => {
+      if (e.detail?.lat != null && e.detail?.lng != null) {
+        setLiveWorkerCoords({
+          latitude: Number(e.detail.lat),
+          longitude: Number(e.detail.lng),
+          accuracyMeters: e.detail.accuracyM ?? null,
+          ts: Date.now(),
+        });
+      }
+    };
     window.addEventListener('servecircle:worker-job-updated', refresh);
+    window.addEventListener('servecircle:worker-gps-updated', onGpsUpdate);
     const unsubs = [
       'booking:fast_request',
       'booking:advance_request',
+      'booking:emergency_assigned',
       'booking:request_removed',
       'booking:status_updated',
       'booking:quote_decided',
@@ -125,6 +196,7 @@ const WorkerJobs = () => {
 
     return () => {
       window.removeEventListener('servecircle:worker-job-updated', refresh);
+      window.removeEventListener('servecircle:worker-gps-updated', onGpsUpdate);
       unsubs.forEach((u) => u());
     };
   }, [token]);
@@ -134,6 +206,42 @@ const WorkerJobs = () => {
     try {
       await fn();
       await loadJobs();
+      window.dispatchEvent(new CustomEvent('servecircle:worker-job-updated'));
+      if (msg) showToast(msg);
+    } catch (err) {
+      showToast(err.message || 'Operation failed');
+    } finally {
+      setBusyId('');
+    }
+  };
+
+  const advanceTravelStage = async (jobId, stage, msg) => {
+    setBusyId(jobId);
+    try {
+      let coords = liveWorkerCoords;
+      try {
+        const fresh = await getSmartBrowserLocation();
+        coords = {
+          latitude: fresh.latitude,
+          longitude: fresh.longitude,
+          accuracyMeters: fresh.accuracyMeters,
+          ts: Date.now(),
+        };
+        setLiveWorkerCoords(coords);
+      } catch {
+        // Fallback to last known coords cleanly if browser GPS times out
+      }
+      const gpsPayload =
+        coords && Number.isFinite(coords.latitude) && Number.isFinite(coords.longitude)
+          ? {
+              latitude: coords.latitude,
+              longitude: coords.longitude,
+              ...(typeof coords.accuracyMeters === 'number' ? { accuracyMeters: coords.accuracyMeters } : {}),
+            }
+          : {};
+      await updateWorkerJobStatus(token, jobId, stage, gpsPayload);
+      await loadJobs();
+      window.dispatchEvent(new CustomEvent('servecircle:worker-job-updated'));
       if (msg) showToast(msg);
     } catch (err) {
       showToast(err.message || 'Operation failed');
@@ -149,6 +257,13 @@ const WorkerJobs = () => {
       ),
     [bundle.jobs]
   );
+
+  useEffect(() => {
+    if (!token || activeJobs.length === 0) return;
+    if (liveWorkerCoords?.latitude == null || liveWorkerCoords?.longitude == null) {
+      refreshWorkerGps({ silent: true });
+    }
+  }, [token, activeJobs.length]);
 
   const completedJobs = useMemo(
     () => (bundle.jobs || []).filter((j) => ['COMPLETED', 'CLOSED'].includes(j.status)),
@@ -351,7 +466,8 @@ const WorkerJobs = () => {
                 <div key={job.id} className="glass" style={{ padding: '22px', borderRadius: '22px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
                     <div>
-                      <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--blue)' }}>
+                      <span style={{ fontSize: '0.78rem', fontWeight: 700, color: job.isEmergency ? '#b91c1c' : 'var(--blue)' }}>
+                        {job.isEmergency ? '🚨 ADMIN EMERGENCY DISPATCH · ' : ''}
                         {job.bookingCode} · {job.bookingMode} · {job.category?.name}
                       </span>
                       <h3 style={{ margin: '4px 0 0' }}>{job.service?.name}</h3>
@@ -379,14 +495,18 @@ const WorkerJobs = () => {
                     </div>
                   </div>
 
-                  {['ACCEPTED', 'CONFIRMED', 'ASSIGNED', 'EN_ROUTE', 'ARRIVED'].includes(job.status) && (
+                  {['ACCEPTED', 'CONFIRMED', 'ASSIGNED', 'EN_ROUTE', 'ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS'].includes(job.status) && (
                     <WorkerJobRouteMap
                       customerLat={job.latitude}
                       customerLng={job.longitude}
-                      workerLat={bundle.presence?.latitude}
-                      workerLng={bundle.presence?.longitude}
+                      workerLat={liveWorkerCoords?.latitude ?? bundle.presence?.latitude}
+                      workerLng={liveWorkerCoords?.longitude ?? bundle.presence?.longitude}
                       fallbackDistanceKm={job.estimatedDistanceKm}
                       addressLabel={job.address}
+                      jobStatus={job.status}
+                      enRouteAt={job.enRouteAt}
+                      onRefreshGps={() => refreshWorkerGps({ silent: false })}
+                      gpsBusy={gpsRefreshing}
                     />
                   )}
 
@@ -397,7 +517,7 @@ const WorkerJobs = () => {
                         type="button"
                         className="btn btn-primary btn-sm"
                         disabled={busyId === job.id}
-                        onClick={() => runAction(job.id, () => updateWorkerJobStatus(token, job.id, 'EN_ROUTE'), 'Journey started (En Route).')}
+                        onClick={() => advanceTravelStage(job.id, 'EN_ROUTE', 'Journey started (En Route).')}
                       >
                         Ready to Go — Start Journey
                       </button>
@@ -406,7 +526,7 @@ const WorkerJobs = () => {
                         className="btn btn-outline btn-sm"
                         disabled={busyId === job.id}
                         onClick={() =>
-                          runAction(job.id, () => updateWorkerJobStatus(token, job.id, 'ARRIVED'), 'Marked Arrived — OTP sent to customer.')
+                          advanceTravelStage(job.id, 'ARRIVED', 'Marked Arrived — OTP sent to customer.')
                         }
                       >
                         Mark Arrived
@@ -421,7 +541,7 @@ const WorkerJobs = () => {
                         className="btn btn-primary btn-sm"
                         disabled={busyId === job.id}
                         onClick={() =>
-                          runAction(job.id, () => updateWorkerJobStatus(token, job.id, 'ARRIVED'), 'Marked Arrived — ask customer for Service OTP.')
+                          advanceTravelStage(job.id, 'ARRIVED', 'Marked Arrived — ask customer for Service OTP.')
                         }
                       >
                         Mark Arrived (Send Start OTP)

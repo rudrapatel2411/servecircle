@@ -132,6 +132,7 @@ export async function evaluateServiceEligibility(
     requirementsDelta?: number;
     requestedMode?: BookingMode;
     preferredWorkerLevel?: WorkerLevel | null;
+    isEmergency?: boolean;
   },
   db: DbClient = prisma
 ): Promise<EvaluatedBookingQuote> {
@@ -162,8 +163,11 @@ export async function evaluateServiceEligibility(
     },
   });
 
-  const canAccessService = override ? override.canAccessService : true;
-  const allowFast = canAccessService
+  const isEmergencyBypass = Boolean(params.isEmergency);
+  const canAccessService = isEmergencyBypass ? true : override ? override.canAccessService : true;
+  const allowFast = isEmergencyBypass
+    ? true
+    : canAccessService
     ? override
       ? override.allowFast
       : plan.defaultAllowFast && service.allowFast

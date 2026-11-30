@@ -168,12 +168,29 @@ export default function WorkerFastPopupOverlay() {
       }
     });
 
+    const unsubEmergency = subscribeRealtimeEvent('booking:emergency_assigned', (payload) => {
+      if (!payload?.bookingId) return;
+      playAlertSound('URGENT');
+      triggerAlertVibration('URGENT');
+      showBrowserNotification(
+        `🚨 Admin Emergency Dispatch: ${payload.serviceName || 'Urgent Job'}`,
+        `${payload.customerName || 'Customer'} (${payload.address || ''})`,
+        () => navigate('/worker/jobs')
+      );
+      showNotice(
+        `🚨 Admin Dispatched ${payload.serviceName || 'Emergency Job'} (${payload.bookingCode || ''}) — Open Active Jobs!`
+      );
+      syncBundle();
+      window.dispatchEvent(new CustomEvent('servecircle:worker-job-updated'));
+    });
+
     return () => {
       window.removeEventListener('servecircle:duty-changed', onDutyEvt);
       window.removeEventListener('servecircle:worker-job-updated', syncBundle);
       unsubSync();
       unsubNew();
       unsubRemoved();
+      unsubEmergency();
     };
   }, [token, canOperate]);
 
@@ -251,10 +268,19 @@ export default function WorkerFastPopupOverlay() {
         // On laptop high-accuracy timeout/unavailable, try standard Wi-Fi location before marking unavailable
         navigator.geolocation.getCurrentPosition(
           (pos) => transmitLocation(pos.coords),
-          () => {
-            setGpsWarning('Device location temporarily unavailable — retrying...');
-            window.dispatchEvent(new CustomEvent('servecircle:worker-gps-updated', { detail: { permission: 'unavailable' } }));
-            sendWorkerHeartbeat(token, { locationPermissionState: 'unavailable' }).catch(() => {});
+          (fallbackErr) => {
+            if (fallbackErr?.code === 1) {
+              setGpsWarning('GPS permission revoked — unavailable for new FAST jobs until re-enabled.');
+              window.dispatchEvent(new CustomEvent('servecircle:worker-gps-updated', { detail: { permission: 'denied' } }));
+              sendWorkerHeartbeat(token, { locationPermissionState: 'denied' }).catch(() => {});
+              return;
+            }
+            setGpsWarning('Device location temporarily slow — keeping last known GPS...');
+            // Do not wipe active worker pin from customer map on transient timeout when we already have a GPS fix
+            if (lastSentGpsRef.current.lat === null && fallbackErr?.code === 2) {
+              window.dispatchEvent(new CustomEvent('servecircle:worker-gps-updated', { detail: { permission: 'unavailable' } }));
+              sendWorkerHeartbeat(token, { locationPermissionState: 'unavailable' }).catch(() => {});
+            }
           },
           { enableHighAccuracy: false, maximumAge: 60000, timeout: 8000 }
         );

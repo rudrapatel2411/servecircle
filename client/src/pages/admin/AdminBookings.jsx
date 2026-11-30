@@ -11,6 +11,7 @@ import {
 } from 'react-icons/hi2';
 import {
   cancelCustomerBooking,
+  dispatchWorkerToBooking,
   fetchAdminBookingDetail,
   fetchAdminBookings,
   fetchAdminCatalogConfig,
@@ -24,7 +25,8 @@ import {
   updateAdminServiceConfig,
   upsertAdminPlanEntitlement,
 } from '../../utils/bookingApi';
-import { subscribeRealtimeEvent } from '../../utils/realtimeClient';
+import { playAlertSound, subscribeRealtimeEvent, triggerAlertVibration } from '../../utils/realtimeClient';
+import LocationMapPicker from '../../components/LocationMapPicker';
 import Pagination from '../../components/Pagination';
 import '../Dashboard.css';
 import './AdminPages.css';
@@ -37,6 +39,9 @@ const AdminBookings = () => {
   // Tab 1: Bookings & Matching Diagnostics
   const [statusFilter, setStatusFilter] = useState('ALL');
   const [modeFilter, setModeFilter] = useState('ALL');
+  const [emergencyOnly, setEmergencyOnly] = useState(false);
+  const [showAllWorkersInDetail, setShowAllWorkersInDetail] = useState(false);
+  const [dispatchingWorkerId, setDispatchingWorkerId] = useState('');
   const [search, setSearch] = useState('');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(10);
@@ -69,6 +74,7 @@ const AdminBookings = () => {
     fetchAdminBookings({
       status: statusFilter,
       bookingMode: modeFilter,
+      isEmergency: emergencyOnly,
       search: search.trim() || undefined,
     })
       .then(setBookings)
@@ -78,14 +84,53 @@ const AdminBookings = () => {
 
   useEffect(() => {
     loadBookings();
-  }, [statusFilter, modeFilter]);
+  }, [statusFilter, modeFilter, emergencyOnly]);
 
   useEffect(() => {
-    const unsub = subscribeRealtimeEvent('booking:status_updated', () => {
+    const u1 = subscribeRealtimeEvent('booking:status_updated', () => {
       if (activeSection === 'bookings') loadBookings();
     });
-    return () => unsub();
+    const u2 = subscribeRealtimeEvent('booking:emergency_request', (p) => {
+      playAlertSound('URGENT');
+      triggerAlertVibration('URGENT');
+      showNotice(`🚨 NEW EMERGENCY REQUEST: ${p?.emergencyScenario || p?.serviceName || p?.bookingCode || ''}`);
+      loadBookings();
+    });
+    return () => {
+      u1();
+      u2();
+    };
   }, [activeSection]);
+
+  const openAndInspectBooking = async (bookingId) => {
+    setExpandedId(bookingId);
+    setDetailBundle(null);
+    setShowAllWorkersInDetail(false);
+    try {
+      const detail = await fetchAdminBookingDetail(bookingId);
+      setDetailBundle(detail);
+    } catch (err) {
+      showNotice(err.message || 'Could not load booking diagnostics');
+    }
+  };
+
+  const handleDispatchWorker = async (bookingId, worker, forceAssign = false) => {
+    setDispatchingWorkerId(worker.workerProfileId);
+    try {
+      await dispatchWorkerToBooking(bookingId, {
+        workerProfileId: worker.workerProfileId,
+        forceAssign,
+        adminNote: `Direct dispatch by Admin (${worker.fullName})`,
+      });
+      showNotice(`Dispatched ${worker.fullName} (${worker.workerCode}) directly to customer!`);
+      await loadBookings();
+      setDetailBundle(await fetchAdminBookingDetail(bookingId));
+    } catch (err) {
+      showNotice(err.message || 'Failed to dispatch worker');
+    } finally {
+      setDispatchingWorkerId('');
+    }
+  };
 
   const handleExpandBooking = async (bookingId) => {
     if (expandedId === bookingId) {
@@ -187,6 +232,67 @@ const AdminBookings = () => {
       {/* SECTION 1: Bookings & Matching Diagnostics */}
       {activeSection === 'bookings' && (
         <>
+          {bookings.some((b) => b.isEmergency && b.status === 'SEARCHING') && (
+            <div
+              className="card"
+              style={{
+                padding: '16px 20px',
+                marginBottom: '16px',
+                background: '#fef2f2',
+                border: '1.5px solid #fca5a5',
+                borderRadius: '16px',
+              }}
+            >
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+                <strong style={{ color: '#991b1b', fontSize: '0.96rem' }}>
+                  🚨 Live Emergency Dispatch Queue ({bookings.filter((b) => b.isEmergency && b.status === 'SEARCHING').length} awaiting worker)
+                </strong>
+                <span style={{ fontSize: '0.78rem', color: '#7f1d1d' }}>
+                  Select a request below to inspect live nearby workers & dispatch directly
+                </span>
+              </div>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '10px' }}>
+                {bookings
+                  .filter((b) => b.isEmergency && b.status === 'SEARCHING')
+                  .map((eb) => (
+                    <div
+                      key={eb.id}
+                      style={{
+                        background: '#ffffff',
+                        border: '1px solid #fecaca',
+                        borderRadius: '12px',
+                        padding: '12px 14px',
+                        display: 'flex',
+                        justifyContent: 'space-between',
+                        alignItems: 'center',
+                        gap: '10px',
+                      }}
+                    >
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 800, color: '#b91c1c', fontSize: '0.84rem' }}>
+                          {eb.bookingCode} · {eb.emergencyScenario || eb.service?.name}
+                        </div>
+                        <div style={{ fontSize: '0.78rem', color: '#334155', marginTop: '2px' }}>
+                          <strong>{eb.customer?.fullName}</strong> {eb.customer?.phone ? `· ${eb.customer.phone}` : ''}
+                        </div>
+                        <div style={{ fontSize: '0.74rem', color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                          {eb.address}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="btn btn-primary btn-sm"
+                        style={{ background: '#dc2626', borderColor: '#dc2626', whiteSpace: 'nowrap' }}
+                        onClick={() => openAndInspectBooking(eb.id)}
+                      >
+                        Dispatch Worker
+                      </button>
+                    </div>
+                  ))}
+              </div>
+            </div>
+          )}
+
           <div className="admin-toolbar" style={{ flexWrap: 'wrap' }}>
             <div className="search-input-wrap">
               <HiOutlineMagnifyingGlass className="search-icon" />
@@ -203,6 +309,17 @@ const AdminBookings = () => {
             </div>
             <div className="filter-group">
               <HiOutlineFunnel />
+              <button
+                type="button"
+                className={`btn btn-sm ${emergencyOnly ? 'btn-primary' : 'btn-outline'}`}
+                style={emergencyOnly ? { background: '#dc2626', borderColor: '#dc2626' } : { color: '#b91c1c', borderColor: '#fca5a5' }}
+                onClick={() => {
+                  setEmergencyOnly((v) => !v);
+                  setCurrentPage(1);
+                }}
+              >
+                🚨 Emergency Only
+              </button>
               <select className="filter-select" value={modeFilter} onChange={(e) => setModeFilter(e.target.value)}>
                 <option value="ALL">All Modes</option>
                 <option value="FAST">FAST</option>
@@ -239,8 +356,15 @@ const AdminBookings = () => {
                 {!loadingBookings &&
                   filteredBookings.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((b) => (
                     <Fragment key={b.id}>
-                      <tr className={expandedId === b.id ? 'row-expanded' : ''}>
-                        <td><strong>{b.bookingCode}</strong></td>
+                      <tr className={expandedId === b.id ? 'row-expanded' : ''} style={b.isEmergency ? { background: '#fff5f5' } : undefined}>
+                        <td>
+                          <strong>{b.bookingCode}</strong>
+                          {b.isEmergency && (
+                            <div style={{ fontSize: '0.68rem', fontWeight: 800, color: '#dc2626' }}>
+                              🚨 EMERGENCY
+                            </div>
+                          )}
+                        </td>
                         <td>
                           {b.bookingMode}
                           <div style={{ fontSize: '0.72rem', color: '#64748b' }}>
@@ -271,8 +395,17 @@ const AdminBookings = () => {
                             ) : (
                               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '0.84rem' }}>
                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
+                                  <div>
+                                    <strong>Customer:</strong> {detailBundle.booking.customer?.fullName}{' '}
+                                    {detailBundle.booking.customer?.phone && (
+                                      <a href={`tel:${detailBundle.booking.customer.phone}`} style={{ color: '#1d4ed8', fontWeight: 700, marginLeft: '6px' }}>
+                                        📞 {detailBundle.booking.customer.phone}
+                                      </a>
+                                    )}
+                                  </div>
                                   <div><strong>Address:</strong> {detailBundle.booking.address}</div>
                                   <div><strong>Problem:</strong> {detailBundle.booking.problemDescription}</div>
+                                  <div><strong>Required Skill:</strong> {detailBundle.booking.requiredSkill?.name || 'Service Skill'}</div>
                                   {detailBundle.booking.matchingSession && (
                                     <div>
                                       <strong>Matching Radar:</strong> {detailBundle.booking.matchingSession.status} · Stage{' '}
@@ -285,6 +418,28 @@ const AdminBookings = () => {
                                     </div>
                                   )}
                                 </div>
+
+                                {typeof detailBundle.booking.latitude === 'number' && typeof detailBundle.booking.longitude === 'number' && (
+                                  <div>
+                                    <LocationMapPicker
+                                      latitude={detailBundle.booking.latitude}
+                                      longitude={detailBundle.booking.longitude}
+                                      workerLocation={
+                                        detailBundle.booking.assignedWorker?.latitude != null
+                                          ? {
+                                              latitude: detailBundle.booking.assignedWorker.latitude,
+                                              longitude: detailBundle.booking.assignedWorker.longitude,
+                                            }
+                                          : null
+                                      }
+                                      height="180px"
+                                      interactive={false}
+                                      showRouteLine={Boolean(detailBundle.booking.assignedWorker?.latitude != null)}
+                                      customerLabel="Customer Location"
+                                      workerLabel={detailBundle.booking.assignedWorker?.user?.fullName || 'Assigned Worker'}
+                                    />
+                                  </div>
+                                )}
 
                                 {/* Worker Requests Sent */}
                                 <div>
@@ -300,22 +455,122 @@ const AdminBookings = () => {
                                   </div>
                                 </div>
 
-                                {/* Live Per-Worker Eligibility Diagnostics */}
+                                {/* Live Related Workers — Direct Dispatch Roster */}
                                 <div>
-                                  <strong>Live Worker Eligibility Diagnostics (Why Each Pro Did / Did Not Match):</strong>
-                                  <div style={{ maxHeight: '200px', overflowY: 'auto', marginTop: '6px', border: '1px solid #e2e8f0', borderRadius: '10px', background: '#fff' }}>
-                                    {(detailBundle.workerDiagnostics || []).map((wd) => (
-                                      <div key={wd.workerProfileId} style={{ padding: '8px 12px', borderBottom: '1px solid #f1f5f9', display: 'flex', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
-                                        <span>
-                                          <strong>{wd.fullName}</strong> ({wd.workerCode}) · Level: {wd.skillLevel || 'None'}
-                                        </span>
-                                        <span style={{ color: wd.eligible ? '#15803d' : '#b91c1c' }}>
-                                          {wd.eligible
-                                            ? `ELIGIBLE (${wd.distanceKm?.toFixed(1) ?? '?'} km)`
-                                            : wd.reasons.join(' | ')}
-                                        </span>
-                                      </div>
-                                    ))}
+                                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '6px' }}>
+                                    <strong>
+                                      {detailBundle.booking.isEmergency
+                                        ? '🚨 Live Related Workers — Direct Emergency Dispatch:'
+                                        : 'Live Related Workers & Eligibility Diagnostics:'}
+                                    </strong>
+                                    <button
+                                      type="button"
+                                      className="btn btn-outline btn-sm"
+                                      onClick={() => setShowAllWorkersInDetail((v) => !v)}
+                                    >
+                                      {showAllWorkersInDetail ? 'Show Matching Service Workers Only' : 'Show All Workers'}
+                                    </button>
+                                  </div>
+                                  <div style={{ maxHeight: '290px', overflowY: 'auto', border: '1px solid #cbd5e1', borderRadius: '12px', background: '#fff' }}>
+                                    {(detailBundle.workerDiagnostics || [])
+                                      .filter((wd) => showAllWorkersInDetail || wd.hasExactSkill || wd.hasCategorySkill)
+                                      .map((wd) => {
+                                        const isAlreadyAssigned = detailBundle.booking.assignedWorkerId === wd.workerProfileId;
+                                        const canDispatchStage = !['COMPLETED', 'CLOSED', 'CANCELLED'].includes(detailBundle.booking.status);
+                                        const needsForce = wd.isOccupied && !isAlreadyAssigned;
+                                        return (
+                                          <div
+                                            key={wd.workerProfileId}
+                                            style={{
+                                              padding: '10px 14px',
+                                              borderBottom: '1px solid #f1f5f9',
+                                              display: 'flex',
+                                              justifyContent: 'space-between',
+                                              alignItems: 'center',
+                                              gap: '12px',
+                                              flexWrap: 'wrap',
+                                              background: isAlreadyAssigned ? '#f0fdf4' : wd.hasExactSkill ? '#ffffff' : '#fafafa',
+                                            }}
+                                          >
+                                            <div style={{ minWidth: '240px', flex: 1 }}>
+                                              <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                                                <strong>{wd.fullName}</strong>
+                                                <span style={{ fontSize: '0.74rem', color: '#475569' }}>({wd.workerCode})</span>
+                                                <span
+                                                  style={{
+                                                    fontSize: '0.68rem',
+                                                    fontWeight: 800,
+                                                    padding: '2px 7px',
+                                                    borderRadius: '999px',
+                                                    background: wd.skillLevel === 'SENIOR' ? '#dbeafe' : '#fef3c7',
+                                                    color: wd.skillLevel === 'SENIOR' ? '#1e40af' : '#92400e',
+                                                  }}
+                                                >
+                                                  {wd.skillLevel || 'GENERAL'}{wd.matchedSkillName ? ` · ${wd.matchedSkillName}` : ''}
+                                                </span>
+                                                <span
+                                                  style={{
+                                                    fontSize: '0.68rem',
+                                                    fontWeight: 800,
+                                                    padding: '2px 7px',
+                                                    borderRadius: '999px',
+                                                    background: wd.dutyStatus === 'online' ? '#dcfce7' : '#f1f5f9',
+                                                    color: wd.dutyStatus === 'online' ? '#166534' : '#475569',
+                                                  }}
+                                                >
+                                                  {String(wd.dutyStatus || 'offline').toUpperCase()}
+                                                </span>
+                                                <span
+                                                  style={{
+                                                    fontSize: '0.68rem',
+                                                    fontWeight: 700,
+                                                    color: wd.isOccupied ? '#b91c1c' : '#15803d',
+                                                  }}
+                                                >
+                                                  {wd.isOccupied ? 'Occupied' : 'Free'}
+                                                </span>
+                                              </div>
+                                              <div style={{ fontSize: '0.76rem', color: '#475569', marginTop: '4px', display: 'flex', flexWrap: 'wrap', gap: '10px' }}>
+                                                {wd.phone && (
+                                                  <a href={`tel:${wd.phone}`} style={{ color: '#0369a1', fontWeight: 700, textDecoration: 'none' }}>
+                                                    📞 {wd.phone}
+                                                  </a>
+                                                )}
+                                                <span>📍 {wd.city}</span>
+                                                <span>
+                                                  {wd.distanceKm != null ? `${wd.distanceKm.toFixed(2)} km · ETA ~${wd.etaMin} min` : 'GPS pending'}
+                                                </span>
+                                                <span>{wd.socketConnected ? '🟢 Portal Live' : '⚪ Portal Offline'}</span>
+                                                <span>⭐ {Number(wd.ratingAvg || 5).toFixed(1)} ({wd.completedBookingsCount || 0} jobs)</span>
+                                              </div>
+                                              {!wd.eligibleNow && wd.reasons?.length > 0 && (
+                                                <div style={{ fontSize: '0.72rem', color: '#9a3412', marginTop: '2px' }}>
+                                                  Note: {wd.reasons.join(' | ')}
+                                                </div>
+                                              )}
+                                            </div>
+                                            <div>
+                                              {isAlreadyAssigned ? (
+                                                <span className="badge badge-success">Assigned Now</span>
+                                              ) : canDispatchStage ? (
+                                                <button
+                                                  type="button"
+                                                  className="btn btn-primary btn-sm"
+                                                  disabled={dispatchingWorkerId === wd.workerProfileId}
+                                                  style={detailBundle.booking.isEmergency ? { background: '#dc2626', borderColor: '#dc2626' } : undefined}
+                                                  onClick={() => handleDispatchWorker(b.id, wd, needsForce)}
+                                                >
+                                                  {dispatchingWorkerId === wd.workerProfileId
+                                                    ? 'Dispatching...'
+                                                    : needsForce
+                                                    ? 'Force Dispatch'
+                                                    : 'Dispatch Worker'}
+                                                </button>
+                                              ) : null}
+                                            </div>
+                                          </div>
+                                        );
+                                      })}
                                   </div>
                                 </div>
 
