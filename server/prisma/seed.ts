@@ -824,6 +824,98 @@ async function main() {
     }
   }
 
+  // 9. Seed 2 Junior worker accounts per service in Home Repairs (6 services x 2 = 12 Juniors)
+  const homeRepairsJuniors = [
+    { skillSlug: 'home-repairs--plumber', fullName: 'Rohan Parmar (Jr. Plumber 1)', email: 'plumber.jr1@gmail.com', phone: '9876503101', code: 'SC-W-2101', area: 'Satellite, Ahmedabad' },
+    { skillSlug: 'home-repairs--plumber', fullName: 'Deepak Makwana (Jr. Plumber 2)', email: 'plumber.jr2@gmail.com', phone: '9876503102', code: 'SC-W-2102', area: 'Bopal, Ahmedabad' },
+    { skillSlug: 'home-repairs--electrician', fullName: 'Kishan Prajapati (Jr. Electrician 1)', email: 'electrician.jr1@gmail.com', phone: '9876503103', code: 'SC-W-2103', area: 'Vastrapur, Ahmedabad' },
+    { skillSlug: 'home-repairs--electrician', fullName: 'Harshil Rathod (Jr. Electrician 2)', email: 'electrician.jr2@gmail.com', phone: '9876503104', code: 'SC-W-2104', area: 'Navrangpura, Ahmedabad' },
+    { skillSlug: 'home-repairs--ac-technician', fullName: 'Nikhil Gohil (Jr. AC Tech 1)', email: 'ac.jr1@gmail.com', phone: '9876503105', code: 'SC-W-2105', area: 'Prahlad Nagar, Ahmedabad' },
+    { skillSlug: 'home-repairs--ac-technician', fullName: 'Chirag Jadeja (Jr. AC Tech 2)', email: 'ac.jr2@gmail.com', phone: '9876503106', code: 'SC-W-2106', area: 'Thaltej, Ahmedabad' },
+    { skillSlug: 'home-repairs--carpenter', fullName: 'Mahesh Panchal (Jr. Carpenter 1)', email: 'carpenter.jr1@gmail.com', phone: '9876503107', code: 'SC-W-2107', area: 'Gota, Ahmedabad' },
+    { skillSlug: 'home-repairs--carpenter', fullName: 'Prakash Suthar (Jr. Carpenter 2)', email: 'carpenter.jr2@gmail.com', phone: '9876503108', code: 'SC-W-2108', area: 'Bodakdev, Ahmedabad' },
+    { skillSlug: 'home-repairs--painter', fullName: 'Sanjay Vaghela (Jr. Painter 1)', email: 'painter.jr1@gmail.com', phone: '9876503109', code: 'SC-W-2109', area: 'Maninagar, Ahmedabad' },
+    { skillSlug: 'home-repairs--painter', fullName: 'Rakesh Baria (Jr. Painter 2)', email: 'painter.jr2@gmail.com', phone: '9876503110', code: 'SC-W-2110', area: 'Chandkheda, Ahmedabad' },
+    { skillSlug: 'home-repairs--mason-construction', fullName: 'Bhavesh Solanki (Jr. Mason 1)', email: 'mason.jr1@gmail.com', phone: '9876503111', code: 'SC-W-2111', area: 'Nikol, Ahmedabad' },
+    { skillSlug: 'home-repairs--mason-construction', fullName: 'Jignesh Thakor (Jr. Mason 2)', email: 'mason.jr2@gmail.com', phone: '9876503112', code: 'SC-W-2112', area: 'Naroda, Ahmedabad' },
+  ];
+
+  const homeRepairSkills = await prisma.serviceSkill.findMany({
+    where: { slug: { in: homeRepairsJuniors.map((j) => j.skillSlug) } },
+  });
+  const homeRepairSkillBySlug = new Map(homeRepairSkills.map((s) => [s.slug, s]));
+
+  for (let i = 0; i < homeRepairsJuniors.length; i++) {
+    const jw = homeRepairsJuniors[i];
+    const jrUser = await prisma.user.upsert({
+      where: { email: jw.email },
+      update: { fullName: jw.fullName, passwordHash: portalWorkerHash, role: UserRole.WORKER, accountStatus: AccountStatus.ACTIVE },
+      create: {
+        fullName: jw.fullName,
+        email: jw.email,
+        phone: jw.phone,
+        passwordHash: portalWorkerHash,
+        role: UserRole.WORKER,
+        city: 'Ahmedabad',
+        address: jw.area,
+      },
+    });
+
+    const jrProfile = await prisma.workerProfile.upsert({
+      where: { userId: jrUser.id },
+      update: { isApprovedWorker: true, profileCompleted: true, qrActive: true },
+      create: {
+        userId: jrUser.id,
+        workerCode: jw.code,
+        city: 'Ahmedabad',
+        address: jw.area,
+        bio: `${jw.fullName} — Junior Home Repairs Apprentice`,
+        experienceBand: '1_2_years',
+        yearsOfExperience: 2,
+        profileCompleted: true,
+        isApprovedWorker: true,
+        latitude: 23.018 + (i % 6) * 0.0045,
+        longitude: 72.525 + (i % 4) * 0.005,
+        locationUpdatedAt: new Date(),
+        qrToken: `SCQR-${jw.code}`,
+        qrActive: true,
+      },
+    });
+
+    const skill = homeRepairSkillBySlug.get(jw.skillSlug);
+    if (skill) {
+      const jrApp = await prisma.workerSkillApplication.upsert({
+        where: { workerProfileId_skillId: { workerProfileId: jrProfile.id, skillId: skill.id } },
+        update: { status: ApplicationStatus.APPROVED },
+        create: {
+          applicationCode: `APP-2026-${jw.code.slice(-4)}`,
+          workerProfileId: jrProfile.id,
+          skillId: skill.id,
+          experienceYears: 2,
+          experienceNotes: `Seeded Junior apprentice for ${skill.name}`,
+          status: ApplicationStatus.APPROVED,
+          reviewedById: admin.id,
+          reviewedAt: new Date(),
+        },
+      });
+      await prisma.workerApprovedSkill.upsert({
+        where: { workerProfileId_skillId: { workerProfileId: jrProfile.id, skillId: skill.id } },
+        update: { approvalStatus: SkillApprovalStatus.ACTIVE, currentLevel: WorkerLevel.JUNIOR, trainingCompleted: true },
+        create: {
+          workerProfileId: jrProfile.id,
+          skillId: skill.id,
+          applicationId: jrApp.id,
+          currentLevel: WorkerLevel.JUNIOR,
+          approvalStatus: SkillApprovalStatus.ACTIVE,
+          supervisedJobsRequired: 3,
+          supervisedJobsCompleted: 0,
+          trainingCompleted: true,
+          approvedById: admin.id,
+        },
+      });
+    }
+  }
+
   console.log('Seed completed successfully.');
 }
 
