@@ -356,6 +356,37 @@ export default function LiveTracking() {
         </div>
       )}
 
+      {booking.isEmergency && isStandby && (
+        <div
+          className="sc-card"
+          style={{
+            padding: '16px 20px',
+            marginBottom: '16px',
+            borderRadius: '18px',
+            background: '#fef2f2',
+            border: '1.5px solid #fca5a5',
+            color: '#7f1d1d',
+            display: 'flex',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            flexWrap: 'wrap',
+            gap: '10px',
+          }}
+        >
+          <div>
+            <strong style={{ display: 'block', fontSize: '0.96rem', color: '#991b1b' }}>
+              🚨 Emergency Request Sent Directly to Admin Hub
+            </strong>
+            <span style={{ fontSize: '0.84rem' }}>
+              Admin is viewing live details &amp; location of related workers and will dispatch the nearest specialist right away.
+            </span>
+          </div>
+          <a href="tel:112" className="btn btn-outline btn-sm" style={{ borderColor: '#dc2626', color: '#b91c1c', fontWeight: 800 }}>
+            Dial 112
+          </a>
+        </div>
+      )}
+
       {/* Live Stepper */}
       {stageIdx >= 0 && (
         <div className="sc-card" style={{ padding: '18px 20px', marginBottom: '16px', borderRadius: '18px' }}>

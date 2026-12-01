@@ -9,31 +9,42 @@ import {
   HiOutlineArrowTrendingUp,
 } from 'react-icons/hi2';
 import { fetchAdminAnalytics, fetchAdminBookings } from '../../utils/bookingApi';
-import { subscribeRealtimeEvent } from '../../utils/realtimeClient';
+import { playAlertSound, subscribeRealtimeEvent, triggerAlertVibration } from '../../utils/realtimeClient';
 import '../Dashboard.css';
 
 const AdminDashboard = () => {
   const { t } = useTranslation();
   const [analytics, setAnalytics] = useState(null);
   const [recentBookings, setRecentBookings] = useState([]);
+  const [pendingEmergencies, setPendingEmergencies] = useState([]);
   const [loading, setLoading] = useState(true);
 
   const loadOverview = () => {
     Promise.all([
       fetchAdminAnalytics().catch(() => null),
       fetchAdminBookings({ limit: 8 }).catch(() => []),
+      fetchAdminBookings({ isEmergency: true }).catch(() => []),
     ])
-      .then(([ana, bks]) => {
+      .then(([ana, bks, emgs]) => {
         if (ana) setAnalytics(ana);
         setRecentBookings((bks || []).slice(0, 8));
+        setPendingEmergencies((emgs || []).filter((e) => e.status === 'SEARCHING'));
       })
       .finally(() => setLoading(false));
   };
 
   useEffect(() => {
     loadOverview();
-    const unsub = subscribeRealtimeEvent('booking:status_updated', loadOverview);
-    return () => unsub();
+    const u1 = subscribeRealtimeEvent('booking:status_updated', loadOverview);
+    const u2 = subscribeRealtimeEvent('booking:emergency_request', () => {
+      playAlertSound('URGENT');
+      triggerAlertVibration('URGENT');
+      loadOverview();
+    });
+    return () => {
+      u1();
+      u2();
+    };
   }, []);
 
   const totalBookings = analytics?.totalBookings ?? 0;
@@ -89,6 +100,63 @@ const AdminDashboard = () => {
           </Link>
         </div>
       </div>
+
+      {pendingEmergencies.length > 0 && (
+        <div
+          className="card"
+          style={{
+            padding: '18px 20px',
+            background: '#fef2f2',
+            border: '1.5px solid #fca5a5',
+            borderRadius: '18px',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+            <strong style={{ color: '#991b1b', fontSize: '1rem' }}>
+              🚨 Incoming Emergency Orders ({pendingEmergencies.length} Waiting for Admin Dispatch)
+            </strong>
+            <Link to="/admin/bookings" className="btn btn-primary btn-sm" style={{ background: '#dc2626', borderColor: '#dc2626' }}>
+              Open Emergency Console →
+            </Link>
+          </div>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '10px' }}>
+            {pendingEmergencies.map((em) => (
+              <div
+                key={em.id}
+                style={{
+                  background: '#ffffff',
+                  border: '1px solid #fecaca',
+                  borderRadius: '12px',
+                  padding: '12px 14px',
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  gap: '10px',
+                }}
+              >
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ fontWeight: 800, color: '#b91c1c', fontSize: '0.86rem' }}>
+                    {em.bookingCode} · {em.emergencyScenario || em.service?.name}
+                  </div>
+                  <div style={{ fontSize: '0.8rem', color: '#334155', marginTop: '2px' }}>
+                    <strong>{em.customer?.fullName}</strong> {em.customer?.phone ? `· ${em.customer.phone}` : ''}
+                  </div>
+                  <div style={{ fontSize: '0.75rem', color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                    {em.address}
+                  </div>
+                </div>
+                <Link
+                  to={`/admin/bookings?bookingId=${encodeURIComponent(em.id)}`}
+                  className="btn btn-primary btn-sm"
+                  style={{ background: '#dc2626', borderColor: '#dc2626', whiteSpace: 'nowrap', textDecoration: 'none' }}
+                >
+                  View Workers &amp; Send →
+                </Link>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="stats-container" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '16px', margin: 0 }}>
         {stats.map((stat, i) => (

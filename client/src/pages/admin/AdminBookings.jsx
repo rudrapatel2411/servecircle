@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
   HiOutlineMagnifyingGlass,
@@ -33,6 +34,8 @@ import './AdminPages.css';
 
 const AdminBookings = () => {
   const { t } = useTranslation();
+  const [searchParams] = useSearchParams();
+  const focusBookingId = searchParams.get('bookingId');
   const [activeSection, setActiveSection] = useState('bookings'); // bookings | catalog | configs | payments
   const [toast, setToast] = useState('');
 
@@ -77,14 +80,20 @@ const AdminBookings = () => {
       isEmergency: emergencyOnly,
       search: search.trim() || undefined,
     })
-      .then(setBookings)
+      .then((list) => {
+        setBookings(list);
+        const targetId = focusBookingId || list.find((item) => item.isEmergency && item.status === 'SEARCHING')?.id;
+        if (targetId && !expandedId) {
+          openAndInspectBooking(targetId);
+        }
+      })
       .catch(() => setBookings([]))
       .finally(() => setLoadingBookings(false));
   };
 
   useEffect(() => {
     loadBookings();
-  }, [statusFilter, modeFilter, emergencyOnly]);
+  }, [statusFilter, modeFilter, emergencyOnly, focusBookingId]);
 
   useEffect(() => {
     const u1 = subscribeRealtimeEvent('booking:status_updated', () => {
@@ -95,6 +104,9 @@ const AdminBookings = () => {
       triggerAlertVibration('URGENT');
       showNotice(`🚨 NEW EMERGENCY REQUEST: ${p?.emergencyScenario || p?.serviceName || p?.bookingCode || ''}`);
       loadBookings();
+      if (p?.bookingId) {
+        openAndInspectBooking(p.bookingId);
+      }
     });
     return () => {
       u1();
@@ -472,9 +484,11 @@ const AdminBookings = () => {
                                     </button>
                                   </div>
                                   <div style={{ maxHeight: '290px', overflowY: 'auto', border: '1px solid #cbd5e1', borderRadius: '12px', background: '#fff' }}>
-                                    {(detailBundle.workerDiagnostics || [])
-                                      .filter((wd) => showAllWorkersInDetail || wd.hasExactSkill || wd.hasCategorySkill)
-                                      .map((wd) => {
+                                    {(() => {
+                                      const allDiag = detailBundle.workerDiagnostics || [];
+                                      const relatedOnly = allDiag.filter((wd) => wd.hasExactSkill || wd.hasCategorySkill);
+                                      const rows = showAllWorkersInDetail || relatedOnly.length === 0 ? allDiag : relatedOnly;
+                                      return rows.map((wd) => {
                                         const isAlreadyAssigned = detailBundle.booking.assignedWorkerId === wd.workerProfileId;
                                         const canDispatchStage = !['COMPLETED', 'CLOSED', 'CANCELLED'].includes(detailBundle.booking.status);
                                         const needsForce = wd.isOccupied && !isAlreadyAssigned;
@@ -570,7 +584,8 @@ const AdminBookings = () => {
                                             </div>
                                           </div>
                                         );
-                                      })}
+                                      });
+                                    })()}
                                   </div>
                                 </div>
 
