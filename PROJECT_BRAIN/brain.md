@@ -132,3 +132,188 @@
 - Verified `npm --prefix server run build` (`tsc`), `npm --prefix client run build` (`vite build`, 646 modules), and live PostgreSQL + Express + Socket.IO E2E (`verify_emergency_dispatch.mjs`) covering Customer Emergency -> Admin alert + live worker details -> Direct Dispatch -> Worker `EN_ROUTE` & `ARRIVED`.
 - Simplified Customer Emergency UX into a 1-step Express Emergency Dispatch modal directly inside `client/src/pages/customer/EmergencyHub.jsx` (auto-GPS + 1-click Saved Addresses + `Dial 112` + `Confirm & Send Directly to Admin Now` -> `/customer/live-tracking/:id`) and stripped long service/tier/workflow/FAST-vs-ADVANCE clutter from `ServiceBookingPage.jsx` when `isEmergencyMode === true`.
 - Added live 🚨 **Incoming Emergency Orders** banner on `client/src/pages/admin/AdminDashboard.jsx` (linking directly to `/admin/bookings?bookingId=<id>`) and auto-expanded pending emergency orders + related workers dispatch roster inside `AdminBookings.jsx` (verified with `vite build`).
+
+## Verification — Responsive Mobile & Tablet Implementation
+- `npm --prefix client run build`: `vite build` transformed 650 modules (`207.99 kB` CSS, `2,841.49 kB` JS) and exited `0`.
+- Implemented shared `<DashboardLayout>` / `<DashboardNavbar>` / `<Sidebar>` drawer shell (`0–639px` slim 56px top bar + 5-item bottom nav with 11px labels + red Emergency accent + full-width search overlay + bottom-sheet notifications/profile + accessible off-canvas drawer with Esc/route/swipe/focus-trap/scroll-lock; `640–1023px` top nav + drawer; `1024–1279px` 240px sidebar; `>=1280px` desktop untouched), shared `CardGrid` + `ServiceCard` (2 cols phone, 3 cols tablet), `styles/responsive.css`, `100dvh`, `viewport-fit=cover`, z-index scale, `.sc-table-scroll` wrappers, and bottom-sheet modals.
+- Live headless Chrome DevTools verification via `browser` subagent failed to connect (`DevToolsActivePort` missing; Chrome remote debugging at `chrome://inspect/#remote-debugging` not enabled), so runtime layout across viewports requires manual DevTools device-toolbar verification by the user.
+
+## Working Plan — Phone & Tablet UI Polish (Zero Overflow, Single-Line Buttons, Proper Scale)
+1. **Public Navbar & Auth Top Bar (`Navbar.jsx`, `Navbar.css`, `AuthPages.css`, `LoginPage.jsx`, `RegisterPage.jsx`, `WorkerRegister.jsx`)**:
+   - Remove `.navbar-actions .btn { display: none !important; }` from `ui-improvements.css` and `.navbar-create-btn { display: none !important; }` from `responsive.css` so both `Create Account` and `Login` remain visible on phone (`375px`) and tablet (`768px`) without overflowing off-screen.
+   - Compact mobile header spacing, logo scale, `LanguageToggle`, and auth top-bar action links (`white-space: nowrap`, `<span className="sc-hide-phone">` where needed) so buttons never wrap to 3 lines or clip off-screen.
+   - Tighten `.auth-panel`, role tabs, and auth submit buttons on phone (`< 640px`).
+2. **Global Mobile & Tablet Scale (`ui-improvements.css`, `responsive.css`, `LandingPage.css`)**:
+   - Remove `white-space: normal !important` on `.btn` in `ui-improvements.css` so buttons stay single-line by default.
+   - Scale phone (`<= 639px`) buttons, inputs, cards, and typography to crisp, compact proportions (`.btn` `38px` min-height, `0.8125rem` font, `8px 14px` padding; `.btn-sm` `32px`; `.input-field` `40px` min-height; tighter card radii & padding).
+   - Polish `LandingPage.css` mobile/tablet hero, CTA buttons, and relationship diagram nodes.
+3. **Page-Level Overflow & Button Fixes (`CustomerDashboard.jsx`, `ServiceBookingPage.jsx`, `CustomerWallet.jsx`, `WorkerEarnings.jsx`, `WorkerSchedule.jsx`, `AdminDashboard.jsx`, `AdminBookings.jsx`)**:
+   - Fix `CustomerDashboard.jsx` Smart Home Cockpit pills (`flexWrap: 'wrap'`, `minWidth: 0`) so it never overflows `375px`.
+   - Ensure tier/action/tab buttons across Customer, Worker, and Admin pages stay single-line and inside viewport bounds, and all tables/tabs scroll cleanly inside `.data-table-container` / `.tabs-bar`.
+4. **Verification**:
+   - Re-run headless Chrome (`360x800` phone and `768x1024` tablet) across all 18 routes to confirm `0px` horizontal overflow, visible Login & Create Account buttons, zero unintended multi-line buttons, and clean `npm --prefix client run build`.
+
+## Verification & Handoff — Phone & Tablet UI Polish
+- `npm --prefix client run build`: `vite build` transformed 650 modules (`211.08 kB` CSS, `2,843.02 kB` JS) and exited `0`.
+- Live Headless Chrome CDP audit (`360x800` phone & `768x1024` tablet) across all 18 routes (`/`, `/login`, `/register`, `/worker-register`, `/customer`, `/customer/services`, `/customer/book`, `/customer/bookings`, `/customer/wallet`, `/customer/subscriptions`, `/customer/emergency`, `/worker`, `/worker/jobs`, `/worker/schedule`, `/worker/earnings`, `/admin`, `/admin/bookings`, `/b2b`): **18/18 OK on phone-360** and **18/18 OK on tablet-768** (`overflowPx=0`, `overflowEls=0`, `multiLineBtns=0`).
+- Upgraded `LocationMapPicker.jsx` to Google Maps (`lyrs=m` & `lyrs=y` Satellite toggle + OSM fallback + tap-to-move-pin confirmation), added auto-detect live GPS + Quick Area/City Search in `CustomerAddressSelector.jsx`, and enforced compulsory Contact Name, Contact Phone (10-15 digits), House/Flat/Building, Street/Area, and City across `CustomerAddressSelector.jsx`, `ServiceBookingPage.jsx`, `bookingRoutes.ts`, `bookingService.ts`, `workerRoutes.ts`, and `WorkerJobs.jsx`.
+- Implemented real Encrypted Worker ID Card & Live Camera QR Scanner: AES-256-GCM ServeCircle-only QR tokens (`server/src/lib/idCardCrypto.ts`, `GET /api/worker/id-card`, `POST /api/auth/verify-worker-qr`), mandatory post-test worker photo upload (`POST /api/worker/profile/photo` stored in `User.avatarUrl` and shown across `WorkerProfile.jsx`, `WorkerIDCardModal.jsx`, `DashboardNavbar.jsx`, and `bookingRoutes.ts`), and `WorkerVerifyModal.jsx` with live camera `QrScanner`, strict 15-second auto-expiring view window, early Close wipe, and zero demo/mock data.
+
+## Working Plan — Anti-Bypass Trust & Cancellation Safeguards (3 Gaps)
+1. **Schema & Config (`server/prisma/schema.prisma`, `configService.ts`)**:
+   - Add `arrivedCancelStrikes`, `matchingPriorityPenalty`, `cooldownUntil`, `lastStrikeAt` on `WorkerProfile`, plus `WorkerStrikeLog` model.
+   - Add `ServiceWarranty` & `WarrantyClaim` models (reusing `SubscriptionPlan.warrantyDays` / `subscriptionSnapshot.warrantyDays` with `7`–`15` day defaults), `WalletTransactionType.CASHBACK_EARNED`, and `WalletTransaction.pointsDelta`.
+   - Extend `MatchingConfig` (strike threshold, window days, cooldown minutes, priority penalty) and `CommercialConfig` (arrival cancel fee `199`, worker share `85%`, warranty default days `7`, damage cover limit `10000`, ServePoints cashback `5%`).
+2. **Arrival Cancel Fee & Shared Visiting Fee Helper (`walletService.ts`, `executionService.ts`, `bookingService.ts`, `paymentService.ts`)**:
+   - Extract `VISITING_FEE_CANCEL_SUBSTATUSES = ['cancelled_visiting_fee', 'cancelled_arrival_fee']` and reusable `chargeCompulsoryVisitingFee(tx, ...)` helper.
+   - Update `cancelBooking`: enforce `WORKER` ownership check, block `IN_PROGRESS` direct cancel for non-Admin, and charge compulsory ₹199 arrival fee (`cancelled_arrival_fee`) when `CUSTOMER` cancels `ARRIVED` booking (offsetting any `paidTotal` first, then wallet balance, then `pendingDue`, crediting 85% = ₹169 to `WorkerEarningLedger`).
+   - Update `walletService.ts`, `paymentService.ts`, `executionService.ts` invoice, and `LiveTracking.jsx` to handle both `cancelled_visiting_fee` and `cancelled_arrival_fee`.
+3. **Worker ARRIVED-Stage Strike & Cooldown (`bookingService.ts`, `presenceService.ts`, `matchingService.ts`, `adminRoutes.ts`)**:
+   - Record `WorkerStrikeLog` (`ARRIVED_CANCEL_NO_OTP`) when `WORKER` cancels in `ARRIVED` state without `otpVerifiedAt`; increment `arrivedCancelStrikes` & `matchingPriorityPenalty`, and apply `cooldownUntil` + `isReadyToGo: false` once threshold is reached.
+   - Block FAST/ADVANCE eligibility and `online` duty toggle during active `cooldownUntil`; sort FAST candidates by `(distanceKm + penaltyWeight, -ratingAvg)`.
+   - Add Admin strike waive / cooldown clear endpoint.
+4. **Warranty, Damage Cover & ServePoints Hook (`warrantyService.ts`, `paymentService.ts`, `bookingRoutes.ts`, `adminRoutes.ts`)**:
+   - Idempotently activate `ServiceWarranty` (7–15 days + ₹10,000 Damage Cover) and credit `ServePoints` (5% cashback, `CASHBACK_EARNED`) ONLY when a booking reaches `CLOSED` via in-app `FINAL_SETTLEMENT` or worker-confirmed `CASH_DEMO` with `otpVerifiedAt !== null`.
+   - Add `GET /api/bookings/:id/warranty`, `POST /api/bookings/:id/warranty-claim` (free ₹0 `REWORK` or `DAMAGE_COVER`), and Admin claim resolution.
+5. **Frontend UI & Verification (`LiveTracking.jsx`, `BookingHistory.jsx`, `CustomerWallet.jsx`, `WorkerJobs.jsx`, `WorkerDashboard.jsx`, `AdminBookings.jsx`)**:
+   - Customer: `ARRIVED` cancel ₹199 fee warning modal + `cancelled_arrival_fee` due settlement, in-app Warranty/Damage Cover/ServePoints trust banner, Warranty badge + Claim Rework/Damage modal, `CASHBACK_EARNED` wallet log.
+   - Worker: `ARRIVED` cancel strike/cooldown warning modal, live cooldown countdown banner on Dashboard, ₹169 arrival credit visibility.
+   - Admin: Worker strike/cooldown diagnostics & Waive button, Warranty Claims management.
+   - Verify `tsc`, `vite build`, `prisma migrate dev`, `prisma:seed`, and live API/E2E regression tests.
+
+## Verification & Handoff — Anti-Bypass Trust & Cancellation Safeguards
+- Synced PostgreSQL schema with `npx prisma db push` & `npx prisma generate` (`WorkerProfile` strike/cooldown fields, `WorkerStrikeLog`, `ServiceWarranty`, `WarrantyClaim`, `WalletTransactionType.CASHBACK_EARNED`, `WalletTransaction.pointsDelta`).
+- Verified `npm --prefix server run build` (`tsc` exited `0`) and `npm --prefix client run build` (`vite build` transformed 699 modules, exited `0`).
+- Verified live DB/service execution (`verify_safeguards.ts`, cleaned up synthetic rows afterward):
+  - Customer `ARRIVED` cancellation -> `₹199` compulsory arrival fee (`cancelled_arrival_fee`), `₹169` (`85%`) worker ledger credit, and `settlePendingVisitingFeeDue` clearance.
+  - Worker `ARRIVED` cancellation without OTP -> `WorkerStrikeLog` + priority penalty + `cooldownUntil` after threshold (`2` strikes) blocking `updateWorkerDutyStatus(..., 'online')` with `403 WORKER_ON_COOLDOWN`, plus `waiveWorkerStrikesAndCooldown`.
+  - In-app `CLOSED` booking (`otpVerifiedAt !== null`) -> idempotent `ServiceWarranty` (`15` days + `₹10,000` Damage Cover) + `5%` `ServePoints` (`50` pts `CASHBACK_EARNED`) + `WarrantyClaim` (`REWORK`, `OPEN`).
+- Redesigned `client/src/pages/customer/CustomerDashboard.jsx`: removed `Express Booking` and `Quick Book`, placed compact `Service Overview` ("Here's what's happening with your services") and `Upcoming Bookings` side-by-side, and added an Express-Booking-card-sized `Service Categories` grid backed by live `/api/catalog/services` with an inline expandable services panel on category click (`vite build`: 699 modules, exited 0).
+- Updated all 110 + 4 services in `servicesCatalog.json`, `services_en.json`, `services_hi.json`, `services_gu.json`, and `seedCatalogData.ts` to natural everyday Indian English/Hindi/Gujarati names and re-seeded PostgreSQL (`114` catalog items).
+- Overhauled `client/src/pages/customer/BrowseServices.jsx` + `client/src/utils/serviceSearch.js`: removed Category Directories and AI branding, kept `Custom Diagnostic & Smart Features` + `Super Saver Combo Bundles`, and added a forgiving EN/HI/GU + Hinglish/Gujarati synonym search returning live clickable service cards (`vite build`: 700 modules, `tsc`: 0 errors).
+- Fixed `.dash-hamburger-btn` visibility in `client/src/components/DashboardNavbar.css` (`display: none` was overridden by `.dash-icon-btn` `display: flex` on desktop `>= 1024px`); added `.dash-icon-btn.dash-hamburger-btn` specificity so the menu button is hidden on desktop/laptop (`>= 1024px`) where the sidebar is visible and shown only on phone & tablet (`<= 1023px`) (`vite build`: 701 modules, exited 0).
+
+---
+
+## Working Plan — Enterprise UI/UX Harmonization, Skeletons & 3-Device Responsive Mastery
+
+### 1. Complete Role, Menu & Page Inventory (Zero Feature Loss)
+
+1. **Public & Auth (`Public`, unauthenticated / entry)**
+   - **Navigation (`Navbar.jsx`)**: ServeCircle Brand Logo (`/`), `LanguageToggle` (`EN / HI / GU`), Sign Up / Create Account (`/register`), Login (`/login`), Worker Onboarding CTA (`/worker-register`).
+   - **Pages (`App.jsx`)**:
+     - `/` (`LandingPage`)
+     - `/login` (`LoginPage`), `/register` (`RegisterPage`), `/worker-register` (`WorkerRegister`)
+     - `/verify-worker` & `/verify/worker/:workerIdCode` (`SecureWorkerVerification` public QR shield check)
+2. **Customer Panel (`/customer/*`)**
+   - **Top Bar (`customerTopNavLinks` in `DashboardNavbar.jsx`)**: Home (`/customer`), Browse (`/customer/browse`), General Services (`/customer/general-services` + sub-hubs), Emergency SOS (`/customer/emergency`), Events (`/customer/events`), Relocation (`/customer/relocation`), Food & Kitchen (`/customer/food-kitchen`), Travel & Commute (`/customer/travel`), Pet Services (`/customer/pets`), Society Management (`/customer/society`), Health & Wellness (`/customer/health`). Plus Global Search (`GlobalServiceSearch` / `MobileSearchOverlay`), Address Selector (`CustomerAddressSelector`), Language Toggle, Notifications Dropdown/Sheet, and Profile Avatar Menu (`My Home`, `Bookings`, `Wallet`, `Subscriptions`, `Reviews`, `HomeFixr Warranty`, `Video Consultation`, `Group Booking`, `Trust & Safety`, `Logout`).
+   - **Contextual Desktop Category Sidebar (`GeneralServicesSidebar` on `GENERAL_SERVICES_ROUTES`)**: General Services category & sub-hub filter links on `>= 1024px`.
+   - **Phone Bottom Nav (`CustomerBottomNav` <= 639px)**: Primary 5-slot thumb bar (`Home`, `Browse`, `General`, `Bookings`/`Track`, `Menu` drawer access to all categories + secondary customer pages).
+   - **All Pages**:
+     - Core: `/customer` (`CustomerDashboard`), `/customer/browse` (`BrowseServices`), `/customer/service/:id` (`ServiceDetail`), `/customer/book` (`ServiceBookingPage`), `/customer/tracking/:bookingId` (`LiveTracking`), `/customer/history` (`BookingHistory`), `/customer/review/:bookingId` (`PostServiceReview`)
+     - Account & Protection: `/customer/wallet` (`CustomerWallet`), `/customer/subscriptions` (`CustomerSubscriptions`), `/customer/reviews` (`CustomerReviews`), `/customer/my-home` (`MyHomeDashboard`), `/customer/warranty` (`HomeFixrWarranty`), `/customer/video-consult` (`VideoConsultation`), `/customer/group-booking` (`GroupBooking`), `/customer/trust-safety` (`TrustSafety`)
+     - Category Hubs (`GENERAL_SERVICES_ROUTES` + Specialty Hubs): `/customer/general-services` (`GeneralServicesPage`), `/customer/category/:slug` (`CategoryHub`), `/customer/home-repairs` (`HomeRepairsHub`), `/customer/cleaning-hygiene` (`CleaningHygieneHub`), `/customer/vehicle-services` (`VehicleServicesHub`), `/customer/emergency` (`EmergencyHub`), `/customer/events` (`EventsHub`), `/customer/relocation` (`RelocationHub`), `/customer/food-kitchen` (`FoodKitchenHub`), `/customer/travel` (`TravelCommuteHub`), `/customer/pets` (`PetHub`), `/customer/society` (`SocietyManagementHub`), `/customer/health` (`HealthWellnessHub`) + Premium Flow routes where linked.
+3. **Worker Panel (`/worker/*`)**
+   - **Desktop Persistent Sidebar (`sidebarConfig.worker` + `SPECIALIZED_NAV_MAP`)**: Overview (`/worker`), Live Jobs & Radar (`/worker/jobs`), Schedule (`/worker/schedule`), Earnings & Ledger (`/worker/earnings`), Profile & Verification (`/worker/profile`), Training Academy (`/worker/training`), Become a Pro Hub (`/worker/become-a-pro`), plus dynamic Specialized Cockpit links unlocked per pro badge (Events, Food & Kitchen, Health & Wellness, Pet Services, Relocation, Society Management, Travel).
+   - **Top Bar**: Duty Online/Offline Toggle, Notifications, Profile & Account Controls.
+   - **All Pages**: `/worker` (`WorkerDashboard`), `/worker/jobs` (`WorkerJobs`), `/worker/schedule` (`WorkerSchedule`), `/worker/earnings` (`WorkerEarnings`), `/worker/profile` (`WorkerProfile`), `/worker/training` (`WorkerTraining`), `/worker/become-a-pro` (`BecomeAProHub`), and specialized cockpits (`/worker/events`, `/worker/food-kitchen`, `/worker/health-wellness`, `/worker/pet-services`, `/worker/relocation`, `/worker/society-management`, `/worker/travel`) guarded by `WorkerAccessGuard`.
+4. **Admin Panel (`/admin/*`)**
+   - **Desktop Persistent Sidebar (`sidebarConfig.admin`)**: Control Overview (`/admin`), Bookings & Dispatch (`/admin/bookings`), Worker Verification (`/admin/workers`), Analytics (`/admin/analytics`), Coupons & Promos (`/admin/coupons`), Complaints & Disputes (`/admin/complaints`), Partners & Operations (`/admin/partners`), Push Notifications (`/admin/notifications`), B2B Overview (`/admin/b2b`).
+   - **All Pages**: `/admin` (`AdminDashboard`), `/admin/bookings` (`AdminBookings`), `/admin/workers` (`WorkerVerification`), `/admin/analytics` (`AdminAnalytics`), `/admin/coupons` (`AdminCoupons`), `/admin/complaints` (`AdminComplaints`), `/admin/partners` (`AdminPartners`), `/admin/notifications` (`AdminNotifications`), `/admin/b2b` (`B2BDashboard`).
+5. **B2B Client Panel (`/b2b/*`)**
+   - **Desktop Persistent Sidebar (`sidebarConfig.b2b`)**: Overview (`/b2b`), Active Services (`/b2b/services`), Contracts & SLAs (`/b2b/contracts`), Service History (`/b2b/history`), Locations & Sites (`/b2b/locations`), Invoices & Billing (`/b2b/invoices`), Dedicated Support (`/b2b/support`).
+   - **All Pages**: `/b2b` (`B2BClientDashboard`), `/b2b/services` (`B2BClientServices`), `/b2b/contracts` (`B2BClientContracts`), `/b2b/history` (`B2BClientHistory`), `/b2b/locations` (`B2BClientLocations`), `/b2b/invoices` (`B2BClientInvoices`), `/b2b/support` (`B2BClientSupport`).
+
+---
+
+### 2. Three-Device Ergonomic & Layout Architecture
+
+| Layer / Element | Phone (`360px - 639px`) | Tablet (`640px - 1023px`) | Laptop / Desktop (`>= 1024px`) — **Unchanged Placements** |
+| :--- | :--- | :--- | :--- |
+| **Top Navbar (`60-64px`)** | Single-row compact header: Hamburger menu button, clean ServeCircle mark + wordmark, quick Search trigger (`.dash-search-trigger` -> `MobileSearchOverlay`), Notifications badge, Profile avatar. No cramped horizontal pill overflow. | Compact header with Hamburger/Rail expand, crisp horizontal nav pills using short labels (`.customer-top-nav-label-short`) at `640-859px` and full labels at `>= 860px`, Search bar/trigger, Address chip, Notifications & Profile. | Exact existing placement: ServeCircle Logo, Customer Top Nav Pills / Search Bar / Address Selector / Language / Notifications / Profile Dropdown. |
+| **Sidebar / Navigation Rail** | Full-height off-canvas accessible Drawer (`#sc-sidebar-drawer`) opened via Hamburger or Bottom Nav "Menu". On Customer, holds **all** Account & Service pages + General Categories so zero pages are buried. | **Customer**: Slim scrollable top nav + accessible Drawer for all Account & Category links. **Worker / Admin / B2B**: Slim `76px` **Navigation Rail** (icon + centered micro-label + tooltip/active indicator) + expandable Drawer for full text labels & specialized cockpits. | Exact existing persistent sidebar (`248px`) for `worker`/`admin`/`b2b`, and contextual `GeneralServicesSidebar` on `GENERAL_SERVICES_ROUTES` for `customer`. |
+| **Phone Thumb Bottom Nav** | Fixed frosted-glass 5-slot Bottom Nav (`>= 44px` targets, safe-area inset aware): **Customer** (`Home`, `Browse`, `General`, `Bookings`, `Menu`), **Worker** (`Overview`, `Jobs`, `Schedule`, `Earnings`, `Menu`), **Admin** (`Overview`, `Bookings`, `Workers`, `Analytics`, `Menu`), **B2B** (`Overview`, `Services`, `Contracts`, `Invoices`, `Menu`). `.dashboard-content` always reserves bottom-nav + FAB clearance (`calc(var(--bottom-nav-height) + var(--safe-bottom) + 84px)`). | Hidden (Navigation Rail / Top Bar handles navigation cleanly without eating vertical viewport). | Hidden. |
+| **Cards, KPIs & Specialty Hubs** | `2-column` compact grid (`grid-template-columns: repeat(2, minmax(0, 1fr))`) for service catalog cards & KPI stats; `1-column` stacked cards for wide detail forms, worker cockpits (`380px 1fr` -> `1fr`), booking split panes, and B2B contracts. Zero text clipping or squished buttons. | `3-column` service catalog & hub cards (`repeat(3, minmax(0, 1fr))`), `2-column` KPI stats & form pairs, vertical stack (`1fr`) for dense side-by-side cockpits (`< 960px` collapses `380px 1fr` cleanly). | Exact balanced multi-column grids (`3-4` cols on catalog cards, sticky summary/cart sidebars, `380px 1fr` worker cockpits, capped container width). |
+| **Tables & Modals** | `.sc-table-scroll` horizontal wrapper with subtle scroll edge + card-style stacked/scrollable expansion panels (replacing wide `<td colSpan={9}>` overflow in `AdminBookings`). Modals & drawers render as ergonomic **bottom sheets** (`border-radius: 20px 20px 0 0`). | `.sc-table-scroll` smooth horizontal table container + centered crisp dialogs (`max-width: min(680px, 94vw)`). | Full spacious enterprise tables & centered glass modals with backdrop blur. |
+
+---
+
+### 3. Design System, Animations, Skeletons & Clutter Cleanup
+
+1. **Token & CSS Cascade Harmonization (`design-system.css`, `index.css`, `ui-improvements.css`, `responsive.css`, `CustomerPages.css`)**
+   - Standardize spacing (`4px / 8px` rhythm), card border radius (`20px` desktop, `16px` mobile), single cohesive `.glass` vs `.card` border/shadow hierarchy, `font-variant-numeric: tabular-nums` on prices/KPIs/timers, and `$44\times44\text{px}$` mobile interactive targets.
+   - Replace conflicting minified `!important` rules in `ui-improvements.css` and remove `CustomerPages.css` `.dashboard-content { padding: 16px !important; }` & `.services-grid { 1fr }` overrides that break mobile bottom-nav clearance and 2-column service grids.
+   - Add crisp GPU-composited hover micro-interactions (`transform: translateY(-2px)` + refined shadow/border elevation with `cubic-bezier(0.22, 1, 0.36, 1)`) and smooth staggered entry (`@media (prefers-reduced-motion: reduce)` compliant).
+2. **Structural Loading Skeletons & Fixed Keyframes (`LoadingScreen.jsx`, `components/ui/Skeleton.jsx`, `design-system.css`)**
+   - Define missing `@keyframes scSpin` and refined subtle shimmer `@keyframes scShimmer` in CSS so `LoadingScreen.jsx` and skeletons animate smoothly with zero layout shift.
+   - Build reusable structural skeleton presets in `Skeleton.jsx`: `SkeletonStatRow`, `SkeletonCardGrid`, `SkeletonList`, `SkeletonTable`, `SkeletonDashboard`, `SkeletonSplitView` — replacing raw `"Loading..."` strings across Customer, Worker, Admin, and B2B views.
+3. **Remove Unnecessary Text & Flashing Noise (Preserving 100% Real Functionality)**
+   - Calm infinite pulsing/blinking widgets (`CallMeBackWidget.jsx`, `WorkerCallWidget.jsx`, `.cs-hero-pulse`) to tasteful static status dots or gentle hover elevation (and fix `WorkerCallWidget` z-index alignment).
+   - Remove internal developer/demo boilerplate strings from user UI (`DEMO SUBSCRIPTION CONFIG (PostgreSQL Backed)`, `Live PostgreSQL`, `Loading ... from PostgreSQL...`, `(Demo)`, `Try AI Concierge Search`, etc.) while retaining every functional control, subscription plan, wallet balance, and diagnostic action.
+   - Add clean `EmptyState` cards where lists render blank (e.g., `B2BClientDashboard.jsx`).
+
+---
+
+### 4. Verification Plan
+1. Run `npm --prefix client run build` and server/type checks (`npx tsc --noEmit` where configured) verifying zero errors.
+2. Execute automated headless Chrome CDP viewport & interaction audit against live `http://localhost:5173` across **Phone (`360x800`)**, **Tablet (`768x1024`)**, and **Laptop/Desktop (`1280x800` / `1440x900`)** covering Public, Customer, Worker, Admin, and B2B routes: verify `0px` horizontal scroll overflow, zero overlapping/occluded controls above bottom nav, crisp nav labels & drawers/rails, >= 44px phone tap targets, working search overlay, and zero console/runtime errors.
+3. Append verified outcomes to the Handoff Journal in `PROJECT_BRAIN/brain.md`.
+
+### Handoff Journal — 3-Device Responsive UI/UX Overhaul, Skeletons & Shell Polish
+- **Design System & CSS Architecture (`client/src/styles/design-system.css`, `ui-improvements.css`, `responsive.css`, `CustomerPages.css`, `WorkerPages.css`, `B2BPages.css`)**:
+  - Replaced minified `!important` band-aid overrides in `ui-improvements.css` with unified v4.2 tokens (`4px/8px` rhythm, `18px/12px/8px` radii, calm spring hover elevation `cubic-bezier(0.22, 1, 0.36, 1)`), defined `@keyframes scSpin` / `scPulse` / `modalPop` / shimmer `.skeleton`, and preserved icon-padded search inputs & glass cards.
+  - Fixed `CustomerPages.css` mobile padding conflict that had overridden bottom-nav clearance in `DashboardLayout.css` and `.services-grid` 2-col phone cards, calmed `.cs-hero-pulse`, and added sky-blue gradient fallback background on `.sc-cat-card-img`.
+  - Fixed `WorkerPages.css` `[style*="rgb(255, 255, 255)"]` attribute selector bug (which matched white text inside hero cards/active buttons) and added white contrast enforcement on `.worker-page .worker-hero-card h1..h3`.
+  - Added 2x2 phone KPI grid styling in `B2BPages.css` and universal `.sc-cockpit-grid`, `.sc-split-aside`, `.sc-responsive-2col`, `.sc-responsive-3col`, `.sc-stats-4`, `.sc-auto-grid-wide`, `.sc-overview-mini-stats`, `.sc-pay-modes`, `.sc-tracking-stepper`, `.sc-video-stage`, and `.sc-detail-expansion` primitives in `responsive.css`.
+- **3-Device Shell & Navigation (`DashboardLayout.jsx`, `DashboardLayout.css`, `DashboardNavbar.jsx`, `DashboardNavbar.css`, `Sidebar.jsx`, `Sidebar.css`, `WorkerDutySwitch.jsx`, `CallMeBackWidget.jsx`, `WorkerCallWidget.jsx`)**:
+  - Preserved exact Laptop/Desktop (`>= 1024px`) persistent sidebars and top bars across Customer, Worker, Admin, and B2B.
+  - Added `84px` wrapped-label **Tablet Navigation Rail (`640–1023px`)** for Worker, Admin, and B2B + expandable full drawer; fixed Customer tablet short top-nav labels (`640–959px`) with compact `[Avatar]` profile trigger (`640–859px`) so all 5 primary customer navigation pills fit cleanly without clipping.
+  - Enabled universal Customer off-canvas Drawer (`< 1024px`) containing all 10 Customer Account pages, 8 Specialty Hubs, and General Services categories; wired `.dash-search-trigger` (`onOpenSearch`) in `DashboardNavbar.jsx` to `MobileSearchOverlay`; compact `360px` phone navbar & 5-slot thumb `PanelBottomNav` for Worker/Admin/B2B; fixed `WorkerCallWidget` & `CallMeBackWidget` floating clearances above bottom nav across all panels and removed distracting infinite pulse rings.
+- **Structural Skeletons, Page Grid Refactors & Clutter Cleanup**:
+  - Added `SkeletonStatRow`, `SkeletonCardGrid`, `SkeletonList`, `SkeletonTable`, `SkeletonDashboard`, and `SkeletonDetail` in `client/src/components/ui/Skeleton.jsx` and replaced plain `"Loading..."` strings across Customer, Worker, Admin, and `WorkerRegister` pages.
+  - Refactored fixed inline split grids (`'380px 1fr'` across all 7 Worker Cockpits, `BecomeAProHub`, `EventsHub`, `GroupBooking`, `HomeFixrWarranty`, `MyHomeDashboard`, `TrustSafety`, `VideoConsultation`, `LiveTracking`, `ServiceBookingPage`, `SecureWorkerVerification`, `Food/Pet/TravelPremiumFlow`, wide `minmax(3xxpx, 1fr)` hubs/B2B views, sticky `AdminBookings` diagnostic expansion row) and added clean `EmptyState` cards in `B2BClientDashboard.jsx` while removing internal PostgreSQL/Demo/AI Concierge developer strings.
+- **Verification**:
+  - `npm --prefix server run build` (`tsc`) exited `0`.
+  - `npm --prefix client run build` (`vite build`, 701 modules) exited `0`.
+  - Headless Chrome CDP multi-viewport verification across `360x800` (Phone), `768x1024` (Tablet), and `1280x800` (Laptop/Desktop) covering all 49 routes (Public/Auth, Customer, Worker, Admin, B2B) passed **147 / 147 checks** with **0 failed routes**, **0px horizontal/navbar overflow**, verified interactive Phone Customer Drawer & Search Overlay, verified 84px Tablet Rail + Worker Duty Switch contrast/wrapping, and **0 runtime console exceptions**.
+- **Smooth Card & Zoom Hover Polish (`CustomerDashboard.jsx`, `design-system.css`, `ui-improvements.css`)**:
+  - Updated `Service Overview` and `Upcoming Bookings` outer (`24px` frosted glass) and inner cards (`16px` smooth tiles without dashed borders) with `.sc-smooth-zoom` matching the rest of the Customer Dashboard.
+  - Replaced hover border/color darkening across cards, buttons, pagination, and sidebar links with pure smooth `transform: scale(...)` zoom-in/zoom-out (`0.35s–0.4s cubic-bezier(0.22, 1, 0.36, 1)`) keeping text and surface colors unchanged.
+  - Re-verified with `npm --prefix client run build` (`vite build` 701 modules, exited 0) and full CDP audit (**147 / 147 passed**, **0 failed routes**, **0 console errors**).
+
+---
+
+## Working Plan — Full-Stack B2B System, Market-Ready Booking Form & Admin Dispatch
+1. **Database Schema & Seed (`server/prisma/schema.prisma`, `server/prisma/seed.ts`)**:
+   - Add `B2BOrganization`, `B2BLocation`, `B2BContract`, `B2BWorkOrder`, `B2BWorkOrderAssignment`, `B2BInvoice`, `B2BSupportTicket`, and `B2BTeamMember` models linked to `User` and `WorkerProfile`.
+   - Seed initial organization (`Green Valley Cooperative Housing Society`), towers/blocks, sample active AMC, and initial data for `b2b@gmail.com` and `b2b@servecircle.in`.
+   - Run `npx prisma db push` (or `prisma migrate`) & `prisma generate`.
+2. **Backend B2B APIs & Realtime (`server/src/services/b2bService.ts`, `server/src/routes/b2bRoutes.ts`, `server/src/routes/adminRoutes.ts`, `server/src/routes/workerRoutes.ts`, `server/src/app.ts`)**:
+   - **B2B Client (`/api/b2b/*`, authenticated `UserRole.B2B`)**:
+     - `GET /api/b2b/overview` (org profile, KPIs, recent orders/contracts)
+     - `GET/POST/PATCH/DELETE /api/b2b/locations` & `/api/b2b/team`
+     - `GET/POST /api/b2b/contracts` (creates `PENDING_APPROVAL` contract request + notifies `admin:ops`)
+     - `GET/POST /api/b2b/work-orders` (validates real-market fields: org name, contact name, 10-digit phone, optional alternate phone, site address/pincode, GSTIN, engagement type, crew size, date, shift, urgency, access instructions; computes subtotal + 18% GST; notifies `admin:ops` in DB + Socket.IO!)
+     - `GET /api/b2b/invoices` & `POST /api/b2b/invoices/:id/pay`
+     - `GET/POST /api/b2b/support`
+   - **Admin B2B Hub (`/api/admin/b2b/*`, authenticated `UserRole.ADMIN`)**:
+     - `GET /api/admin/b2b/overview` (all orgs, work orders with full client phone/address/GSTIN/instructions, contracts, support tickets, invoices, eligible verified workers)
+     - `PATCH /api/admin/b2b/contracts/:id` (approve/activate/pause/reject with SLA & monthly rate)
+     - `POST /api/admin/b2b/work-orders/:id/assign` (assign 1 or more verified `WorkerProfile` records, emit `b2b:job_assigned` via Socket.IO + DB notification to workers & B2B client)
+     - `PATCH /api/admin/b2b/support/:id` (reply & resolve B2B tickets)
+     - `PATCH /api/admin/b2b/invoices/:id` (mark paid/verified)
+   - **Worker Panel B2B Integration (`/api/worker/b2b-jobs` & `PATCH /api/worker/b2b-jobs/:assignmentId/status`)**:
+     - Workers view assigned B2B site jobs (with Society/Org name, full site address, POC name & clickable phone, shift, crew count, access notes) and update status (`ACCEPTED -> EN_ROUTE -> ARRIVED -> IN_PROGRESS -> COMPLETED`), triggering automatic `B2BInvoice` generation + `WorkerEarningLedger` credit on completion!
+3. **Market-Ready B2B Booking Form UI & All Frontend Pages (`client/src/utils/b2bApi.js`, `B2BPages.css`, `B2BClientServices.jsx`, `B2BBooking.jsx`, `B2BClientDashboard.jsx`, `B2BClientContracts.jsx`, `B2BClientHistory.jsx`, `B2BClientLocations.jsx`, `B2BClientInvoices.jsx`, `B2BClientSupport.jsx`, `B2BDashboard.jsx`, `B2BContracts.jsx`, `B2BLocations.jsx`, `B2BTeam.jsx`, `B2BInvoices.jsx`, `WorkerJobs.jsx`)**:
+   - Fix `.b2b-modal-overlay` / `.b2b-modal-content` in `B2BPages.css` so the booking modal locks cleanly inside the viewport (`max-height: 90dvh`, scrollable body, fixed header/footer CTA bar, responsive 2-col on laptop/tablet and 1-col on phone) with zero clipping or overflow.
+   - Add full real-market B2B intake fields (Organization Name, GSTIN, Site Location/Tower + Full Street Address & Pincode, Site Contact Person Name, `+91` Primary Phone & Alternate Phone, Engagement Type, Crew Size stepper, Date, Shift Timing, Urgency, Gate/PPE Instructions, Live Base + 18% GST breakdown) in both `B2BClientServices.jsx` and `B2BBooking.jsx`.
+   - Connect all `/b2b/*` client pages, `/admin/b2b/*` admin pages (showing full client contact & phone details + worker assignment UI), and `/worker/jobs` B2B jobs section to live PostgreSQL + Socket.IO!
+4. **Verification**:
+   - Run `tsc`, `vite build`, and live end-to-end verification (B2B Client books with real details & phone -> Admin receives request & assigns Worker -> Worker executes & completes -> Invoice generated & visible across B2B/Admin -> Phone/Tablet/Desktop UI check of B2B booking modal & Admin view).
+
+### Handoff Journal — Full-Stack B2B System Verification
+- Added 8 B2B PostgreSQL models (`B2BOrganization`, `B2BLocation`, `B2BContract`, `B2BWorkOrder`, `B2BWorkOrderAssignment`, `B2BInvoice`, `B2BSupportTicket`, `B2BTeamMember`) in `server/prisma/schema.prisma`, synced DB with `npx prisma db push`, generated Prisma client, and seeded `Green Valley Cooperative Housing Society` + 4 towers + team + sample AMC in `server/prisma/seed.ts`.
+- Built `server/src/services/b2bService.ts`, `server/src/routes/b2bRoutes.ts` (`/api/b2b/*`), Admin B2B routes in `server/src/routes/adminRoutes.ts` (`/api/admin/b2b/*`), and Worker B2B assignment endpoints in `server/src/routes/workerRoutes.ts` (`/api/worker/b2b-jobs/*`) with real-time Socket.IO & DB notifications.
+- Fixed B2B booking modal viewport fitting (`max-height: 90dvh/92dvh`, sticky header/footer, scrollable form body, portaled to `document.body`, high-contrast inputs) in `B2BPages.css` and `B2BClientServices.jsx` with market-ready fields (Organization Name, GSTIN, POC Name, 10-digit Phone, Alternate Phone, Tower/Site Address/Pincode, Engagement Type, Workers Headcount, Date/Shift/Urgency, Gate/PPE Notes, and Base + 18% GST breakdown).
+- Connected all B2B Client (`/b2b/*`), Admin B2B (`/admin/b2b/*`), and Worker (`/worker/jobs`) pages to live PostgreSQL + Socket.IO APIs via `client/src/utils/b2bApi.js`.
+- Verified `npm --prefix server run build` (`tsc` exited `0`), `npm --prefix client run build` (`vite build` 701 modules, exited `0`), and live E2E + multi-viewport CDP suite (`verify_b2b_e2e.mjs`): B2B Work Order (`WO-593743`, `₹5,310` incl. 18% GST, POC `9898123456`) -> Admin visible + worker assignment -> Worker `ACCEPTED -> EN_ROUTE -> ARRIVED -> IN_PROGRESS -> COMPLETED` -> Auto GST invoice (`INV-B2B-662006`) settled (`PAID`), plus `0px` overflow & viewport-fit modal verified on Phone (`360x800`) and Desktop (`1280x800`).

@@ -9,11 +9,9 @@ import {
   HiOutlineArrowRight, HiOutlineAdjustmentsHorizontal
 } from 'react-icons/hi2';
 import {
+  CardGrid,
   GlassCard,
-  PrimaryButton,
-  StatusPill,
-  IconTile,
-  GlassButton,
+  ServiceCard,
   EmptyState
 } from '../../components/ui';
 import '../Dashboard.css';
@@ -147,44 +145,20 @@ const CategoryHub = () => {
 
       {/* Category Services Grid */}
       {sortedServices.length > 0 ? (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(290px, 1fr))', gap: '22px' }}>
+        <CardGrid>
           {sortedServices.map((service) => (
-            <Link
+            <ServiceCard
               key={service.id}
               to={`/customer/services/${category}/${service.id}`}
-              className="glass is-clickable"
-              style={{ display: 'flex', flexDirection: 'column', height: '100%', textDecoration: 'none', borderRadius: '26px', overflow: 'hidden' }}
-            >
-              <div style={{ height: '190px', width: '100%', position: 'relative' }}>
-                <ServiceImage serviceId={service.id} alt={t(service.nameKey)} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                <div style={{ position: 'absolute', top: '12px', right: '12px' }}>
-                  <StatusPill status="confirmed">{service.rating} Rating</StatusPill>
-                </div>
-              </div>
-              <div style={{ flex: 1, display: 'flex', flexDirection: 'column', justifyContent: 'space-between', padding: '22px' }}>
-                <div>
-                  <h4 style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--ink)', fontFamily: 'Outfit, sans-serif', margin: '0 0 6px 0' }}>
-                    {t(service.nameKey)}
-                  </h4>
-                  <p style={{ fontSize: '0.84rem', color: 'var(--ink2)', lineHeight: 1.5, minHeight: '40px', margin: 0 }}>
-                    {t(service.descKey)}
-                  </p>
-                  <div style={{ marginTop: '16px', display: 'flex', gap: '10px' }}>
-                    <StatusPill status="in progress">{service.jobsDone}+ jobs done</StatusPill>
-                  </div>
-                </div>
-                <div style={{ borderTop: '1px solid rgba(22, 70, 214, 0.08)', paddingTop: '16px', marginTop: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <span style={{ display: 'flex', alignItems: 'center', fontSize: '1.25rem', fontWeight: 800, color: 'var(--ink)', fontFamily: 'Outfit, sans-serif' }}>
-                    <HiOutlineCurrencyRupee style={{ marginRight: '2px', color: 'var(--blue)' }} />{service.basePrice}
-                  </span>
-                  <span className="btn-primary" style={{ padding: '8px 20px', fontSize: '0.85rem' }}>
-                    Book now <HiOutlineArrowRight size={13} style={{ display: 'inline', marginLeft: '4px' }} />
-                  </span>
-                </div>
-              </div>
-            </Link>
+              serviceId={service.id}
+              title={t(service.nameKey)}
+              description={t(service.descKey)}
+              rating={service.rating}
+              jobsDone={service.jobsDone}
+              price={service.basePrice}
+            />
           ))}
-        </div>
+        </CardGrid>
       ) : (
         <GlassCard style={{ padding: '60px 20px', textAlign: 'center', borderRadius: '26px' }}>
           <EmptyState

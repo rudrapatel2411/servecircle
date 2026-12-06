@@ -28,6 +28,19 @@ import { recordAdminAudit } from '../services/auditService.js';
 import { getMatchingConfig, updatePlatformConfig } from '../services/configService.js';
 import { evaluateWorkerFastEligibility } from '../services/presenceService.js';
 import { pairSupervisedJunior } from '../services/executionService.js';
+import {
+  listWarrantyClaimsForAdmin,
+  resolveWarrantyClaim,
+  waiveWorkerStrikesAndCooldown,
+} from '../services/warrantyService.js';
+import {
+  assignWorkersToWorkOrder,
+  getAdminB2BOverview,
+  markAdminB2BInvoicePaid,
+  replyAdminB2BSupportTicket,
+  reviewB2BContract,
+  updateAdminB2BWorkOrderStatus,
+} from '../services/b2bService.js';
 import { adminDispatchEmergencyWorker } from '../services/bookingService.js';
 import { haversineDistanceKm } from '../services/geoService.js';
 import { enqueueNotificationOutbox, flushNotificationOutbox } from '../services/outboxService.js';
@@ -1768,5 +1781,126 @@ adminRouter.post(
 
     await flushNotificationOutbox();
     res.status(201).json({ sentCount: users.length });
+  })
+);
+
+adminRouter.get(
+  '/warranty-claims',
+  asyncHandler(async (req, res) => {
+    const status = typeof req.query.status === 'string' && req.query.status ? req.query.status : undefined;
+    const claims = await listWarrantyClaimsForAdmin(status);
+    res.json({ claims });
+  })
+);
+
+adminRouter.post(
+  '/warranty-claims/:id/resolve',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      status: z.enum(['APPROVED', 'REWORK_ASSIGNED', 'SETTLED', 'REJECTED']),
+      adminNote: z.string().trim().min(3).max(500),
+    });
+    const data = schema.parse(req.body);
+    const claim = await resolveWarrantyClaim({
+      claimId: String(req.params.id),
+      adminId: req.auth!.userId,
+      status: data.status,
+      adminNote: data.adminNote,
+    });
+    res.json({ claim });
+  })
+);
+
+adminRouter.post(
+  '/workers/:workerProfileId/waive-strikes',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      note: z.string().trim().min(3).max(300).default('Cleared by Admin'),
+    });
+    const data = schema.parse(req.body || {});
+    const worker = await waiveWorkerStrikesAndCooldown({
+      workerProfileId: String(req.params.workerProfileId),
+      adminId: req.auth!.userId,
+      note: data.note,
+    });
+    res.json({ worker });
+  })
+);
+
+// ============================================================================
+// ADMIN B2B PORTAL OPERATIONS
+// ============================================================================
+
+adminRouter.get(
+  '/b2b/overview',
+  asyncHandler(async (_req, res) => {
+    const overview = await getAdminB2BOverview();
+    res.json(overview);
+  })
+);
+
+adminRouter.patch(
+  '/b2b/contracts/:id',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      status: z.enum(['ACTIVE', 'PAUSED', 'CANCELLED', 'PENDING_APPROVAL']),
+      monthlyValueInr: z.coerce.number().int().min(0).optional(),
+      adminNote: z.string().trim().max(500).optional(),
+    });
+    const data = schema.parse(req.body);
+    const contract = await reviewB2BContract(String(req.params.id), data);
+    res.json({ contract });
+  })
+);
+
+adminRouter.post(
+  '/b2b/work-orders/:id/assign',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      workerProfileIds: z.array(z.string().min(1)).min(1),
+      adminNotes: z.string().trim().max(600).optional(),
+    });
+    const data = schema.parse(req.body);
+    const workOrder = await assignWorkersToWorkOrder(String(req.params.id), data);
+    res.json({ workOrder });
+  })
+);
+
+adminRouter.patch(
+  '/b2b/work-orders/:id/status',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      status: z.enum(['REQUESTED', 'ASSIGNED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED']),
+      adminNotes: z.string().trim().max(600).optional(),
+    });
+    const data = schema.parse(req.body);
+    const workOrder = await updateAdminB2BWorkOrderStatus(String(req.params.id), data);
+    res.json({ workOrder });
+  })
+);
+
+adminRouter.patch(
+  '/b2b/support/:id',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      status: z.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED']),
+      adminReply: z.string().trim().min(2).max(1000),
+    });
+    const data = schema.parse(req.body);
+    const ticket = await replyAdminB2BSupportTicket(String(req.params.id), data);
+    res.json({ ticket });
+  })
+);
+
+adminRouter.patch(
+  '/b2b/invoices/:id',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      status: z.enum(['PAID', 'UNPAID', 'CANCELLED']),
+      paymentMethod: z.string().trim().max(80).optional(),
+    });
+    const data = schema.parse(req.body);
+    const invoice = await markAdminB2BInvoicePaid(String(req.params.id), data);
+    res.json({ invoice });
   })
 );

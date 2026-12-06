@@ -1296,16 +1296,12 @@
 
 .cs-hero-pulse {
   position: absolute;
-  top: -10px; left: -10px;
-  right: -10px; bottom: -10px;
-  border-radius: 28px;
-  animation: cs-pulse 2.5s ease-in-out infinite;
+  top: -8px; left: -8px;
+  right: -8px; bottom: -8px;
+  border-radius: 26px;
+  opacity: 0.45;
   z-index: 1;
-}
-
-@keyframes cs-pulse {
-  0%, 100% { transform: scale(1); opacity: 0.6; }
-  50% { transform: scale(1.12); opacity: 0.2; }
+  transition: opacity 0.25s ease, transform 0.25s ease;
 }
 
 .cs-badge {
@@ -1690,49 +1686,57 @@
 
 /* ===== Responsive Overrides for Customer Pages ===== */
 @media (max-width: 768px) {
-  /* Layout & Spacing */
-  .dashboard-content, .page-container {
-    padding: 16px !important;
+  /* Layout & Spacing — keep DashboardLayout bottom-nav clearance intact */
+  .page-container {
+    padding: 14px !important;
+  }
+  .dashboard-content {
+    padding-top: 14px !important;
+    padding-left: 14px !important;
+    padding-right: 14px !important;
   }
 
   /* Search & Filters */
   .search-filter-bar {
     flex-direction: column;
-    gap: 12px;
+    gap: 10px;
   }
   .filter-group {
     width: 100%;
     justify-content: space-between;
   }
-  
-  /* Grids - force single column on mobile */
-  .services-grid,
+
+  /* Complex multi-pane grids stack cleanly; .services-grid stays 2-col on phone / 3-col on tablet */
   .dashboard-grid,
   .wallet-grid,
   .history-grid,
   .plans-grid,
   .hub-grid,
   .my-home-grid {
-    grid-template-columns: 1fr !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 14px !important;
   }
 
-  /* Cards - reduce padding */
-  .booking-form-card, 
+  /* Cards - clean compact padding */
+  .booking-form-card,
   .service-card-body,
   .wallet-card,
   .my-home-card,
   .subscription-card,
   .hub-card {
-    padding: 16px !important;
+    padding: 14px !important;
   }
 
-  /* Booking Steps (Horizontal) - keep compact */
+  /* Booking Steps (Horizontal) - keep readable compact step titles */
   .booking-steps {
-    gap: 4px;
-    margin-bottom: 24px;
+    gap: 6px;
+    margin-bottom: 18px;
   }
   .step-label {
-    display: none; /* Hide text on very small screens to fit circles */
+    font-size: 0.7rem;
+    line-height: 1.15;
+    max-width: 74px;
+    text-align: center;
   }
   .step-number {
     width: 30px;
@@ -1742,16 +1746,11 @@
 
   /* Payment & Time Slots */
   .payment-options {
-    grid-template-columns: 1fr !important;
+    grid-template-columns: minmax(0, 1fr) !important;
   }
   .time-slots-grid {
-    grid-template-columns: repeat(auto-fill, minmax(80px, 1fr)) !important;
+    grid-template-columns: repeat(auto-fill, minmax(84px, 1fr)) !important;
   }
-
-  /* Typography Adjustments */
-  h1 { font-size: 1.5rem !important; }
-  h2 { font-size: 1.3rem !important; }
-  h3 { font-size: 1.1rem !important; }
 }
 
 /* ==========================================================================
@@ -2222,12 +2221,12 @@
   }
 }
 
-@media (max-width: 768px) {
+@media (max-width: 639px) {
   .category-directories-grid,
   .services-grid,
   .gs-categories-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
-    gap: 10px;
+    gap: 12px;
   }
 
   .category-directory-card,
@@ -2423,4 +2422,39 @@ input[type=range]::-moz-range-thumb {
   background: #1646D6;
   border: 0;
   cursor: pointer;
+}
+
+/* Customer Dashboard Service Categories Grid: 4 per row desktop, 2 per row phone */
+.sc-cat-grid {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 16px;
+}
+
+.sc-cat-card-img {
+  position: relative;
+  overflow: hidden;
+  width: 100%;
+  height: 152px;
+  background: linear-gradient(135deg, #eff6ff 0%, #dbeafe 100%);
+}
+
+@media (max-width: 899px) {
+  .sc-cat-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 14px;
+  }
+  .sc-cat-card-img {
+    height: 132px;
+  }
+}
+
+@media (max-width: 639px) {
+  .sc-cat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .sc-cat-card-img {
+    height: 104px;
+  }
 }

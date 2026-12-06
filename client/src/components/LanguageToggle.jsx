@@ -12,26 +12,32 @@ const LanguageToggle = () => {
     { code: 'gu', label: 'ગુજરાતી' },
   ];
 
+  const currentLang = languages.find((l) => l.code === i18n.language) || languages[0];
+
   return (
-    <div style={{ position: 'relative' }}>
-      <button 
+    <div className="sc-lang-toggle-wrap" style={{ position: 'relative' }}>
+      <button
+        type="button"
         onClick={() => setIsOpen(!isOpen)}
-        className="glass-sm"
+        className="glass-sm sc-lang-toggle-btn"
+        aria-label={`Language: ${currentLang.label}`}
         style={{
           display: 'flex',
           alignItems: 'center',
-          gap: '8px',
-          padding: '8px 16px',
+          gap: '6px',
+          padding: '8px 14px',
           borderRadius: '999px',
           cursor: 'pointer',
           fontWeight: 600,
           fontSize: '13px',
           color: 'var(--ink)',
           border: '1px solid var(--glass-edge)',
+          whiteSpace: 'nowrap',
         }}
       >
-        <HiOutlineGlobeAlt size={18} color="var(--blue)" />
-        {languages.find(l => l.code === i18n.language)?.label || 'EN'}
+        <HiOutlineGlobeAlt size={17} color="var(--blue)" style={{ flexShrink: 0 }} />
+        <span className="sc-lang-label-full">{currentLang.label}</span>
+        <span className="sc-lang-label-short">{currentLang.code.toUpperCase()}</span>
       </button>
       
       {isOpen && (

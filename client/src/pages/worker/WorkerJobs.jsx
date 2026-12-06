@@ -31,6 +31,7 @@ import {
   verifyWorkerOtp,
 } from './workerApi';
 import { subscribeRealtimeEvent } from '../../utils/realtimeClient';
+import { fetchWorkerB2BJobs, updateWorkerB2BJobStatus } from '../../utils/b2bApi';
 import { getSmartBrowserLocation } from '../../utils/geolocationHelper';
 import { formatDate, formatInr } from './workerHelpers';
 import { getWorkerCategory } from '../../utils/workerCategoryHelper';
@@ -79,6 +80,7 @@ const WorkerJobs = () => {
 
   const [activeTab, setActiveTab] = useState('active');
   const [bundle, setBundle] = useState({ pendingRequests: [], jobs: [], supervisedJobs: [], presence: null });
+  const [b2bAssignments, setB2bAssignments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState('');
   const [toast, setToast] = useState('');
@@ -100,7 +102,11 @@ const WorkerJobs = () => {
   const loadJobs = async () => {
     if (!token) return;
     try {
-      const res = await fetchWorkerJobsBundle(token);
+      const [res, b2bRes] = await Promise.all([
+        fetchWorkerJobsBundle(token),
+        fetchWorkerB2BJobs().catch(() => ({ assignments: [] })),
+      ]);
+      setB2bAssignments(b2bRes?.assignments || []);
       setBundle({
         pendingRequests: res.pendingRequests || [],
         jobs: res.jobs || [],
@@ -312,6 +318,26 @@ const WorkerJobs = () => {
         onStatusChange={updateDuty}
       />
 
+      {bundle.presence?.cooldownUntil && new Date(bundle.presence.cooldownUntil) > new Date() && (
+        <div
+          className="glass"
+          style={{
+            padding: '14px 18px',
+            borderRadius: '14px',
+            marginBottom: '16px',
+            background: '#fef2f2',
+            border: '1px solid #fca5a5',
+            color: '#991b1b',
+            fontSize: '0.88rem',
+            fontWeight: 600,
+          }}
+        >
+          ⏳ <strong>Cancellation Cooldown Active</strong> until{' '}
+          {new Date(bundle.presence.cooldownUntil).toLocaleTimeString('en-IN')} (Strikes:{' '}
+          {bundle.presence.arrivedCancelStrikes || 0}). Cancelling at ARRIVED without OTP reduces matching priority.
+        </div>
+      )}
+
       {specializedShortcut && (
         <div
           className="glass"
@@ -336,6 +362,74 @@ const WorkerJobs = () => {
           <Link to={specializedShortcut.path} className="btn btn-primary btn-sm">
             Open Console
           </Link>
+        </div>
+      )}
+
+      {b2bAssignments.length > 0 && (
+        <div className="glass" style={{ padding: '18px 20px', borderRadius: '20px', marginBottom: '20px', borderLeft: '4px solid #2563eb' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
+            <strong style={{ fontSize: '1rem', color: '#0f172a' }}>Assigned B2B Society & Enterprise Jobs ({b2bAssignments.length})</strong>
+            <span className="badge badge-primary">Admin Dispatched</span>
+          </div>
+          <div className="sc-auto-grid-wide">
+            {b2bAssignments.map((a) => {
+              const wo = a.workOrder || {};
+              return (
+                <div key={a.id} style={{ background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '14px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <strong style={{ color: '#2563eb', fontSize: '0.8rem' }}>{wo.orderCode} · {a.roleLabel}</strong>
+                    <span className={`badge ${a.status === 'COMPLETED' ? 'badge-success' : 'badge-warning'}`}>{a.status}</span>
+                  </div>
+                  <div style={{ fontWeight: 800, fontSize: '0.96rem', color: '#0f172a' }}>{wo.serviceName}</div>
+                  <div style={{ fontSize: '0.82rem', color: '#475569', display: 'grid', gap: '3px' }}>
+                    <div><strong>Org:</strong> {wo.orgNameSnapshot} ({wo.locationLabel})</div>
+                    <div><HiOutlineMapPin style={{ verticalAlign: 'middle' }} /> {wo.fullSiteAddress}</div>
+                    <div>
+                      <HiOutlinePhone style={{ verticalAlign: 'middle', color: '#16a34a' }} /> POC: <strong>{wo.contactName}</strong> —{' '}
+                      <a href={`tel:${wo.contactPhone}`} style={{ color: '#1d4ed8', fontWeight: 700 }}>{wo.contactPhone}</a>
+                    </div>
+                    <div><HiOutlineClock style={{ verticalAlign: 'middle' }} /> {wo.executionDate} · {wo.timeSlot}</div>
+                    {wo.accessInstructions && <div><strong>Notes:</strong> {wo.accessInstructions}</div>}
+                    <div><strong>Your Payout Share:</strong> <span className="sc-tnum" style={{ color: '#047857', fontWeight: 800 }}>{formatInr(a.payoutInr || 0)}</span></div>
+                  </div>
+                  {a.status !== 'COMPLETED' && a.status !== 'DECLINED' && (
+                    <div className="sc-actions-wrap" style={{ marginTop: '6px' }}>
+                      {a.status === 'ASSIGNED' && (
+                        <>
+                          <button type="button" className="btn btn-primary btn-sm" disabled={busyId === a.id} onClick={() => runAction(a.id, () => updateWorkerB2BJobStatus(a.id, { status: 'ACCEPTED' }), 'B2B job accepted!')}>
+                            Accept Job
+                          </button>
+                          <button type="button" className="btn btn-outline btn-sm" disabled={busyId === a.id} onClick={() => runAction(a.id, () => updateWorkerB2BJobStatus(a.id, { status: 'DECLINED' }), 'Job declined.')}>
+                            Decline
+                          </button>
+                        </>
+                      )}
+                      {a.status === 'ACCEPTED' && (
+                        <button type="button" className="btn btn-primary btn-sm" disabled={busyId === a.id} onClick={() => runAction(a.id, () => updateWorkerB2BJobStatus(a.id, { status: 'EN_ROUTE' }), 'Marked En Route.')}>
+                          Start Travel (En Route)
+                        </button>
+                      )}
+                      {a.status === 'EN_ROUTE' && (
+                        <button type="button" className="btn btn-primary btn-sm" disabled={busyId === a.id} onClick={() => runAction(a.id, () => updateWorkerB2BJobStatus(a.id, { status: 'ARRIVED' }), 'Marked Arrived at site.')}>
+                          Arrived at Site
+                        </button>
+                      )}
+                      {a.status === 'ARRIVED' && (
+                        <button type="button" className="btn btn-primary btn-sm" disabled={busyId === a.id} onClick={() => runAction(a.id, () => updateWorkerB2BJobStatus(a.id, { status: 'IN_PROGRESS' }), 'Work started.')}>
+                          Start Work
+                        </button>
+                      )}
+                      {a.status === 'IN_PROGRESS' && (
+                        <button type="button" className="btn btn-primary btn-sm" disabled={busyId === a.id} onClick={() => runAction(a.id, () => updateWorkerB2BJobStatus(a.id, { status: 'COMPLETED', completionNote: 'Completed cleanly on site.' }), 'B2B work order completed & invoiced!')}>
+                          Complete Work Order
+                        </button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
         </div>
       )}
 
@@ -366,7 +460,7 @@ const WorkerJobs = () => {
 
       {/* TAB 1: Incoming Pending Requests */}
       {!loading && activeTab === 'requests' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(340px, 1fr))', gap: '16px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(340px, 100%), 1fr))', gap: '16px' }}>
           {bundle.pendingRequests.length === 0 ? (
             <div className="glass" style={{ padding: '36px 20px', borderRadius: '20px', textAlign: 'center', gridColumn: '1 / -1' }}>
               <HiOutlineBriefcase size={34} style={{ color: 'var(--blue)', marginBottom: '8px' }} />
@@ -480,18 +574,43 @@ const WorkerJobs = () => {
 
                   <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px', fontSize: '0.84rem', background: 'rgba(255,255,255,0.55)', padding: '12px', borderRadius: '14px' }}>
                     <div>
-                      <strong>Customer:</strong> {job.customer?.fullName}{' '}
+                      <strong>Customer Contact:</strong> {job.customer?.fullName}{' '}
                       {job.customer?.phone && (
-                        <span style={{ display: 'block', color: '#047857', fontWeight: 700 }}>
+                        <a
+                          href={`tel:${job.customer.phone}`}
+                          style={{ display: 'inline-block', marginTop: '2px', color: '#047857', fontWeight: 700, textDecoration: 'none' }}
+                        >
                           <HiOutlinePhone style={{ verticalAlign: 'middle' }} /> {job.customer.phone}
+                        </a>
+                      )}
+                    </div>
+                    <div>
+                      <strong>Full Address:</strong> {job.address}
+                      {job.addressComponents?.houseNumber && (
+                        <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--ink-2)' }}>
+                          House/Flat: {job.addressComponents.houseNumber}
+                          {job.addressComponents?.landmark ? ` · Landmark: ${job.addressComponents.landmark}` : ''}
                         </span>
                       )}
                     </div>
                     <div>
-                      <strong>Location:</strong> {job.address}
-                    </div>
-                    <div>
-                      <strong>Issue:</strong> {job.problemDescription}
+                      <strong>Issue &amp; Service Details:</strong> {job.problemDescription}
+                      {job.serviceTier && (
+                        <span style={{ display: 'block', fontSize: '0.78rem', color: 'var(--ink-2)', marginTop: '2px' }}>
+                          Tier: <strong>{String(job.serviceTier).toUpperCase()}</strong>
+                        </span>
+                      )}
+                      {job.serviceRequirements && Object.keys(job.serviceRequirements).length > 0 && (
+                        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '4px' }}>
+                          {Object.entries(job.serviceRequirements)
+                            .filter(([, v]) => v !== '' && v !== null && v !== undefined)
+                            .map(([k, v]) => (
+                              <span key={k} className="pill s-info" style={{ fontSize: '0.7rem', padding: '2px 8px' }}>
+                                {k.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ')}: {String(v)}
+                              </span>
+                            ))}
+                        </div>
+                      )}
                     </div>
                   </div>
 
@@ -573,6 +692,40 @@ const WorkerJobs = () => {
                         }
                       >
                         Verify & Start Service
+                      </button>
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        style={{ borderColor: '#dc2626', color: '#b91c1c' }}
+                        disabled={busyId === job.id}
+                        onClick={async () => {
+                          if (
+                            !window.confirm(
+                              'Warning: Cancelling at ARRIVED without Service OTP records a strike, lowers your matching priority, and can trigger a temporary cooldown. Continue?'
+                            )
+                          ) {
+                            return;
+                          }
+                          await runAction(
+                            job.id,
+                            async () => {
+                              const res = await fetch(`/api/bookings/${encodeURIComponent(job.id)}/cancel`, {
+                                method: 'POST',
+                                headers: {
+                                  'Content-Type': 'application/json',
+                                  Authorization: `Bearer ${token}`,
+                                },
+                                body: JSON.stringify({ reason: 'Worker cancelled after arrival without OTP' }),
+                              });
+                              const data = await res.json();
+                              if (!res.ok) throw new Error(data.error || 'Could not cancel booking');
+                              return data;
+                            },
+                            'Booking cancelled. Post-arrival strike recorded.'
+                          );
+                        }}
+                      >
+                        Cancel (Strike Warning)
                       </button>
                     </div>
                   )}
@@ -909,7 +1062,7 @@ const WorkerJobs = () => {
 
       {/* TAB 3: Completed History */}
       {!loading && activeTab === 'completed' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '16px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(320px, 100%), 1fr))', gap: '16px' }}>
           {completedJobs.length === 0 ? (
             <div className="glass" style={{ padding: '32px', borderRadius: '20px', textAlign: 'center', gridColumn: '1 / -1' }}>
               No completed jobs yet.
@@ -982,7 +1135,7 @@ const WorkerJobs = () => {
 
       {/* TAB 4: Supervised Jobs (Junior progression) */}
       {!loading && activeTab === 'supervised' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '16px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(320px, 100%), 1fr))', gap: '16px' }}>
           {bundle.supervisedJobs.length === 0 ? (
             <div className="glass" style={{ padding: '32px', borderRadius: '20px', textAlign: 'center', gridColumn: '1 / -1' }}>
               No supervised field jobs assigned yet.

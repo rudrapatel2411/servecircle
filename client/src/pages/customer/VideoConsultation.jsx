@@ -255,7 +255,7 @@ const VideoConsultation = () => {
  </div>
  )}
 
- <div className="dashboard-grid" style={{ gridTemplateColumns: '1.4fr 0.8fr', gap: '24px' }}>
+ <div className="dashboard-grid sc-split-aside">
  
  {/* Consultant Booking Area */}
  <div className="card" style={{ padding: '28px', border: '1px solid var(--glass-edge)' }}>
@@ -303,7 +303,7 @@ const VideoConsultation = () => {
 
  {/* Date & Time Slot Form */}
  <form onSubmit={handleBook}>
- <div className="dashboard-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px', marginBottom: '24px' }}>
+ <div className="dashboard-grid sc-responsive-2col" style={{ marginBottom: '24px' }}>
  <div className="input-group" style={{ marginBottom: 0 }}>
  <label><HiOutlineCalendar /> {t('videoConsultation.consultationDate')}</label>
  <select className="input-field">
@@ -393,16 +393,7 @@ const VideoConsultation = () => {
  initial={{ opacity: 0, scale: 0.98 }}
  animate={{ opacity: 1, scale: 1 }}
  exit={{ opacity: 0 }}
- style={{
- display: 'grid',
- gridTemplateColumns: '1.6fr 0.9fr',
- gap: '20px',
- height: '84vh',
- background: 'var(--ink)',
- borderRadius: 'var(--radius-xl)',
- overflow: 'hidden',
- padding: '16px'
- }}
+ className="sc-split-aside sc-video-stage"
  >
  {/* Left: Video Streams Grid */}
  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', height: '100%' }}>

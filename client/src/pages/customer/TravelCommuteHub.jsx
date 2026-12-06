@@ -295,8 +295,8 @@ const TravelCommuteHub = () => {
 
       <div style={{
         display: 'grid',
-        gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
-        gap: '28px',
+        gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))',
+        gap: '24px',
         marginBottom: '40px'
       }}>
 
@@ -318,7 +318,7 @@ const TravelCommuteHub = () => {
             </p>
 
             {/* Pickup Type Tabs */}
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '6px', marginBottom: '14px' }}>
+            <div className="sc-pay-modes" style={{ marginBottom: '14px' }}>
               {PICKUP_MODE_TABS.map((tab) => {
                 const isSelected = pickupType === tab.id;
                 return (
@@ -872,8 +872,8 @@ const TravelCommuteHub = () => {
         </h2>
         <div style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-          gap: '24px'
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))',
+          gap: '20px'
         }}>
           {[
             { title: t('travelCommuteExt.luxuryRentals', 'Luxury & Vintage Rentals'), desc: t('travelCommuteExt.luxuryDesc', 'Book a high-end luxury car or vintage classic. Options for self-drive or chauffeur.'), link: '/customer/travel-flow?type=luxury-rental', label: 'Explore Fleet', price: 'From ₹4,999/day (With Driver & Self Drive)' },

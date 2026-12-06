@@ -11,6 +11,7 @@ import { AppError, asyncHandler } from '../lib/errors.js';
 import { requireAuth } from '../middleware/auth.js';
 import { computeWorkerAccess } from '../services/permissionService.js';
 import { createNotification } from '../services/notificationService.js';
+import { decryptWorkerIdQr } from '../lib/idCardCrypto.js';
 
 export const authRouter = Router();
 
@@ -313,6 +314,7 @@ authRouter.post(
         role: user.role.toLowerCase(),
         city: user.city,
         address: user.address,
+        avatarUrl: user.avatarUrl || null,
         isApprovedWorker: user.workerProfile?.isApprovedWorker ?? false,
         workerStatus: workerAccess?.workerStatus ?? null,
         dutyStatus: user.workerProfile?.dutyStatus ?? 'offline',
@@ -361,6 +363,7 @@ authRouter.get(
         role: user.role.toLowerCase(),
         city: user.city,
         address: user.address,
+        avatarUrl: user.avatarUrl || null,
         accountStatus: user.accountStatus,
         isApprovedWorker: user.workerProfile?.isApprovedWorker ?? false,
         workerStatus: workerAccess?.workerStatus ?? null,
@@ -369,6 +372,72 @@ authRouter.get(
         isOccupied: user.workerProfile?.isOccupied ?? false,
         notificationPrefs: user.workerProfile?.notificationPrefs ?? null,
         workerAccess,
+      },
+    });
+  })
+);
+
+authRouter.post(
+  '/verify-worker-qr',
+  requireAuth,
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      qrPayload: z.string().trim().min(10).max(2000),
+    });
+    const { qrPayload } = schema.parse(req.body);
+    const decoded = decryptWorkerIdQr(qrPayload);
+
+    const profile = await prisma.workerProfile.findFirst({
+      where: {
+        id: decoded.wid,
+        qrToken: decoded.qrt,
+        qrActive: true,
+      },
+      include: {
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            avatarUrl: true,
+            accountStatus: true,
+          },
+        },
+        approvedSkills: {
+          include: {
+            skill: { include: { category: true } },
+          },
+        },
+      },
+    });
+
+    if (!profile || profile.user.accountStatus !== AccountStatus.ACTIVE) {
+      throw new AppError(404, 'Worker ID card is inactive or revoked.', 'WORKER_ID_INACTIVE');
+    }
+
+    if (!profile.isApprovedWorker && profile.approvedSkills.length === 0) {
+      throw new AppError(403, 'Worker has not passed skill verification yet.', 'WORKER_NOT_VERIFIED');
+    }
+
+    res.json({
+      verified: true,
+      expiresInSeconds: 15,
+      verifiedAt: new Date().toISOString(),
+      worker: {
+        id: profile.id,
+        workerCode: profile.workerCode,
+        fullName: profile.user.fullName,
+        avatarUrl: profile.user.avatarUrl || null,
+        city: profile.city,
+        experienceBand: profile.experienceBand,
+        ratingAvg: profile.ratingAvg,
+        ratingCount: profile.ratingCount,
+        completedBookingsCount: profile.completedBookingsCount,
+        isApprovedWorker: profile.isApprovedWorker,
+        approvedSkills: profile.approvedSkills.map((s) => ({
+          id: s.skill.id,
+          name: s.skill.name,
+          categoryName: s.skill.category.name,
+        })),
       },
     });
   })

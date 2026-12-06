@@ -71,7 +71,7 @@ const TrustSafety = () => {
         </div>
       </div>
 
-      <div className="dashboard-grid" style={{ gridTemplateColumns: '1.7fr 1.3fr', gap: '24px' }}>
+      <div className="dashboard-grid sc-split-aside">
 
         {/* LEFT COLUMN: 5-TIER VERIFICATION PROCESS & PROTECTIONS */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>

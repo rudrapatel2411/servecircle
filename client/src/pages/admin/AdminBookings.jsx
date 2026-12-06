@@ -29,6 +29,7 @@ import {
 import { playAlertSound, subscribeRealtimeEvent, triggerAlertVibration } from '../../utils/realtimeClient';
 import LocationMapPicker from '../../components/LocationMapPicker';
 import Pagination from '../../components/Pagination';
+import { SkeletonList, SkeletonTable } from '../../components/ui';
 import '../Dashboard.css';
 import './AdminPages.css';
 
@@ -234,10 +235,10 @@ const AdminBookings = () => {
           <HiOutlineShieldCheck /> Service & Plan Entitlements
         </button>
         <button className={`tab-btn ${activeSection === 'configs' ? 'active' : ''}`} onClick={() => setActiveSection('configs')}>
-          <HiOutlineCog6Tooth /> Matching & Commercial Rules (Demo)
+          <HiOutlineCog6Tooth /> Matching & Commercial Rules
         </button>
         <button className={`tab-btn ${activeSection === 'payments' ? 'active' : ''}`} onClick={() => setActiveSection('payments')}>
-          <HiOutlineCreditCard /> Demo Payments & Review Moderation
+          <HiOutlineCreditCard /> Payments & Review Moderation
         </button>
       </div>
 
@@ -401,10 +402,11 @@ const AdminBookings = () => {
                       </tr>
                       {expandedId === b.id && (
                         <tr className="detail-row">
-                          <td colSpan={9} style={{ background: '#f8fafc', padding: '18px' }}>
-                            {!detailBundle ? (
-                              <div>Loading PostgreSQL matching diagnostics & timeline...</div>
-                            ) : (
+                          <td colSpan={9} style={{ background: '#f8fafc', padding: '14px' }}>
+                            <div className="sc-detail-expansion" style={{ position: 'sticky', left: 0, width: 'min(100%, calc(100vw - 44px))' }}>
+                              {!detailBundle ? (
+                                <SkeletonList rows={3} />
+                              ) : (
                               <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '0.84rem' }}>
                                 <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
                                   <div>
@@ -635,6 +637,7 @@ const AdminBookings = () => {
                                 </div>
                               </div>
                             )}
+                            </div>
                           </td>
                         </tr>
                       )}
@@ -678,7 +681,7 @@ const AdminBookings = () => {
           </div>
 
           {loadingCatalog ? (
-            <div>Loading service rules...</div>
+            <SkeletonTable rows={5} columns={5} />
           ) : (
             <div style={{ overflowX: 'auto' }}>
               <table className="data-table">
@@ -766,12 +769,12 @@ const AdminBookings = () => {
 
       {/* SECTION 3: Configurable Matching & Commercial Configs */}
       {activeSection === 'configs' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '16px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))', gap: '16px' }}>
           {configs.map((cfg) => (
             <div key={cfg.key} className="card" style={{ padding: '20px' }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                 <strong style={{ fontSize: '1rem' }}>{cfg.key}</strong>
-                {cfg.isDemoSetting && <span className="badge badge-warning">DEMO DEFAULT</span>}
+                {cfg.isDemoSetting && <span className="badge badge-warning">DEFAULT</span>}
               </div>
               <p style={{ margin: '0 0 10px', fontSize: '0.82rem', color: 'var(--ink-3)' }}>{cfg.description}</p>
               <textarea
@@ -808,6 +811,7 @@ const AdminBookings = () => {
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           <div className="card" style={{ padding: '20px' }}>
             <h3 style={{ marginTop: 0 }}>Demo Payments & Refunds</h3>
+            <div className="sc-table-scroll">
             <table className="data-table">
               <thead>
                 <tr>
@@ -853,10 +857,12 @@ const AdminBookings = () => {
                 )}
               </tbody>
             </table>
+            </div>
           </div>
 
           <div className="card" style={{ padding: '20px' }}>
             <h3 style={{ marginTop: 0 }}>Booking Reviews Moderation</h3>
+            <div className="sc-table-scroll">
             <table className="data-table">
               <thead>
                 <tr>
@@ -898,6 +904,7 @@ const AdminBookings = () => {
                 )}
               </tbody>
             </table>
+            </div>
           </div>
         </div>
       )}

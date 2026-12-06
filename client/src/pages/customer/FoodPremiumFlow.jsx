@@ -452,7 +452,7 @@ const FoodPremiumFlow = () => {
           marginBottom: '28px',
           boxShadow: '0 2px 6px rgba(0,0,0,0.03)'
         }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px', position: 'relative' }}>
+          <div className="sc-responsive-2col" style={{ position: 'relative' }}>
             {[
               { num: 1, label: '1. Select Plan & Key Options', desc: 'Choose menu, course or kitchen size' },
               { num: 2, label: '2. Schedule & Confirm', desc: 'Set timing, home address & specialist' }
@@ -910,7 +910,7 @@ const FoodPremiumFlow = () => {
               </h3>
 
               {flowType === 'bbq' && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                <div className="sc-responsive-2col">
                   <div>
                     <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, color: '#475569', marginBottom: '6px' }}>
                       📅 Event Date
@@ -952,7 +952,7 @@ const FoodPremiumFlow = () => {
               )}
 
               {flowType === 'baking' && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                <div className="sc-responsive-2col">
                   <div>
                     <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, color: '#475569', marginBottom: '6px' }}>
                       📅 Masterclass Date
@@ -1005,7 +1005,7 @@ const FoodPremiumFlow = () => {
               )}
 
               {flowType === 'kitchen-clean' && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                <div className="sc-responsive-2col">
                   <div>
                     <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, color: '#475569', marginBottom: '6px' }}>
                       📅 Deep Cleaning Date

@@ -33,8 +33,8 @@ function buildLabeledPinIcon(label, bgColor, iconGlyph) {
 }
 
 /**
- * Interactive Leaflet + OpenStreetMap pin picker & live dual-marker tracker.
- * Displays both customer and worker pins clearly (even when co-located at arrival).
+ * Interactive Google Maps (via Leaflet tile layer) pin picker & live dual-marker tracker.
+ * Includes Map/Satellite toggle, automatic OSM fallback, and clear customer/worker pins.
  */
 export default function LocationMapPicker({
   latitude,
@@ -50,12 +50,16 @@ export default function LocationMapPicker({
 }) {
   const containerRef = useRef(null);
   const mapRef = useRef(null);
+  const tileLayerRef = useRef(null);
   const markerRef = useRef(null);
+  const pendingMarkerRef = useRef(null);
   const workerMarkerRef = useRef(null);
   const routeLineRef = useRef(null);
   const radarCircleRef = useRef(null);
   const fitStateRef = useRef('');
   const [tileError, setTileError] = useState(false);
+  const [mapType, setMapType] = useState('streets'); // 'streets' | 'satellite'
+  const [pendingTap, setPendingTap] = useState(null); // { latitude, longitude } awaiting confirmation
 
   const custLat = toFiniteCoord(latitude);
   const custLng = toFiniteCoord(longitude);
@@ -81,16 +85,33 @@ export default function LocationMapPicker({
       zoomControl: true,
     });
 
-    const tileLayer = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
-      attribution: '&copy; OpenStreetMap contributors',
-      maxZoom: 19,
+    let googleErrorCount = 0;
+    let fallbackAdded = false;
+    const googleStreets = L.tileLayer('https://mt{s}.google.com/vt/lyrs=m&x={x}&y={y}&z={z}', {
+      subdomains: ['0', '1', '2', '3'],
+      attribution: '&copy; Google Maps',
+      maxZoom: 20,
     });
-    tileLayer.on('tileerror', () => setTileError(true));
-    tileLayer.addTo(map);
+    googleStreets.on('tileerror', () => {
+      googleErrorCount += 1;
+      if (googleErrorCount >= 4 && !fallbackAdded && mapRef.current) {
+        fallbackAdded = true;
+        mapRef.current.removeLayer(googleStreets);
+        const osmFallback = L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+          attribution: '&copy; OpenStreetMap contributors',
+          maxZoom: 19,
+        });
+        osmFallback.on('tileerror', () => setTileError(true));
+        osmFallback.addTo(mapRef.current);
+        tileLayerRef.current = osmFallback;
+      }
+    });
+    googleStreets.addTo(map);
+    tileLayerRef.current = googleStreets;
 
     if (interactive && onPinChange) {
       map.on('click', (e) => {
-        onPinChange({
+        setPendingTap({
           latitude: Number(e.latlng.lat.toFixed(6)),
           longitude: Number(e.latlng.lng.toFixed(6)),
         });
@@ -116,7 +137,9 @@ export default function LocationMapPicker({
       observer?.disconnect();
       map.remove();
       mapRef.current = null;
+      tileLayerRef.current = null;
       markerRef.current = null;
+      pendingMarkerRef.current = null;
       workerMarkerRef.current = null;
       routeLineRef.current = null;
       radarCircleRef.current = null;
@@ -124,6 +147,27 @@ export default function LocationMapPicker({
   }, []);
 
   // Update customer pin, worker pin, route polyline, radar circle, and bounds together
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!pendingTap) {
+      if (pendingMarkerRef.current) {
+        pendingMarkerRef.current.remove();
+        pendingMarkerRef.current = null;
+      }
+      return;
+    }
+    const previewIcon = buildLabeledPinIcon('New Pin?', '#d97706', '📍');
+    if (!pendingMarkerRef.current) {
+      pendingMarkerRef.current = L.marker([pendingTap.latitude, pendingTap.longitude], {
+        icon: previewIcon,
+        zIndexOffset: 300,
+      }).addTo(map);
+    } else {
+      pendingMarkerRef.current.setLatLng([pendingTap.latitude, pendingTap.longitude]);
+    }
+  }, [pendingTap]);
+
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
@@ -264,9 +308,86 @@ export default function LocationMapPicker({
     workerLabel,
   ]);
 
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (!pendingTap) {
+      if (pendingMarkerRef.current) {
+        pendingMarkerRef.current.remove();
+        pendingMarkerRef.current = null;
+      }
+      return;
+    }
+    const previewIcon = buildLabeledPinIcon('New Pin?', '#d97706', '📍');
+    if (!pendingMarkerRef.current) {
+      pendingMarkerRef.current = L.marker([pendingTap.latitude, pendingTap.longitude], {
+        icon: previewIcon,
+        zIndexOffset: 300,
+      }).addTo(map);
+    } else {
+      pendingMarkerRef.current.setLatLng([pendingTap.latitude, pendingTap.longitude]);
+    }
+  }, [pendingTap]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map) return;
+    if (tileLayerRef.current) {
+      map.removeLayer(tileLayerRef.current);
+    }
+    const lyrs = mapType === 'satellite' ? 'y' : 'm';
+    const nextLayer = L.tileLayer(`https://mt{s}.google.com/vt/lyrs=${lyrs}&x={x}&y={y}&z={z}`, {
+      subdomains: ['0', '1', '2', '3'],
+      attribution: '&copy; Google Maps',
+      maxZoom: 20,
+    });
+    nextLayer.on('tileerror', () => setTileError(true));
+    nextLayer.addTo(map);
+    tileLayerRef.current = nextLayer;
+  }, [mapType]);
+
   return (
     <div style={{ position: 'relative', borderRadius: '14px', overflow: 'hidden', border: '1px solid #cbd5e1' }}>
       <div ref={containerRef} style={{ width: '100%', height, background: '#f1f5f9' }} />
+      {/* Google Maps Street / Satellite Switch */}
+      <div
+        style={{
+          position: 'absolute',
+          top: '8px',
+          right: '8px',
+          display: 'inline-flex',
+          background: 'rgba(255,255,255,0.95)',
+          borderRadius: '10px',
+          padding: '2px',
+          boxShadow: '0 2px 8px rgba(15,23,42,0.18)',
+          border: '1px solid rgba(22,70,214,0.14)',
+          zIndex: 460,
+          gap: '2px',
+        }}
+      >
+        {[
+          { id: 'streets', label: 'Map' },
+          { id: 'satellite', label: 'Satellite' },
+        ].map((opt) => (
+          <button
+            key={opt.id}
+            type="button"
+            onClick={() => setMapType(opt.id)}
+            style={{
+              border: 'none',
+              borderRadius: '8px',
+              padding: '4px 9px',
+              fontSize: '0.7rem',
+              fontWeight: 700,
+              cursor: 'pointer',
+              background: mapType === opt.id ? '#1E40AF' : 'transparent',
+              color: mapType === opt.id ? '#ffffff' : '#334155',
+            }}
+          >
+            {opt.label}
+          </button>
+        ))}
+      </div>
       {(hasCustomerPin || hasWorkerPin) && (
         <div
           style={{
@@ -299,6 +420,53 @@ export default function LocationMapPicker({
               {workerLabel}
             </span>
           )}
+        </div>
+      )}
+      {pendingTap && (
+        <div
+          style={{
+            position: 'absolute',
+            bottom: '10px',
+            left: '10px',
+            right: '10px',
+            background: 'rgba(255,255,255,0.97)',
+            border: '1.5px solid #f59e0b',
+            borderRadius: '12px',
+            padding: '8px 12px',
+            boxShadow: '0 8px 24px rgba(15,23,42,0.22)',
+            zIndex: 520,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+            flexWrap: 'wrap',
+          }}
+        >
+          <span style={{ fontSize: '0.78rem', fontWeight: 700, color: '#0f172a' }}>
+            Move pin to this tapped location?
+          </span>
+          <div style={{ display: 'flex', gap: '6px' }}>
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              style={{ minHeight: '30px', padding: '4px 10px', fontSize: '0.74rem' }}
+              onClick={() => setPendingTap(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary btn-sm"
+              style={{ minHeight: '30px', padding: '4px 10px', fontSize: '0.74rem' }}
+              onClick={() => {
+                const coords = pendingTap;
+                setPendingTap(null);
+                onPinChange?.(coords);
+              }}
+            >
+              Move Pin Here
+            </button>
+          </div>
         </div>
       )}
       {tileError && (

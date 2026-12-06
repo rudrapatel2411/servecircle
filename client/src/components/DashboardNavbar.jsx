@@ -23,6 +23,10 @@ import {
  HiOutlineChatBubbleLeftRight,
  HiOutlinePhone,
  HiCheckCircle,
+ HiOutlineBriefcase,
+ HiOutlineChartBar,
+ HiOutlineDocumentText,
+ HiOutlineUsers,
 } from 'react-icons/hi2';
 import LanguageToggle from './LanguageToggle';
 import WorkerVerifyModal from './WorkerVerifyModal';
@@ -43,10 +47,124 @@ import {
   triggerAlertVibration,
 } from '../utils/realtimeClient';
 import { getSmartBrowserLocation } from '../utils/geolocationHelper';
-import { fetchAdminBookings, fetchCustomerBookings } from '../utils/bookingApi';
+import { fetchAdminBookings, fetchCustomerBookings, fetchMySubscription } from '../utils/bookingApi';
 import './DashboardNavbar.css';
 
-const DashboardNavbar = ({ panel }) => {
+export const customerTopNavLinks = [
+  {
+    path: '/customer',
+    label: 'Dashboard',
+    shortLabel: 'Home',
+    icon: <HiOutlineHome />,
+    end: true,
+  },
+  {
+    path: '/customer/services',
+    label: 'Browse Services',
+    shortLabel: 'Services',
+    icon: <HiSearch />,
+    end: false,
+  },
+  {
+    path: '/customer/general-services',
+    label: 'General Services',
+    shortLabel: 'General',
+    icon: <HiOutlineSquares2X2 />,
+    end: false,
+  },
+  {
+    path: '/customer/events',
+    label: 'Events Hub',
+    shortLabel: 'Events',
+    icon: <HiOutlineSparkles />,
+    end: false,
+  },
+  {
+    path: '/customer/emergency',
+    label: 'Emergency 24/7',
+    shortLabel: 'Emergency',
+    icon: <HiOutlineBolt />,
+    end: false,
+    isEmergency: true,
+  },
+];
+
+export const CustomerBottomNav = () => (
+  <nav className="sc-bottom-nav" aria-label="Mobile bottom navigation">
+    {customerTopNavLinks.map((link) => (
+      <NavLink
+        key={link.path}
+        to={link.path}
+        end={link.end}
+        title={link.label}
+        aria-label={link.label}
+        className={({ isActive }) =>
+          `sc-bottom-nav-link${isActive ? ' sc-bottom-nav-link--active' : ''}${link.isEmergency ? ' sc-bottom-nav-link--emergency' : ''}`
+        }
+      >
+        <span className="sc-bottom-nav-icon">{link.icon}</span>
+        <span className="sc-bottom-nav-label">{link.shortLabel}</span>
+      </NavLink>
+    ))}
+  </nav>
+);
+
+const panelBottomNavMap = {
+  worker: [
+    { path: '/worker', label: 'Home', icon: <HiOutlineHome />, end: true },
+    { path: '/worker/jobs', label: 'Jobs', icon: <HiOutlineBriefcase />, end: false },
+    { path: '/worker/schedule', label: 'Schedule', icon: <HiOutlineCalendarDays />, end: false },
+    { path: '/worker/earnings', label: 'Earnings', icon: <HiOutlineWallet />, end: false },
+  ],
+  admin: [
+    { path: '/admin', label: 'Home', icon: <HiOutlineHome />, end: true },
+    { path: '/admin/bookings', label: 'Bookings', icon: <HiOutlineCalendarDays />, end: false },
+    { path: '/admin/workers', label: 'Workers', icon: <HiOutlineUsers />, end: false },
+    { path: '/admin/analytics', label: 'Analytics', icon: <HiOutlineChartBar />, end: false },
+  ],
+  b2b: [
+    { path: '/b2b', label: 'Home', icon: <HiOutlineHome />, end: true },
+    { path: '/b2b/services', label: 'Services', icon: <HiSearch />, end: false },
+    { path: '/b2b/contracts', label: 'Contracts', icon: <HiOutlineDocumentText />, end: false },
+    { path: '/b2b/invoices', label: 'Invoices', icon: <HiOutlineWallet />, end: false },
+  ],
+};
+
+export const PanelBottomNav = ({ panel, onOpenMenu }) => {
+  const items = panelBottomNavMap[panel];
+  if (!items) return null;
+  return (
+    <nav className="sc-bottom-nav" aria-label="Panel mobile navigation">
+      {items.map((item) => (
+        <NavLink
+          key={item.path}
+          to={item.path}
+          end={item.end}
+          title={item.label}
+          aria-label={item.label}
+          className={({ isActive }) =>
+            `sc-bottom-nav-link${isActive ? ' sc-bottom-nav-link--active' : ''}`
+          }
+        >
+          <span className="sc-bottom-nav-icon">{item.icon}</span>
+          <span className="sc-bottom-nav-label">{item.label}</span>
+        </NavLink>
+      ))}
+      <button
+        type="button"
+        onClick={onOpenMenu}
+        aria-label="Open full panel menu"
+        title="More menu"
+        className="sc-bottom-nav-link sc-bottom-nav-btn"
+      >
+        <span className="sc-bottom-nav-icon"><HiBars3 /></span>
+        <span className="sc-bottom-nav-label">Menu</span>
+      </button>
+    </nav>
+  );
+};
+
+const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onToggleDrawer, hamburgerBtnRef, onOpenSearch }) => {
  const { t } = useTranslation();
  const session = getSession();
  const workerSession = getWorkerSession();
@@ -66,6 +184,7 @@ const DashboardNavbar = ({ panel }) => {
  const [latestToast, setLatestToast] = useState(null);
  const [isProfileOpen, setIsProfileOpen] = useState(false);
  const [isVerifyModalOpen, setIsVerifyModalOpen] = useState(false);
+ const [customerPlan, setCustomerPlan] = useState(null);
  const [activeCallRequests, setActiveCallRequests] = useState([]); // For worker panel
  const dropdownRef = useRef(null);
  const notifRef = useRef(null);
@@ -190,6 +309,9 @@ const DashboardNavbar = ({ panel }) => {
         })
         .catch(() => {});
     } else if (panel === 'customer' || panel === 'b2b') {
+      fetchMySubscription()
+        .then((d) => setCustomerPlan(d?.activePlan || null))
+        .catch(() => {});
       fetchCustomerBookings()
         .then((list) => {
           const recent = (list || []).slice(0, 6).map((b) => ({
@@ -263,6 +385,22 @@ const DashboardNavbar = ({ panel }) => {
 
     return () => unsubs.forEach((u) => u());
   }, [panel, session?.token, workerSession?.token]);
+
+  // Keep customer subscription badge synced when plan is switched
+  useEffect(() => {
+    if (panel !== 'customer' && panel !== 'b2b') return undefined;
+    const onSubUpdated = (e) => {
+      if (e.detail?.activePlan) {
+        setCustomerPlan(e.detail.activePlan);
+      } else {
+        fetchMySubscription()
+          .then((d) => setCustomerPlan(d?.activePlan || null))
+          .catch(() => {});
+      }
+    };
+    window.addEventListener('servecircle:subscription-updated', onSubUpdated);
+    return () => window.removeEventListener('servecircle:subscription-updated', onSubUpdated);
+  }, [panel]);
 
   // Listen to external duty changes (e.g. from WorkerDutySwitch on dashboard or jobs page)
   useEffect(() => {
@@ -428,40 +566,6 @@ const DashboardNavbar = ({ panel }) => {
 
  const user = getUserDetails();
 
- const customerTopNavLinks = [
- {
- path: '/customer',
- label: 'Dashboard',
- icon: <HiOutlineHome />,
- end: true,
- },
- {
- path: '/customer/services',
- label: 'Browse Services',
- icon: <HiSearch />,
- end: false,
- },
- {
- path: '/customer/general-services',
- label: 'General Services',
- icon: <HiOutlineSquares2X2 />,
- end: false,
- },
- {
- path: '/customer/events',
- label: 'Events Hub',
- icon: <HiOutlineSparkles />,
- end: false,
- },
- {
- path: '/customer/emergency',
- label: 'Emergency 24/7',
- icon: <HiOutlineBolt />,
- end: false,
- isEmergency: true,
- },
- ];
-
  // Notification type → color mapping
  const notifTypeColor = {
  alert: '#ef4444',
@@ -529,21 +633,36 @@ const DashboardNavbar = ({ panel }) => {
     <header className="dash-navbar">
       {/* Top route progress loading bar */}
       {isNavigating && <div className="top-route-loader-bar" />}
-      {/* ===== BRAND LOGO ===== */}
-      <NavLink to={panel === 'customer' ? '/customer' : `/${panel}`} className="dash-brand">
-        <div className="dash-brand-icon">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
-            <circle cx="12" cy="12" r="9" />
-            <path d="M12 7v10" />
-            <path d="M8 12h8" />
-          </svg>
-        </div>
-        <span className="dash-brand-text">ServeCircle</span>
-      </NavLink>
+      {/* ===== HAMBURGER (Only on panels/routes with a sidebar) + BRAND LOGO ===== */}
+      <div className="dash-navbar-left">
+        {hasSidebar && (
+          <button
+            ref={hamburgerBtnRef}
+            type="button"
+            className="dash-icon-btn dash-hamburger-btn"
+            onClick={onToggleDrawer}
+            aria-label={isDrawerOpen ? 'Close navigation menu' : 'Open navigation menu'}
+            aria-expanded={isDrawerOpen}
+            aria-controls="sc-sidebar-drawer"
+          >
+            {isDrawerOpen ? <HiClose /> : <HiBars3 />}
+          </button>
+        )}
+        <NavLink to={panel === 'customer' ? '/customer' : `/${panel}`} className="dash-brand">
+          <div className="dash-brand-icon">
+            <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+              <circle cx="12" cy="12" r="9" />
+              <path d="M12 7v10" />
+              <path d="M8 12h8" />
+            </svg>
+          </div>
+          <span className="dash-brand-text">ServeCircle</span>
+        </NavLink>
+      </div>
 
-      {/* ===== CUSTOMER TOP NAV (centered) ===== */}
+      {/* ===== CUSTOMER TOP NAV (top on tablet/laptop/desktop, bottom bar on phone) ===== */}
       {panel === 'customer' && (
-        <nav className="customer-top-nav" ref={navRef}>
+        <nav className="customer-top-nav" ref={navRef} aria-label="Primary customer navigation">
           {/* Sliding Squircle Background Pill */}
           <span
             className="customer-top-nav-indicator"
@@ -559,12 +678,15 @@ const DashboardNavbar = ({ panel }) => {
               key={link.path}
               to={link.path}
               end={link.end}
+              title={link.label}
+              aria-label={link.label}
               className={({ isActive }) =>
                 `customer-top-nav-link${isActive ? ' customer-top-nav-link--active' : ''}${link.isEmergency ? ' customer-top-nav-link--emergency' : ''}`
               }
             >
               <span className="customer-top-nav-icon">{link.icon}</span>
               <span className="customer-top-nav-label">{link.label}</span>
+              <span className="customer-top-nav-label-short">{link.shortLabel}</span>
             </NavLink>
           ))}
         </nav>
@@ -582,10 +704,11 @@ const DashboardNavbar = ({ panel }) => {
 
       {/* ===== RIGHT ACTIONS ===== */}
       <div className="dash-navbar-actions">
+
         {/* Worker Instant Duty Switch in Header (Demo UI Spring Toggle) */}
         {panel === 'worker' && (
-          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginRight: '8px' }}>
-            <span style={{
+          <div className="dash-duty-wrap" style={{ display: 'flex', alignItems: 'center', gap: '10px', marginRight: '8px' }}>
+            <span className="dash-duty-label" style={{
               fontSize: '0.78rem',
               fontWeight: 700,
               color: dutyStatus === 'online' ? '#2B8663' : dutyStatus === 'paused' ? '#b45309' : 'var(--ink2)',
@@ -637,12 +760,28 @@ const DashboardNavbar = ({ panel }) => {
           </div>
         )}
 
-        {/* ── Notification Bell with Dropdown ── */}
+        {panel === 'customer' && onOpenSearch && (
+          <button
+            type="button"
+            className="dash-icon-btn dash-search-trigger"
+            onClick={onOpenSearch}
+            aria-label="Search services"
+            title="Search services"
+          >
+            <HiOutlineMagnifyingGlass />
+          </button>
+        )}
+
+        {/* ── Notification Bell with Dropdown / Mobile Bottom Sheet ── */}
  <div className="dash-notif-container" ref={notifRef} style={{ position: 'relative' }}>
  <button
  className="dash-icon-btn"
  aria-label={t('common.notifications')}
- onClick={() => setShowNotifDropdown((prev) => !prev)}
+ aria-expanded={showNotifDropdown}
+ onClick={() => {
+   setIsProfileOpen(false);
+   setShowNotifDropdown((prev) => !prev);
+ }}
  style={{ position: 'relative' }}
  >
  <HiOutlineBell />
@@ -672,10 +811,14 @@ const DashboardNavbar = ({ panel }) => {
  )}
  </button>
 
- {/* Notification Dropdown */}
+ {/* Notification Dropdown / Phone Bottom Sheet */}
  {showNotifDropdown && (
+ <>
+ <div className="sc-sheet-backdrop" aria-hidden="true" onClick={() => setShowNotifDropdown(false)} />
  <div
  className="notif-dropdown animate-fade-in"
+ role="dialog"
+ aria-label="Notifications"
  style={{
  position: 'absolute',
  top: 'calc(100% + 8px)',
@@ -917,31 +1060,55 @@ const DashboardNavbar = ({ panel }) => {
  </div>
  )}
  </div>
+ </>
  )}
  </div>
 
- {/* Profile Dropdown */}
+ {/* Profile Dropdown / Phone Bottom Sheet */}
  <div className="dash-profile-container" ref={dropdownRef}>
  <button
- className="dash-avatar-btn"
- onClick={() => setIsProfileOpen(!isProfileOpen)}
+ className={`dash-avatar-btn${panel === 'customer' ? ' dash-customer-profile-chip' : ''}`}
+ onClick={() => {
+   setShowNotifDropdown(false);
+   setIsProfileOpen((prev) => !prev);
+ }}
  aria-label="Toggle profile menu"
+ aria-expanded={isProfileOpen}
  >
- <div className="dash-avatar">
- <span>{getProfileInitials()}</span>
+ <div className={`dash-avatar${panel === 'customer' ? ' dash-avatar-square' : ''}`} style={{ overflow: 'hidden' }}>
+ {sessionUser?.avatarUrl ? (
+   <img src={sessionUser.avatarUrl} alt={user.name} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'inherit' }} />
+ ) : (
+   <span>{getProfileInitials()}</span>
+ )}
  </div>
+ {panel === 'customer' && (
+   <div className="dash-chip-meta">
+     <span className="dash-chip-name">{user.name}</span>
+     <span className="dash-chip-plan">
+       {customerPlan?.name || (customerPlan?.code ? customerPlan.code : 'Free')} Plan
+     </span>
+   </div>
+ )}
  </button>
 
  {isProfileOpen && (
- <div className="dash-profile-dropdown animate-fade-in">
+ <>
+ <div className="dash-profile-dropdown animate-fade-in" role="dialog" aria-label="Profile menu">
  <div className="dropdown-user-info">
- <div className="dropdown-avatar">
- <span>{getProfileInitials()}</span>
+ <div className="dropdown-avatar" style={{ overflow: 'hidden' }}>
+ {sessionUser?.avatarUrl ? (
+   <img src={sessionUser.avatarUrl} alt={user.name} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'inherit' }} />
+ ) : (
+   <span>{getProfileInitials()}</span>
+ )}
  </div>
  <div className="user-details">
  <h4 className="user-name">{user.name}</h4>
  <span className="user-email">{user.email}</span>
- <span className="user-badge">{panel}</span>
+ <span className="user-badge">
+   {panel === 'customer' ? `${customerPlan?.name || 'Free'} Plan` : panel}
+ </span>
  </div>
  </div>
 
@@ -1037,6 +1204,7 @@ const DashboardNavbar = ({ panel }) => {
  </button>
  </div>
  </div>
+ </>
  )}
  </div>
  </div>
@@ -1071,7 +1239,7 @@ const DashboardNavbar = ({ panel }) => {
  alignItems: 'flex-start',
  gap: '14px',
  maxWidth: '400px',
- minWidth: '300px',
+ minWidth: 'min(300px, calc(100vw - 24px))',
  }}
  >
  <span style={{ fontSize: '1.5rem', marginTop: '2px', flexShrink: 0 }}>

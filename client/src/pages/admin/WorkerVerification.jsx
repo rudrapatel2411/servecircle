@@ -13,6 +13,7 @@ import {
 } from 'react-icons/hi2';
 import { requestApi } from '../../utils/authSession';
 import WorkerIDCardModal from '../../components/WorkerIDCardModal';
+import { SkeletonList } from '../../components/ui';
 import '../Dashboard.css';
 import './AdminPages.css';
 
@@ -469,7 +470,7 @@ const WorkerVerification = () => {
           </form>
 
           {loading ? (
-            <div className="card" style={{ padding: '24px' }}>Loading applications...</div>
+            <SkeletonList rows={4} />
           ) : applications.length === 0 ? (
             <div className="card" style={{ padding: '24px', color: '#64748b' }}>No skill applications match the selected filters.</div>
           ) : (
@@ -735,7 +736,7 @@ const WorkerVerification = () => {
                   {assessors.map((a) => <option key={a.id} value={a.id}>{a.fullName} ({a.email})</option>)}
                 </select>
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr 1fr', gap: '10px' }}>
+              <div className="sc-responsive-3col">
                 <div>
                   <label className="form-label">Date</label>
                   <input type="date" className="form-input" required value={scheduleForm.date} onChange={(e) => setScheduleForm({ ...scheduleForm, date: e.target.value })} />

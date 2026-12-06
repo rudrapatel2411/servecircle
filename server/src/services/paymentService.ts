@@ -13,7 +13,12 @@ import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { getCommercialConfig } from './configService.js';
 import { enqueueNotificationOutbox, flushNotificationOutbox } from './outboxService.js';
-import { getOrCreateCustomerWallet, settlePendingVisitingFeeDue } from './walletService.js';
+import {
+  getOrCreateCustomerWallet,
+  settlePendingVisitingFeeDue,
+  VISITING_FEE_CANCEL_SUBSTATUSES,
+} from './walletService.js';
+import { activateWarrantyAndCashback } from './warrantyService.js';
 
 function genPaymentRef(): string {
   return `DEMO-PAY-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
@@ -50,7 +55,11 @@ export async function processDemoPayment(params: {
     let purpose: DemoPaymentPurpose;
     let amountToCharge = 0;
 
-    if (booking.subStatus === 'cancelled_visiting_fee' && booking.paymentStatus === BookingPaymentStatus.UNPAID) {
+    if (
+      booking.subStatus &&
+      VISITING_FEE_CANCEL_SUBSTATUSES.includes(booking.subStatus as (typeof VISITING_FEE_CANCEL_SUBSTATUSES)[number]) &&
+      booking.paymentStatus === BookingPaymentStatus.UNPAID
+    ) {
       purpose = DemoPaymentPurpose.VISITING_FEE;
       amountToCharge = booking.visitingFeeAmount || 199;
     } else if (booking.bookingMode === BookingMode.ADVANCE && booking.status === BookingStatus.AWAITING_PAYMENT) {
@@ -73,6 +82,7 @@ export async function processDemoPayment(params: {
         where: { id: booking.id },
         data: { status: BookingStatus.CLOSED, paymentStatus: BookingPaymentStatus.PAID, closedAt: now },
       });
+      await activateWarrantyAndCashback(tx, booking.id);
       return { payment: null, booking: closed, message: 'No remaining balance due; booking closed.' };
     }
 
@@ -355,6 +365,8 @@ export async function processDemoPayment(params: {
       },
     });
 
+    await activateWarrantyAndCashback(tx, booking.id);
+
     await tx.bookingStatusHistory.create({
       data: {
         bookingId: booking.id,
@@ -476,6 +488,8 @@ export async function confirmCashDemoCollected(workerUserId: string, bookingId: 
         closedAt: now,
       },
     });
+
+    await activateWarrantyAndCashback(tx, booking.id);
 
     await tx.bookingStatusHistory.create({
       data: {

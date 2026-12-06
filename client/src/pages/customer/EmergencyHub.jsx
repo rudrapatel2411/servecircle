@@ -311,7 +311,7 @@ const EmergencyHub = () => {
           {t('emergencyHub.selectScenario', 'Select Your Emergency Scenario to Book Instantly')}
         </h3>
 
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(300px, 1fr))', gap: '20px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(300px, 100%), 1fr))', gap: '20px' }}>
           {filteredPresets.length === 0 && (
             <div style={{ textAlign: 'center', padding: '24px', color: 'var(--ink3)', gridColumn: '1 / -1' }}>
               No emergency services match your search.
@@ -372,6 +372,7 @@ const EmergencyHub = () => {
         <div
           role="dialog"
           aria-modal="true"
+          className="sc-modal-overlay"
           style={{
             position: 'fixed',
             inset: 0,
@@ -386,10 +387,11 @@ const EmergencyHub = () => {
         >
           <form
             onSubmit={handleSubmitEmergencyDispatch}
+            className="sc-modal-sheet"
             style={{
               width: '100%',
               maxWidth: '540px',
-              maxHeight: '92vh',
+              maxHeight: '92dvh',
               overflowY: 'auto',
               background: '#ffffff',
               borderRadius: '22px',

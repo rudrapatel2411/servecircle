@@ -143,13 +143,15 @@ export async function dispatchMatchingStage(sessionId: string): Promise<{
       }
     }
 
-    // Sort by preference/rating/distance
+    // Sort by preference, distance + strike priority penalty, then rating
     eligibleWorkers.sort((a, b) => {
       if (booking.preferredWorkerId) {
         if (a.worker.id === booking.preferredWorkerId) return -1;
         if (b.worker.id === booking.preferredWorkerId) return 1;
       }
-      if (a.distanceKm !== b.distanceKm) return a.distanceKm - b.distanceKm;
+      const scoreA = a.distanceKm + (a.worker.matchingPriorityPenalty || 0) * 0.15;
+      const scoreB = b.distanceKm + (b.worker.matchingPriorityPenalty || 0) * 0.15;
+      if (Math.abs(scoreA - scoreB) > 0.001) return scoreA - scoreB;
       return b.worker.ratingAvg - a.worker.ratingAvg;
     });
 

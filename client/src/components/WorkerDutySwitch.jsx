@@ -153,9 +153,11 @@ export default function WorkerDutySwitch({
     <div
       className="worker-duty-switch-card glass"
       style={{
-        borderRadius: '26px',
-        padding: '18px 22px',
+        borderRadius: '20px',
+        padding: '16px 18px',
         marginBottom: '20px',
+        maxWidth: '100%',
+        boxSizing: 'border-box',
       }}
     >
       <div
@@ -165,9 +167,10 @@ export default function WorkerDutySwitch({
           alignItems: 'center',
           flexWrap: 'wrap',
           gap: '12px',
+          minWidth: 0,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: '1 1 200px' }}>
           <div
             style={{
               width: '14px',
@@ -204,7 +207,7 @@ export default function WorkerDutySwitch({
         </div>
 
         {/* Action Toggle Buttons */}
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', maxWidth: '100%' }}>
           <button
             type="button"
             onClick={() => handleToggle('online')}
@@ -212,10 +215,11 @@ export default function WorkerDutySwitch({
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '6px',
-              padding: '8px 16px',
+              gap: '5px',
+              padding: '7px 12px',
               borderRadius: '20px',
-              fontSize: '0.85rem',
+              fontSize: '0.8rem',
+              whiteSpace: 'nowrap',
               fontWeight: '700',
               cursor: status === 'online' || loading ? 'default' : 'pointer',
               border: status === 'online' ? '1.5px solid #16a34a' : '1px solid #CBD5E1',
@@ -234,10 +238,11 @@ export default function WorkerDutySwitch({
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '6px',
-              padding: '8px 16px',
+              gap: '5px',
+              padding: '7px 12px',
               borderRadius: '20px',
-              fontSize: '0.85rem',
+              fontSize: '0.8rem',
+              whiteSpace: 'nowrap',
               fontWeight: '700',
               cursor: status === 'paused' || loading ? 'default' : 'pointer',
               border: status === 'paused' ? '1.5px solid #B87B2E' : '1px solid #CBD5E1',
@@ -256,10 +261,11 @@ export default function WorkerDutySwitch({
             style={{
               display: 'flex',
               alignItems: 'center',
-              gap: '6px',
-              padding: '8px 16px',
+              gap: '5px',
+              padding: '7px 12px',
               borderRadius: '20px',
-              fontSize: '0.85rem',
+              fontSize: '0.8rem',
+              whiteSpace: 'nowrap',
               fontWeight: '700',
               cursor: status === 'offline' || loading ? 'default' : 'pointer',
               border: status === 'offline' ? '1.5px solid #1E293B' : '1px solid #CBD5E1',

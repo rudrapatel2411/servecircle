@@ -110,6 +110,8 @@ import B2BClientInvoices from './pages/b2b/B2BClientInvoices';
 import B2BClientHistory from './pages/b2b/B2BClientHistory';
 import B2BClientSupport from './pages/b2b/B2BClientSupport';
 
+import './styles/responsive.css';
+
 function App() {
   return (
     <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>

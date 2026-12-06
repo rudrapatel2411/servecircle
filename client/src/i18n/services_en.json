@@ -1,6 +1,6 @@
 {
   "ac-repair": {
-    "name": "AC Repair & Diagnostics",
+    "name": "AC Repair & Service",
     "description": "Expert repair, cooling fix, filter clean, and gas refill for Split & Window ACs.",
     "features": [
       "30-day warranty",
@@ -14,7 +14,7 @@
     }
   },
   "electrician-visit": {
-    "name": "General Electrical Work",
+    "name": "Electrician (Wiring, Fan & Switch)",
     "description": "Fixing short circuits, switches, wiring faults, socket replacements, and lighting issues.",
     "features": [
       "Licensed electricians",
@@ -27,7 +27,7 @@
     }
   },
   "plumbing-fix": {
-    "name": "Plumbing Repairs & Leakage",
+    "name": "Plumber & Leakage Repair",
     "description": "Fixing dripping taps, blockages, pipe leaks, and major sanitary fittings.",
     "features": [
       "High-durability sealing tapes",
@@ -40,7 +40,7 @@
     }
   },
   "carpenter-visit": {
-    "name": "Carpentry Repair & Assembly",
+    "name": "Carpenter (Door, Lock & Woodwork)",
     "description": "Door repairs, hinge replacements, minor drawer slide fix, and lock repair.",
     "features": [
       "Stainless steel heavy-duty hinges",
@@ -53,7 +53,7 @@
     }
   },
   "painter-pro": {
-    "name": "Wall Touch-ups & Painting",
+    "name": "Home Painting & Wall Touch-up",
     "description": "Precision damping patch fix, wall scraping, primer coat, and quality touch-up paint.",
     "features": [
       "Premium low-odor paints used",
@@ -66,7 +66,7 @@
     }
   },
   "car-wash": {
-    "name": "Eco-Friendly Premium Car Wash",
+    "name": "Car Wash at Home",
     "description": "High-pressure foam spray, interior vacuuming, dashboard polish, and door jamb cleaning.",
     "features": [
       "PH-neutral shampoo used",
@@ -80,7 +80,7 @@
     }
   },
   "bike-repair": {
-    "name": "Bike/Scooter Full Tune-up",
+    "name": "Bike & Scooter Service",
     "description": "Engine oil change, carburetor cleanup, chain lubrication, brake adjustment, and wash.",
     "features": [
       "Authorized original parts only",
@@ -93,7 +93,7 @@
     }
   },
   "battery-jumpstart": {
-    "name": "Battery Jumpstart & Health Test",
+    "name": "Car Battery Jumpstart & Check",
     "description": "On-demand battery recovery jump, alternator health check, and battery terminal cleaning.",
     "features": [
       "15-minute response in city",
@@ -106,7 +106,7 @@
     }
   },
   "dent-paint": {
-    "name": "Denting & Painting Panel repair",
+    "name": "Car Denting & Painting",
     "description": "Denting correction, original paint matching, scratch removal, and clear gloss top coat.",
     "features": [
       "Computerized paint matching",
@@ -132,7 +132,7 @@
     }
   },
   "sofa-cleaning": {
-    "name": "Sofa & Carpet Shampooing",
+    "name": "Sofa & Carpet Cleaning",
     "description": "Deep vacuum suction, stain lifting enzyme wash, fabric shampooing, and wet vacuum drying.",
     "features": [
       "Removes 99% dust mites and stains",
@@ -145,7 +145,7 @@
     }
   },
   "pest-control": {
-    "name": "Advanced Pest & Bug Control",
+    "name": "Pest Control (Cockroach, Termite & Ants)",
     "description": "Odourless gel treatment for cockroaches, anti-termite barrier injection, and bedbug spray.",
     "features": [
       "WHO-approved non-toxic chemicals",
@@ -158,7 +158,7 @@
     }
   },
   "birthday-decor": {
-    "name": "Grand Birthday Theme Decor",
+    "name": "Birthday Decoration at Home",
     "description": "Custom balloon arches, LED lighting setup, character backdrops, and theme set-up.",
     "features": [
       "Over 10 custom themes available",
@@ -171,7 +171,7 @@
     }
   },
   "catering-service": {
-    "name": "Premium Catering (Per Plate)",
+    "name": "Party Catering (Per Plate)",
     "description": "Vast menu selections of starters, main course, and desserts cooked by top rating chefs.",
     "features": [
       "High-hygiene certified ingredients",
@@ -184,7 +184,7 @@
     }
   },
   "wifi-setup": {
-    "name": "Smart Wi-Fi & Mesh Setup",
+    "name": "Wi-Fi & Router Setup",
     "description": "High-speed router configuration, dead-zone inspection, SSID channel optimization, and Mesh networking setup.",
     "features": [
       "Maximum bandwidth speed testing",
@@ -197,7 +197,7 @@
     }
   },
   "cctv-setup": {
-    "name": "Smart CCTV Security Install",
+    "name": "CCTV Camera Installation",
     "description": "Outdoor/indoor HD CCTV mounting, DVR sync, cloud account configuration, and mobile live-view setup.",
     "features": [
       "Masked secure passwords",
@@ -249,7 +249,7 @@
     }
   },
   "driver-demand": {
-    "name": "On-Demand Professional Driver",
+    "name": "Driver on Demand",
     "description": "Hire verified drivers for outstation trips, night drives, or daily city commutes in your own vehicle.",
     "features": [
       "Clean license history & zero-accident records",
@@ -262,7 +262,7 @@
     }
   },
   "packers-helper": {
-    "name": "Packers & Movers Loading Helper",
+    "name": "Loading & Shifting Helper",
     "description": "Strong helper labor to safely pack, load, and shift heavy furniture & cardboard boxes.",
     "features": [
       "Equipped with heavy lifting belts",
@@ -275,7 +275,7 @@
     }
   },
   "home-tuition": {
-    "name": "1-on-1 Academic Home Tutor",
+    "name": "Home Tutor (School & Tuition)",
     "description": "Personalized tuition for primary to high school students in Mathematics, Science, and English.",
     "features": [
       "Highly qualified academic tutors",
@@ -288,7 +288,7 @@
     }
   },
   "seniors-computer": {
-    "name": "Computer & Smartphone Help for Seniors",
+    "name": "Phone & Computer Help for Seniors",
     "description": "Patient 1-on-1 coaching for senior citizens to comfortably navigate smartphones, online banking, and video calls.",
     "features": [
       "Very high patience curriculum",
@@ -301,7 +301,7 @@
     }
   },
   "tenant-ready": {
-    "name": "Tenant-Ready Premium Package",
+    "name": "Move-In Ready Home Cleaning & Setup",
     "description": "Complete package: Deep cleaning, basic electrical repair, plumbing check, door oiling, and paint touchups.",
     "features": [
       "Increases property rental value instantly",
@@ -314,7 +314,7 @@
     }
   },
   "rental-inspection": {
-    "name": "Structural Rental Inspection",
+    "name": "House Inspection (Before Rent/Buy)",
     "description": "Exhaustive check for seepage dampness, wall cracks, electrical load compliance, and plumbing wear.",
     "features": [
       "Thermal moisture scanner tech used",
@@ -327,7 +327,7 @@
     }
   },
   "waterproofing": {
-    "name": "Monsoon Roof Waterproofing Pack",
+    "name": "Roof Waterproofing (Monsoon Care)",
     "description": "High-density elastomeric compound coat, surface crack filling, and drainage check to prevent monsoon leakage.",
     "features": [
       "3-year no-leakage warranty",
@@ -340,7 +340,7 @@
     }
   },
   "diwali-prep": {
-    "name": "Diwali Festive Preparation Combo",
+    "name": "Diwali Cleaning & Lights Combo",
     "description": "High pressure balcony cleaning, festive LED strings hanging, door brass polish, and deep window cleaning.",
     "features": [
       "Professional ladder climbers",
@@ -353,7 +353,7 @@
     }
   },
   "furniture-assembly": {
-    "name": "IKEA-style Furniture Assembly",
+    "name": "Furniture Assembly & Fitting",
     "description": "Precision flat-pack assembly for beds, wardrobes, chairs, and custom modular desks.",
     "features": [
       "All magnetic tools provided",
@@ -366,7 +366,7 @@
     }
   },
   "furniture-polish": {
-    "name": "Wood Polishing & Restoration",
+    "name": "Wood Polish & Varnish",
     "description": "Lacquer coating, deep wood polishing, scratch removal, and vintage touch-ups.",
     "features": [
       "Odorless premium lacquers",
@@ -392,7 +392,7 @@
     }
   },
   "wallpaper-install": {
-    "name": "Premium Wallpaper Installation",
+    "name": "Wall Wallpaper Installation",
     "description": "Precision measurement, alignment, bubble-free rolling, and high-durability paste application.",
     "features": [
       "Seamless pattern matching",
@@ -405,7 +405,7 @@
     }
   },
   "plant-care": {
-    "name": "Plant Care & Garden Cleanup",
+    "name": "Garden Cleaning & Plant Care",
     "description": "Pruning, weeding, organic manure mix, insect treatment, and seasonal soil optimization.",
     "features": [
       "Natural neem-oil pest sprays",
@@ -418,7 +418,7 @@
     }
   },
   "lawn-mowing": {
-    "name": "Lawn Mowing & Edging",
+    "name": "Lawn Grass Cutting",
     "description": "Professional mechanical grass trimming, edging lines, and lawn aeration.",
     "features": [
       "Sharp rotary power mowers",
@@ -431,7 +431,7 @@
     }
   },
   "welding-gate-fix": {
-    "name": "Welding & Iron Gate Repairs",
+    "name": "Iron Gate & Grill Welding",
     "description": "Door hinge welding, grill adjustments, rusted rail replacement, and lock plate reinforcement.",
     "features": [
       "High-volt welding safety kit",
@@ -444,7 +444,7 @@
     }
   },
   "full-home-shifting": {
-    "name": "Full Home Shifting service",
+    "name": "Full Home Shifting (Packers & Movers)",
     "description": "Heavy duty wrapping, carton packing, loading, logistics transit, and unloading support.",
     "features": [
       "Bubble wrapping for all electronics",
@@ -457,7 +457,7 @@
     }
   },
   "single-item-transport": {
-    "name": "Single Heavy Item Transport",
+    "name": "Single Heavy Item Shifting",
     "description": "Safe transport for single heavy items like treadmills, refrigerators, double beds, or steel cupboards.",
     "features": [
       "Equipped with heavy piano straps",
@@ -470,7 +470,7 @@
     }
   },
   "storage-vault": {
-    "name": "Digital Secure Storage Vault",
+    "name": "Safe Luggage & Goods Storage",
     "description": "Rent monthly dry storage lockers, fully monitored with 24/7 CCTV and climate lock.",
     "features": [
       "Climate controlled moisture sealing",
@@ -483,7 +483,7 @@
     }
   },
   "doctor-visit": {
-    "name": "General Doctor Home Visit",
+    "name": "Doctor Home Visit",
     "description": "Certified general physician diagnostic checkup, prescription, and patient status log.",
     "features": [
       "Registered medical practitioners (MBBS/MD)",
@@ -496,7 +496,7 @@
     }
   },
   "physiotherapy": {
-    "name": "Orthopaedic Physiotherapy Session",
+    "name": "Physiotherapy at Home",
     "description": "Therapeutic movements, ultrasound therapy, joint mobilization, and post-surgery care.",
     "features": [
       "Certified clinical therapists (BPT/MPT)",
@@ -509,7 +509,7 @@
     }
   },
   "lab-diagnostics": {
-    "name": "Lab Sample Collection at Home",
+    "name": "Blood & Lab Test at Home",
     "description": "Professional phlebotomist blood/urine sample extraction and digital report processing.",
     "features": [
       "100% disposable vacuum needles",
@@ -522,7 +522,7 @@
     }
   },
   "babysitting": {
-    "name": "Hourly Professional Babysitter",
+    "name": "Babysitter at Home (Hourly)",
     "description": "Background checked child caretaker for child feeding, basic study play, and companion supervision.",
     "features": [
       "Infant safety first-aid trained",
@@ -535,7 +535,7 @@
     }
   },
   "special-needs-care": {
-    "name": "Special Caregiver Attendant",
+    "name": "Patient & Elder Caregiver",
     "description": "Highly qualified nursing assistant for Alzheimer, dementia, or bedridden senior citizen support.",
     "features": [
       "Registered clinical caretakers",
@@ -548,7 +548,7 @@
     }
   },
   "pet-grooming": {
-    "name": "Premium Pet Grooming & Spa",
+    "name": "Pet Grooming & Bath (Dog/Cat)",
     "description": "PH-neutral organic bath shampoo, nail trimming, ear sanitizing, tick removal, and styling.",
     "features": [
       "Calm-handling pet groomers",
@@ -561,7 +561,7 @@
     }
   },
   "vet-visit": {
-    "name": "Veterinary Doctor Home Checkup",
+    "name": "Vet Doctor Home Visit (Pet Checkup)",
     "description": "At-home pet immunization vaccines, general illness diagnostics, and diet plans.",
     "features": [
       "Licensed Veterinary Surgeons (BVSc)",
@@ -574,7 +574,7 @@
     }
   },
   "home-chef": {
-    "name": "Gourmet Home Chef (Per Meal)",
+    "name": "Home Chef (Party / Meal Cook)",
     "description": "Hire culinary experts to cook premium traditional Indian, Mughlai, or Continental meals in your kitchen.",
     "features": [
       "High-hygiene apron & gloves worn",
@@ -587,7 +587,7 @@
     }
   },
   "tiffin-subscription": {
-    "name": "Daily Tiffin Meal Plan Subscription",
+    "name": "Daily Tiffin / Dabba Service",
     "description": "Monthly delivery of healthy home-cooked lunch and dinner boxes in heat-retention packs.",
     "features": [
       "Low oil and zero MSG used",
@@ -600,7 +600,7 @@
     }
   },
   "airport-transfer": {
-    "name": "Guaranteed Airport Drop & Pick",
+    "name": "Airport Pickup & Drop Cab",
     "description": "Sanitized premium sedan, flight tracking, punctual dispatcher, and toll handling.",
     "features": [
       "100% no-cancellation warranty",
@@ -613,7 +613,7 @@
     }
   },
   "outstation-chauffeur": {
-    "name": "Multi-Day Outstation Chauffeur",
+    "name": "Outstation Driver (Multi-Day)",
     "description": "Vetted expert highway driver for long-distance family travel in your vehicle.",
     "features": [
       "Night-driving experts",
@@ -626,7 +626,7 @@
     }
   },
   "rwa-bulk-clean": {
-    "name": "RWA Lobby & Pathway Cleaning",
+    "name": "Society Lobby & Parking Cleaning",
     "description": "High pressure washing of society corridors, staircase, elevator lobbies, and shared parks.",
     "features": [
       "Industrial jet washers used",
@@ -639,7 +639,7 @@
     }
   },
   "society-security": {
-    "name": "Vetted Security Guard Roster",
+    "name": "Society Security Guard Service",
     "description": "12-hour guard placements for apartments, main gates, and office campuses.",
     "features": [
       "KYC verified & height audited guards",
@@ -652,7 +652,7 @@
     }
   },
   "geyser-repair": {
-    "name": "Geyser Installation & Maintenance",
+    "name": "Geyser Repair & Installation",
     "description": "Thermostat replacement, water scale descaling, heating element testing, and new geyser mounting.",
     "features": [
       "High-resistance replacement coils",
@@ -665,7 +665,7 @@
     }
   },
   "locksmith-pro": {
-    "name": "Emergency Locksmith & Key Making",
+    "name": "Locksmith & Duplicate Key Maker",
     "description": "Non-destructive door opening, premium deadbolt installation, key duplication, and smart-lock sync.",
     "features": [
       "20-minute emergency arrival",
@@ -678,7 +678,7 @@
     }
   },
   "appliance-install": {
-    "name": "Washing Machine & Appliance Install",
+    "name": "Washing Machine Repair & Install",
     "description": "Inlet/outlet hose alignment, level auditing, stabilizer wiring, and fully automatic drum calibration.",
     "features": [
       "Anti-vibration rubber base pads",
@@ -691,7 +691,7 @@
     }
   },
   "chimney-service": {
-    "name": "Kitchen Chimney Deep Clean & Repair",
+    "name": "Kitchen Chimney Cleaning & Repair",
     "description": "Baffle filter degreasing, motor carbon cleaning, exhaust duct inspection, and suction recovery.",
     "features": [
       "Caustic-free eco degreasers used",
@@ -704,7 +704,7 @@
     }
   },
   "water-purifier": {
-    "name": "Water Purifier (RO) Filter Change",
+    "name": "RO Water Purifier Service & Filter",
     "description": "Sediment, carbon, and RO membrane replacements, TDS calibration, and leakage troubleshooting.",
     "features": [
       "Certified food-grade membrane filters",
@@ -717,7 +717,7 @@
     }
   },
   "car-detailing": {
-    "name": "Premium Car Ceramic Detailing & Waxing",
+    "name": "Car Polish & Waxing at Home",
     "description": "Three-stage orbital paint correction, clay bar treatment, high-durability carnauba wax, and interior conditioning.",
     "features": [
       "9H ceramic shield liquid top coat",
@@ -730,7 +730,7 @@
     }
   },
   "bike-puncture": {
-    "name": "On-Demand Bike Puncture & Air Fill",
+    "name": "Bike/Scooter Puncture & Air Fill",
     "description": "Mobile tubeless tire repair, alloy rim verification, nitrogen air pressure top-up, and valve core change.",
     "features": [
       "15-minute roadside assistance",
@@ -743,7 +743,7 @@
     }
   },
   "windshield-repair": {
-    "name": "Windshield Crack Repair & Treatment",
+    "name": "Car Windshield Glass Repair",
     "description": "Precision vacuum resin injection to arrest bullseye/star cracks, scratch buffing, and hydrophobic rain coat.",
     "features": [
       "High-refractive optical resin used",
@@ -756,7 +756,7 @@
     }
   },
   "engine-coolant": {
-    "name": "Engine Fluid & Coolant Flush Service",
+    "name": "Car Engine Oil & Coolant Service",
     "description": "Radiator cleaning, high-performance synthetic engine oil check, brake fluid top-up, and coolant refill.",
     "features": [
       "OEM grade glycol coolants only",
@@ -769,7 +769,7 @@
     }
   },
   "water-tank-clean": {
-    "name": "Overhead Water Tank Vacuum Clean",
+    "name": "Water Tank Cleaning (Overhead/Underground)",
     "description": "High-pressure jet wash, sediment vacuuming, sludge disposal, and food-grade antibacterial spray.",
     "features": [
       "Anti-algae disinfection treatments",
@@ -782,7 +782,7 @@
     }
   },
   "bathroom-deep-clean": {
-    "name": "Intense Bathroom Stain & Descaling Clean",
+    "name": "Bathroom Deep Cleaning & Stain Removal",
     "description": "Acid-free tile scrubbing, glass descaling, steel tap polishing, and intensive toilet disinfection.",
     "features": [
       "Nano polishing wax on steel taps",
@@ -795,7 +795,7 @@
     }
   },
   "kitchen-deep-clean": {
-    "name": "Kitchen Chimney & Slab Oil Scrubbing",
+    "name": "Kitchen Chimney & Gas Stove Cleaning",
     "description": "Removal of oil stains from walls, deep degreasing of shelves, kitchen sink descaling, and grout whitening.",
     "features": [
       "Hot steam extraction degreasing",
@@ -808,7 +808,7 @@
     }
   },
   "fridge-cleaning": {
-    "name": "Refrigerator Deep Sanitization",
+    "name": "Fridge Deep Cleaning",
     "description": "Removal of food debris, cleaning of rubber gaskets to arrest mold, shelf washing, and odor neutralization.",
     "features": [
       "Food-safe non-toxic disinfectants",
@@ -821,7 +821,7 @@
     }
   },
   "dj-setup": {
-    "name": "Professional DJ & Acoustic Audio Setup",
+    "name": "DJ & Sound System Setup",
     "description": "1000W RMS high-bass speakers, cordless microphones, LED consoles, and custom song mixes.",
     "features": [
       "Dual cordless vocal microphones",
@@ -834,7 +834,7 @@
     }
   },
   "photographer-pro": {
-    "name": "Event & Portrait Photography Studio",
+    "name": "Event & Family Photography",
     "description": "High-res mirrorless cameras, prime lens configurations, studio strobe setups, and custom photo editing.",
     "features": [
       "Edited high-res cloud links in 48 hours",
@@ -847,7 +847,7 @@
     }
   },
   "stage-lighting": {
-    "name": "Atmospheric Stage & Laser Light Install",
+    "name": "Stage & Party Lighting Setup",
     "description": "RGB par cans, high-velocity smoke machines, programmable laser beams, and safety mounting.",
     "features": [
       "Heavy-duty tripods with safety clamps",
@@ -860,7 +860,7 @@
     }
   },
   "anchor-emcee": {
-    "name": "Live Event Anchor & Host Performance",
+    "name": "Event Anchor / Host",
     "description": "Energetic host for birthdays, corporate meets, and interactive family icebreaker games.",
     "features": [
       "Bilingual fluent stage performance",
@@ -873,7 +873,7 @@
     }
   },
   "smart-tv-setup": {
-    "name": "Smart TV Wall Mounting & Setup",
+    "name": "LED / Smart TV Wall Mounting",
     "description": "Level-matched heavy duty mounting, concrete drilling, cable conduit hiding, and app synchronizations.",
     "features": [
       "Premium heavy gauge carbon brackets",
@@ -886,7 +886,7 @@
     }
   },
   "pc-tuneup": {
-    "name": "Laptop OS Setup, Tune-up & Malware Repair",
+    "name": "Laptop Repair & Slow PC Fix",
     "description": "Operating system installation, registry optimization, deep virus cleans, and hardware thermal paste change.",
     "features": [
       "Includes licensed system tuner tools",
@@ -899,7 +899,7 @@
     }
   },
   "printer-install": {
-    "name": "Wireless Printer Installation & Sync",
+    "name": "Printer Setup & Repair",
     "description": "Setting up wireless print queues, mobile cloud printing configurations, and alignment tests.",
     "features": [
       "Multi-device smartphone print setup",
@@ -912,7 +912,7 @@
     }
   },
   "home-theater-sync": {
-    "name": "Surround Sound Home Theater Calibration",
+    "name": "Home Theater & Speaker Setup",
     "description": "Acoustic positioning check, cable splicing, equalizer level settings, and Bluetooth routing.",
     "features": [
       "5.1/7.1 speaker spatial tests",
@@ -925,7 +925,7 @@
     }
   },
   "makeup-artist": {
-    "name": "Bridal & Party Makeup Home Styling",
+    "name": "Bridal & Party Makeup at Home",
     "description": "Premium cosmetic brands applications, false lashes fitting, hairstyle setting, and drape adjustments.",
     "features": [
       "Premium international makeup kits only",
@@ -938,7 +938,7 @@
     }
   },
   "yoga-instructor": {
-    "name": "1-on-1 Personalized Home Yoga Coach",
+    "name": "Home Yoga Trainer",
     "description": "Custom therapeutic stretch programs, breathing exercises (Pranayama), and meditation guidance.",
     "features": [
       "Certified Patanjali/Morarji yoga instructors",
@@ -951,7 +951,7 @@
     }
   },
   "cook-for-day": {
-    "name": "Daily Meals Home Cook Placement",
+    "name": "Daily Home Cook (Maharaj/Didi)",
     "description": "Preparation of traditional everyday recipes (dal, sabzi, roti, rice) matching salt/spice limits.",
     "features": [
       "FSSAI approved cook hygiene training",
@@ -964,7 +964,7 @@
     }
   },
   "errand-boy": {
-    "name": "Local Errand Runner & Document Delivery",
+    "name": "Local Errand & Parcel Helper",
     "description": "Picking up medicines, government document deposits, grocery drops, and physical checks.",
     "features": [
       "GPS tracking shared in real-time",
@@ -977,7 +977,7 @@
     }
   },
   "laundry-pickup": {
-    "name": "Express Laundry & Premium Ironing Pickup",
+    "name": "Laundry & Dry Clean Pickup",
     "description": "Weight-based premium laundry washing, tumble drying, lint removal, and steam ironing combo.",
     "features": [
       "Antibacterial softeners used",
@@ -990,7 +990,7 @@
     }
   },
   "ironing-help": {
-    "name": "At-home Garment Pressing & Ironing",
+    "name": "Clothes Ironing (Press) at Home",
     "description": "Heavy steam iron specialist coming home to iron bulk cotton suits, shirts, and curtains.",
     "features": [
       "Heavy Teflon non-stick steam irons",
@@ -1003,7 +1003,7 @@
     }
   },
   "spoken-english": {
-    "name": "1-on-1 Spoken English & Accent Coach",
+    "name": "Spoken English Tutor",
     "description": "Confidence-building vocabulary sessions, voice modulation, mock interview practice, and accent tuning.",
     "features": [
       "TEFL/CELTA certified language trainers",
@@ -1016,7 +1016,7 @@
     }
   },
   "coding-tutor": {
-    "name": "Python & Web Development Coding Tutor",
+    "name": "Coding & Computer Tutor",
     "description": "Learn logical loops, React frameworks, database SQL triggers, and deploy live Git projects.",
     "features": [
       "Ex-MNC tech leads as mentors",
@@ -1029,7 +1029,7 @@
     }
   },
   "resume-writing": {
-    "name": "Executive Resume & LinkedIn Makeover Coach",
+    "name": "Resume & Interview Help",
     "description": "ATS optimization, action verb integrations, metric-based descriptions, and LinkedIn profile tuning.",
     "features": [
       "Trained by senior HR recruiters",
@@ -1042,7 +1042,7 @@
     }
   },
   "pest-pre-purchase": {
-    "name": "Pre-Purchase Property Pest & Quality Check",
+    "name": "Pre-Buy Home & Pest Check",
     "description": "Comprehensive dry-wood termite check, thermal scans for interior piping leaks, and slab inspection.",
     "features": [
       "Moisture measurement scan probes",
@@ -1055,7 +1055,7 @@
     }
   },
   "house-appraisal": {
-    "name": "Official Property Valuation & Rental Guidance",
+    "name": "Property Rent & Price Check",
     "description": "Comparative market valuation models, carpet area check, local circle rate index matching, and rental estimates.",
     "features": [
       "Certified government valuer audits",
@@ -1068,7 +1068,7 @@
     }
   },
   "key-management": {
-    "name": "Digital Key Holding & Periodic Inspections",
+    "name": "House Key Care & Periodic Check",
     "description": "Secure custody of apartment keys, fortnightly ventilation rounds, utility meter checks, and safety checks.",
     "features": [
       "Biometric vault key tracking",
@@ -1081,7 +1081,7 @@
     }
   },
   "air-purifier-service": {
-    "name": "Winter Air Purifier Filter Replacement",
+    "name": "Air Purifier Filter Change & Clean",
     "description": "HEPA & active carbon filters descaling, ionization chamber cleaning, fan dust sweep, and AQI calibration.",
     "features": [
       "True-HEPA Grade-13 replacements",
@@ -1094,7 +1094,7 @@
     }
   },
   "christmas-tree-decor": {
-    "name": "Premium Christmas Tree & Lawn Lighting",
+    "name": "Christmas Tree & Festive Lights",
     "description": "Setting up giant pine trees, fairy wire string wrapping, mistletoe arrangements, and lawn LED deer models.",
     "features": [
       "Flame-retardant electrical cabling",
@@ -1107,7 +1107,7 @@
     }
   },
   "holi-color-clean": {
-    "name": "Post-Holi Wall Stain Scrubbing & Wash",
+    "name": "Post-Holi Wall & Floor Stain Clean",
     "description": "Chemical-free stain scrubbing from tiles, wooden main gates, floor patios, and wall washing.",
     "features": [
       "No-paint-peel scrub solvents used",
@@ -1120,7 +1120,7 @@
     }
   },
   "sofa-upholstery": {
-    "name": "Premium Sofa Fabric Upholstery Repair",
+    "name": "Sofa Cloth & Cushion Repair",
     "description": "Foam padding replacement, heavy weave fabric stitching, webbing belt tightening, and armrest restoration.",
     "features": [
       "Over 200+ fabric premium textures",
@@ -1133,7 +1133,7 @@
     }
   },
   "curtain-installation": {
-    "name": "Curtain Rod Mounting & Drape Steaming",
+    "name": "Curtain Rod Fitting & Steaming",
     "description": "Precise drilling, bracket installations, heavy rod alignment, curtain ring insertion, and wrinkle steam iron.",
     "features": [
       "Heavy concrete anchor bolts used",
@@ -1146,7 +1146,7 @@
     }
   },
   "modular-kitchen-fix": {
-    "name": "Modular Cabinet Soft-Close Tuning",
+    "name": "Kitchen Cabinet Hinge & Channel Fix",
     "description": "Damper installations, hydraulic cabinet strut replacement, misaligned drawers adjustment, and corner carousel tuning.",
     "features": [
       "Premium stainless steel hydraulic hinges",
@@ -1159,7 +1159,7 @@
     }
   },
   "drip-irrigation": {
-    "name": "Automatic Drip Irrigation Installation",
+    "name": "Garden Drip Watering Setup",
     "description": "Setting up smart timers, pressure dialers, thin drip pipes routing, and micro nozzle fittings.",
     "features": [
       "Rain-sensor automatic bypass timers",
@@ -1172,7 +1172,7 @@
     }
   },
   "garden-design": {
-    "name": "Balcony Vertical Garden Design & Setup",
+    "name": "Balcony Garden Setup",
     "description": "Installing iron frameworks, dynamic plastic pot pockets, coco-peat organic soil fill, and creepers setup.",
     "features": [
       "Heavy rustproof powder-coated grid frames",
@@ -1185,7 +1185,7 @@
     }
   },
   "outdoor-lighting": {
-    "name": "Weatherproof Garden & Fountain LED Sync",
+    "name": "Garden & Balcony Waterproof Lights",
     "description": "Warm LED spike lights grounding, waterproof wire joint casings, solar panel pairing, and tree spot lighting.",
     "features": [
       "IP68 certified waterproof LED housings",
@@ -1198,7 +1198,7 @@
     }
   },
   "office-shifting": {
-    "name": "Corporate Office Equipment Relocation",
+    "name": "Office Shifting & Furniture Move",
     "description": "Server rack wrapping, modular desk dismantling, rolling chair stacks, file filing crate packaging, and assembly.",
     "features": [
       "Static-shield bubble wrapping for servers",
@@ -1211,7 +1211,7 @@
     }
   },
   "packing-supplies": {
-    "name": "Heavy-Duty Packing Supplies Bundle",
+    "name": "Packing Cartons, Bubble Wrap & Tape",
     "description": "Direct delivery of 5-ply corrugated cardboard boxes, brown bubble rolls, tape dispensers, and marker pens.",
     "features": [
       "High load capacity corrugated boxes",
@@ -1224,7 +1224,7 @@
     }
   },
   "vehicle-transit": {
-    "name": "Inter-City Car & Bike Transit Carrier",
+    "name": "Car & Bike Transport (Outstation)",
     "description": "Insured loading onto closed hydraulic double-deck car carriers, transit GPS updates, and home delivery.",
     "features": [
       "Comprehensive transport insurance coverage",
@@ -1237,7 +1237,7 @@
     }
   },
   "nurse-home-care": {
-    "name": "Registered Nurse Home Care",
+    "name": "Home Nurse Care (Injection/Dressing)",
     "description": "Injection administering, complex wound dressing shifts, bedridden catheterization, and ICU monitor logs.",
     "features": [
       "Registered clinical nurses (GNM/BSc Nursing)",
@@ -1250,7 +1250,7 @@
     }
   },
   "mental-wellbeing": {
-    "name": "Cognitive Behavior Counseling & Therapy",
+    "name": "Stress & Mental Health Counseling",
     "description": "Confidential 1-on-1 mental health therapy, stress mapping, anxiety tools, and depression coping logs.",
     "features": [
       "Licensed clinical psychologists (RCI registered)",
@@ -1263,7 +1263,7 @@
     }
   },
   "fitness-trainer": {
-    "name": "Personalized Home Strength Coach",
+    "name": "Home Fitness & Gym Trainer",
     "description": "At-home calisthenics instruction, posture assessments, resistance bands routines, and weight-loss tracker.",
     "features": [
       "ACE/Gold's Gym certified fitness trainers",
@@ -1276,7 +1276,7 @@
     }
   },
   "newborn-nanny": {
-    "name": "Newborn Baby & Mother Specialist Nanny",
+    "name": "Newborn Baby & Mother Care (Japa Maid)",
     "description": "Gentle baby bathing cycles, bottle sanitizations, sleep schedule induction, and maternal support.",
     "features": [
       "Infant safety & CPR certified nannies",
@@ -1289,7 +1289,7 @@
     }
   },
   "seniors-activity-companion": {
-    "name": "Interactive Mind-Games & Walking Companion",
+    "name": "Senior Walking & Activity Partner",
     "description": "Daily garden walks support, chess/memory game interactions, audio-book reading, and warm tea chat.",
     "features": [
       "Highly polite bilingual companion staff",
@@ -1302,7 +1302,7 @@
     }
   },
   "pet-walking": {
-    "name": "Daily Dog Walking & Obedience Training",
+    "name": "Dog Walking & Basic Training",
     "description": "Paced leash walking, behavior correction (no-pull), socializing sessions, and paw cleaning post-walk.",
     "features": [
       "Professional leash control trainers",
@@ -1315,7 +1315,7 @@
     }
   },
   "pet-sitting": {
-    "name": "At-Home Overnight Pet Sitting Care",
+    "name": "Overnight Pet Care at Home",
     "description": "In-home overnight pet caretaker for feeding loops, litter cleanup, playtime, and separation anxiety support.",
     "features": [
       "100% verified pet-loving attendants",
@@ -1328,7 +1328,7 @@
     }
   },
   "aquarium-cleaning": {
-    "name": "Professional Fish Tank Deep Cleaning",
+    "name": "Fish Tank / Aquarium Cleaning",
     "description": "Algae scrapings, water siphoning, pH audits, substrate vacuuming, filter media changes, and decorations.",
     "features": [
       "Chemical-free plant safe cleansers only",
@@ -1341,7 +1341,7 @@
     }
   },
   "custom-cake": {
-    "name": "Custom Decorated Birthday/Anniversary Cake",
+    "name": "Custom Birthday & Party Cake",
     "description": "Customized fondant designs, multi-tier chocolate truffle cakes, custom name prints, and safe home delivery.",
     "features": [
       "Eggless options with zero extra costs",
@@ -1354,7 +1354,7 @@
     }
   },
   "banquet-catering": {
-    "name": "Banquet Buffet Cook & Catering Services",
+    "name": "Event Buffet Cook & Catering",
     "description": "Cook-on-site service for parties, custom layout displays, salad bar arrangements, and cleanups.",
     "features": [
       "FSSAI-certified live kitchen setup",
@@ -1367,7 +1367,7 @@
     }
   },
   "dietician-plan": {
-    "name": "Dietician Meal Prep Consultation",
+    "name": "Diet & Healthy Meal Plan",
     "description": "Caloric density audits, micro-nutrient tables mapping, daily calorie limits, and healthy recipe logs.",
     "features": [
       "Qualified clinical dieticians (MSc Nutrition)",
@@ -1380,7 +1380,7 @@
     }
   },
   "luxury-cab": {
-    "name": "Premium Luxury Chauffeur Cab Commute",
+    "name": "Luxury Car with Driver",
     "description": "Book premium Mercedes/BMW cabs with suited chauffeurs, mineral water bottles, and newspapers.",
     "features": [
       "Vetted high-profile corporate drivers",
@@ -1393,7 +1393,7 @@
     }
   },
   "weekend-getaway-driver": {
-    "name": "Weekend Outstation Round-Trip Driver Pack",
+    "name": "Weekend Outstation Driver Pack",
     "description": "Book elite drivers for 48 hours to drive your SUV through hilly terrain roads safely.",
     "features": [
       "Hilly terrain & heavy rain expert drivers",
@@ -1406,7 +1406,7 @@
     }
   },
   "rwa-pest-spray": {
-    "name": "Society Common Area Mosquito & Fogging Drive",
+    "name": "Society Mosquito Fogging & Spray",
     "description": "Weekly fogging drives inside corridors, lifts, basements, and garden bushes to prevent Dengue.",
     "features": [
       "WHO recommended Pyrethrum spray mix",
@@ -1419,7 +1419,7 @@
     }
   },
   "cctv-gate-sync": {
-    "name": "Society Gates Smart RFID Sync & Install",
+    "name": "Society Gate RFID Tag & Boom Barrier",
     "description": "Installing RFID scanners, syncing resident car windshield tags, and server registration.",
     "features": [
       "Heavy waterproof weather-shields on scanners",
@@ -1430,5 +1430,17 @@
       "before": "Manual gate register logs slowing down evening rush",
       "after": "Gates opening automatically as RFID vehicles approach"
     }
+  },
+  "electrical-safety-audit": {
+    "name": "Home Electrical Safety Check"
+  },
+  "video-consult-clinical": {
+    "name": "Doctor Video Consultation"
+  },
+  "physio-home-care": {
+    "name": "Physiotherapy & Home Care"
+  },
+  "medicine-express-delivery": {
+    "name": "Medicine Express Home Delivery"
   }
 }

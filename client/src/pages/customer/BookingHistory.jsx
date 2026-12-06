@@ -599,7 +599,7 @@ const BookingHistory = () => {
                         </button>
                       )}
 
-                      <div style={{ display: 'flex', gap: '8px', flex: 1, justifyContent: 'flex-end', minWidth: '240px' }}>
+                      <div style={{ display: 'flex', gap: '8px', flex: 1, justifyContent: 'flex-end', minWidth: 'min(240px, 100%)', flexWrap: 'wrap' }}>
                         <input
                           className="input-field"
                           style={{ maxWidth: '240px' }}

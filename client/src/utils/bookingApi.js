@@ -300,3 +300,34 @@ export async function broadcastAdminNotification(payload) {
     body: payload,
   });
 }
+
+export async function getBookingWarranty(bookingId) {
+  return requestApi(`/api/bookings/${encodeURIComponent(bookingId)}/warranty`);
+}
+
+export async function submitWarrantyClaim(bookingId, payload) {
+  return requestApi(`/api/bookings/${encodeURIComponent(bookingId)}/warranty-claim`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function adminListWarrantyClaims(status = '') {
+  const qs = status ? `?status=${encodeURIComponent(status)}` : '';
+  const data = await requestApi(`/api/admin/warranty-claims${qs}`);
+  return data.claims || [];
+}
+
+export async function adminResolveWarrantyClaim(claimId, payload) {
+  return requestApi(`/api/admin/warranty-claims/${encodeURIComponent(claimId)}/resolve`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+export async function adminWaiveWorkerStrikes(workerProfileId, note = 'Cleared by Admin') {
+  return requestApi(`/api/admin/workers/${encodeURIComponent(workerProfileId)}/waive-strikes`, {
+    method: 'POST',
+    body: { note },
+  });
+}

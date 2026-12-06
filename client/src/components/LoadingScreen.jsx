@@ -39,7 +39,7 @@ const LoadingScreen = ({ message = 'Loading experience...', fullScreen = false }
   return (
     <div
       style={{
-        minHeight: fullScreen ? '100vh' : '55vh',
+        minHeight: fullScreen ? '100dvh' : '55dvh',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',

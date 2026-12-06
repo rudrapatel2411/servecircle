@@ -301,7 +301,7 @@ const BecomeAProHub = () => {
       </div>
 
       {/* Main Grid: Left Column Tracks & Benefits, Right Column Registration/Tracker */}
-      <div style={{ display: 'grid', gridTemplateColumns: '1.5fr 1fr', gap: '28px', alignItems: 'start' }}>
+      <div className="sc-split-aside">
         
         {/* LEFT COLUMN: Skill Tracks, Potential Calculator & Benefits */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
@@ -324,7 +324,7 @@ const BecomeAProHub = () => {
               Choose your expected daily working commitment to estimate your monthly take-home earnings:
             </p>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px', marginBottom: '18px' }}>
+            <div className="sc-responsive-3col" style={{ marginBottom: '18px' }}>
               <button
                 type="button"
                 onClick={() => setEarningsTier('part-time')}
@@ -431,7 +431,7 @@ const BecomeAProHub = () => {
             <h3 style={{ margin: '0 0 16px', fontSize: '1.1rem', fontWeight: 800, color: '#0f172a' }}>
               Why Professionals Choose ServeCircle
             </h3>
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px' }}>
+            <div className="sc-responsive-2col">
               {BENEFITS.map((b, idx) => (
                 <div key={idx} style={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
                   <div style={{ fontSize: '1.5rem', marginTop: '2px' }}>{b.icon}</div>

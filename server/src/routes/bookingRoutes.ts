@@ -26,6 +26,7 @@ import {
   submitBookingReview,
 } from '../services/executionService.js';
 import { processDemoPayment } from '../services/paymentService.js';
+import { createWarrantyClaim, getBookingWarranty } from '../services/warrantyService.js';
 
 export const bookingRouter = Router();
 
@@ -51,6 +52,8 @@ const createBookingSchema = z.object({
   city: z.string().trim().min(2).max(80),
   address: z.string().trim().min(4).max(300),
   landmark: z.string().trim().max(150).optional(),
+  contactName: z.string().trim().min(2).max(120).optional(),
+  contactPhone: z.string().trim().regex(/^[0-9+\-\s]{10,15}$/, 'Valid 10-15 digit contact phone number is required').optional(),
   addressComponents: z.record(z.string(), z.unknown()).optional(),
   addressConfirmed: z.boolean().optional(),
   latitude: z.number().min(-90).max(90).optional(),
@@ -180,8 +183,13 @@ function sanitizeBookingForViewer(booking: any, viewerId: string, viewerRole: Us
     customer: booking.customer
       ? {
           id: booking.customer.id,
-          fullName: booking.customer.fullName,
-          phone: showCustomerContact ? booking.customer.phone : null,
+          fullName:
+            (showCustomerContact && typeof booking.addressComponents?.contactName === 'string' && booking.addressComponents.contactName.trim()) ||
+            booking.customer.fullName,
+          phone: showCustomerContact
+            ? ((typeof booking.addressComponents?.contactPhone === 'string' && booking.addressComponents.contactPhone.trim()) ||
+              booking.customer.phone)
+            : null,
         }
       : undefined,
     assignedWorker: booking.assignedWorker
@@ -195,6 +203,7 @@ function sanitizeBookingForViewer(booking: any, viewerId: string, viewerRole: Us
             ? {
                 id: booking.assignedWorker.user.id,
                 fullName: booking.assignedWorker.user.fullName,
+                avatarUrl: booking.assignedWorker.user.avatarUrl || null,
                 phone: showWorkerContact ? booking.assignedWorker.user.phone : null,
               }
             : undefined,
@@ -238,6 +247,7 @@ bookingRouter.get(
         payments: { orderBy: { createdAt: 'desc' } },
         review: true,
         cancellation: true,
+        warranty: { include: { claims: { orderBy: { createdAt: 'desc' } } } },
         statusHistory: { orderBy: { createdAt: 'asc' } },
       },
       orderBy: { createdAt: 'desc' },
@@ -324,6 +334,7 @@ bookingRouter.get(
         earningLedger: true,
         review: true,
         cancellation: true,
+        warranty: { include: { claims: { orderBy: { createdAt: 'desc' } } } },
         statusHistory: { orderBy: { createdAt: 'asc' } },
       },
     });
@@ -346,13 +357,13 @@ bookingRouter.post(
   asyncHandler(async (req, res) => {
     const schema = z.object({ reason: z.string().trim().min(3).max(500).default('Cancelled by user') });
     const { reason } = schema.parse(req.body || {});
-    const updated = await cancelBooking({
+    const result = await cancelBooking({
       bookingId: String(req.params.id),
       actorId: req.auth!.userId,
       actorRole: req.auth!.role,
       reason,
     });
-    res.json({ booking: updated });
+    res.json(result);
   })
 );
 
@@ -502,5 +513,40 @@ bookingRouter.post(
       tipAmount: data.tipAmount ?? 0,
     });
     res.status(201).json({ review });
+  })
+);
+
+bookingRouter.get(
+  '/:id/warranty',
+  asyncHandler(async (req, res) => {
+    const warranty = await getBookingWarranty({
+      bookingId: String(req.params.id),
+      requesterId: req.auth!.userId,
+      requesterRole: req.auth!.role,
+    });
+    res.json({ warranty });
+  })
+);
+
+bookingRouter.post(
+  '/:id/warranty-claim',
+  requireRole(UserRole.CUSTOMER, UserRole.B2B),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      claimType: z.enum(['REWORK', 'DAMAGE_COVER']).default('REWORK'),
+      description: z.string().trim().min(10).max(1000),
+      claimedAmountInr: z.number().int().min(0).max(100000).optional(),
+      evidenceUrls: z.array(z.string().trim().max(500)).max(5).optional(),
+    });
+    const data = schema.parse(req.body);
+    const claim = await createWarrantyClaim({
+      bookingId: String(req.params.id),
+      customerId: req.auth!.userId,
+      claimType: data.claimType,
+      description: data.description,
+      claimedAmountInr: data.claimedAmountInr,
+      evidenceUrls: data.evidenceUrls,
+    });
+    res.status(201).json({ claim });
   })
 );

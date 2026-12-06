@@ -14,6 +14,7 @@ import {
  HiOutlineExclamationTriangle,
  HiOutlineUserCircle,
 } from 'react-icons/hi2';
+import { SkeletonDetail } from '../../components/ui';
 import '../Dashboard.css';
 import './CustomerPages.css';
 
@@ -51,10 +52,8 @@ const SecureWorkerVerification = () => {
 
  if (loading) {
  return (
- <div style={{ padding: '60px 20px', textAlign: 'center', minHeight: '60vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center' }}>
- <div className="spinner" style={{ width: '40px', height: '40px', border: '4px solid var(--glass-edge)', borderTopColor: 'var(--blue)', borderRadius: '50%', animation: 'spin 1s linear infinite', marginBottom: '16px' }} />
- <h3 style={{ color: 'var(--ink)', fontWeight: 700 }}>Verifying Worker Identity...</h3>
- <style>{`@keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }`}</style>
+ <div className="page-content" style={{ maxWidth: '960px', margin: '0 auto' }}>
+   <SkeletonDetail />
  </div>
  );
  }
@@ -220,8 +219,7 @@ const SecureWorkerVerification = () => {
  {/* Details Content */}
  <div style={{ padding: '24px' }}>
  {/* Key Metrics Grid */}
- <div style={{
- display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '12px',
+ <div className="sc-responsive-3col sc-responsive-2col--keep2" style={{
  marginBottom: '20px', textAlign: 'center',
  }}>
  <div style={{ background: 'var(--bg-page)', padding: '12px 8px', borderRadius: '14px', border: '1px solid var(--bg-page)' }}>

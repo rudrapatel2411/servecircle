@@ -30,7 +30,7 @@ const IncomingCallModal = ({ request, onAccept, onDismiss }) => {
  return (
  <div
  style={{
- width: '360px',
+ width: 'min(360px, calc(100vw - 24px))',
  background: 'white',
  borderRadius: '16px',
  boxShadow: '0 20px 50px -10px rgba(15, 23, 42, 0.35)',
@@ -643,7 +643,7 @@ const WorkerCallWidget = () => {
  <>
  {/* Sleek Floating Hotline Button in Bottom-Right */}
  <button
- className="call-floating-btn"
+ className="call-floating-btn call-me-back-float"
  onClick={() => {
  setCallOverride(null);
  setShowCall(true);
@@ -653,10 +653,7 @@ const WorkerCallWidget = () => {
  display: 'inline-flex',
  alignItems: 'center',
  justifyContent: 'center',
- position: 'fixed',
- bottom: '24px',
- right: '24px',
- zIndex: 99990,
+ zIndex: 'var(--z-sticky, 900)',
  }}
  >
  <HiOutlinePhone size={24} />
@@ -677,8 +674,7 @@ const WorkerCallWidget = () => {
  alignItems: 'center',
  justifyContent: 'center',
  border: '2px solid white',
- boxShadow: '0 2px 6px rgba(0,0,0,0.25)',
- animation: 'pulse 1.5s infinite',
+ boxShadow: '0 2px 6px rgba(0,0,0,0.22)',
  }}
  >
  {activeRequests.length}

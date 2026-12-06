@@ -916,6 +916,64 @@ async function main() {
     }
   }
 
+  // 9. Seed default B2B Organization, Towers, Team & Active AMC for b2b@gmail.com
+  const b2bPortalUser = await prisma.user.findUnique({ where: { email: 'b2b@gmail.com' } });
+  if (b2bPortalUser) {
+    let org = await prisma.b2BOrganization.findFirst({ where: { ownerId: b2bPortalUser.id } });
+    if (!org) {
+      org = await prisma.b2BOrganization.create({
+        data: {
+          ownerId: b2bPortalUser.id,
+          name: 'Green Valley Cooperative Housing Society',
+          orgType: 'Residential Society',
+          gstin: '24AABCG1234F1Z5',
+          contactName: 'Rajesh Mehta',
+          contactPhone: '9876543210',
+          contactEmail: 'b2b@gmail.com',
+          address: 'Green Valley Residency, Satellite Road, Ahmedabad',
+          city: 'Ahmedabad',
+          pincode: '380015',
+          status: 'ACTIVE',
+        },
+      });
+      await prisma.b2BLocation.createMany({
+        data: [
+          { organizationId: org.id, name: 'Tower A - Residential Wing', blockType: 'Residential Tower', unitsCount: 48, floorInfo: '12 Floors', supervisorName: 'Ramesh Patel', supervisorPhone: '9825011223', address: 'North Gate, Green Valley Residency' },
+          { organizationId: org.id, name: 'Tower B - Residential Wing', blockType: 'Residential Tower', unitsCount: 48, floorInfo: '12 Floors', supervisorName: 'Suresh Desai', supervisorPhone: '9825011224', address: 'East Wing, Green Valley Residency' },
+          { organizationId: org.id, name: 'Tower C & D - Commercial & Club', blockType: 'Clubhouse & Amenity', unitsCount: 96, floorInfo: 'Ground + 8 Floors', supervisorName: 'Kiran Shah', supervisorPhone: '9825011225', address: 'Central Courtyard, Green Valley Residency' },
+          { organizationId: org.id, name: 'Basement Parking & STP Plant', blockType: 'Utility & Parking', unitsCount: 1, floorInfo: 'B1 & B2', supervisorName: 'Vikram Solanki', supervisorPhone: '9825011226', address: 'Basement Gate 2' },
+        ],
+      });
+      await prisma.b2BTeamMember.createMany({
+        data: [
+          { organizationId: org.id, name: 'Rajesh Mehta', role: 'Manager', phone: '9876543210', email: 'b2b@gmail.com', assignedArea: 'All Towers' },
+          { organizationId: org.id, name: 'Ramesh Patel', role: 'Supervisor', phone: '9825011223', email: 'ramesh.gv@gmail.com', assignedArea: 'Tower A & B' },
+        ],
+      });
+      await prisma.b2BContract.create({
+        data: {
+          contractCode: 'AMC-2026-1001',
+          organizationId: org.id,
+          title: 'Campus Daily Housekeeping & STP Upkeep',
+          categoryName: 'Cleaning & Hygiene',
+          engagementType: 'MONTHLY_AMC',
+          frequency: 'Daily 2 Shifts',
+          workersAllocated: 4,
+          monthlyValueInr: 42000,
+          gstPct: 18,
+          startDate: '2026-01-01',
+          endDate: '2026-12-31',
+          slaTerms: '4-hour response SLA, daily bio-metric attendance, weekly supervisor audit.',
+          contactName: 'Rajesh Mehta',
+          contactPhone: '9876543210',
+          locationSummary: 'All Towers & Common Campus',
+          status: 'ACTIVE',
+          adminNote: 'Approved annual society maintenance contract.',
+        },
+      });
+    }
+  }
+
   console.log('Seed completed successfully.');
 }
 

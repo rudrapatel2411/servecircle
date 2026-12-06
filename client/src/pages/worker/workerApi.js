@@ -233,3 +233,22 @@ export const rateCustomer = async (token, bookingId, rating, note = '') =>
     token,
     body: { rating, ...(note ? { note } : {}) },
   });
+
+export const uploadWorkerProfilePhoto = async (token, avatarUrl) =>
+  requestApi('/api/worker/profile/photo', {
+    method: 'POST',
+    token,
+    body: { avatarUrl },
+  });
+
+export const fetchWorkerIdCard = async (token) => {
+  const data = await requestApi('/api/worker/id-card', { token });
+  return data.idCard;
+};
+
+export const verifyWorkerQrPayload = async (token, qrPayload) =>
+  requestApi('/api/auth/verify-worker-qr', {
+    method: 'POST',
+    token,
+    body: { qrPayload },
+  });

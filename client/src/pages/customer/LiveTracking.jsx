@@ -21,6 +21,7 @@ import {
   processBookingDemoPayment,
   regenerateBookingOtp,
   settleWalletDue,
+  submitWarrantyClaim,
 } from '../../utils/bookingApi';
 import {
   playAlertSound,
@@ -29,6 +30,7 @@ import {
 } from '../../utils/realtimeClient';
 import LocationMapPicker from '../../components/LocationMapPicker';
 import { computeTrackedWorkerPosition } from '../../utils/trackingProgress';
+import { SkeletonDetail } from '../../components/ui';
 import '../Dashboard.css';
 import './CustomerPages.css';
 
@@ -61,6 +63,10 @@ export default function LiveTracking() {
   const [toast, setToast] = useState('');
   const [payMethod, setPayMethod] = useState('UPI_DEMO');
   const [duePendingInfo, setDuePendingInfo] = useState(null);
+  const [claimOpen, setClaimOpen] = useState(false);
+  const [claimType, setClaimType] = useState('REWORK');
+  const [claimDesc, setClaimDesc] = useState('');
+  const [claimAmount, setClaimAmount] = useState(0);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [convertDate, setConvertDate] = useState(() => {
     const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
@@ -278,13 +284,51 @@ export default function LiveTracking() {
 
   const handleCancel = async () => {
     if (!booking) return;
+    if (booking.status === 'ARRIVED' && !booking.isEmergency) {
+      const ok = window.confirm(
+        'Worker has already arrived at your doorstep. Cancelling now will charge a compulsory ₹199 Arrival/Visiting Fee (auto-adjusted from your Wallet or added to Pending Due). Continue?'
+      );
+      if (!ok) return;
+    }
     setBusy(true);
     try {
-      await cancelCustomerBooking(booking.id, 'Cancelled from live tracking');
+      const res = await cancelCustomerBooking(booking.id, 'Cancelled from live tracking');
+      if (res?.pendingDue > 0) {
+        setDuePendingInfo({ visitingFeeAmount: res.cancellationFee || 199, pendingDue: res.pendingDue });
+      }
       await loadBooking();
-      showToast('Booking cancelled.');
+      showToast(
+        res?.cancellationFee > 0
+          ? `Booking cancelled. ₹${res.cancellationFee} Arrival Fee applied.`
+          : 'Booking cancelled.'
+      );
     } catch (err) {
       showToast(err.message || 'Cancel failed');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleWarrantyClaim = async (e) => {
+    e.preventDefault();
+    if (!booking || claimDesc.trim().length < 10) {
+      showToast('Please describe the issue (at least 10 characters).');
+      return;
+    }
+    setBusy(true);
+    try {
+      await submitWarrantyClaim(booking.id, {
+        claimType,
+        description: claimDesc.trim(),
+        claimedAmountInr: claimType === 'DAMAGE_COVER' ? Number(claimAmount) || 0 : 0,
+      });
+      setClaimOpen(false);
+      setClaimDesc('');
+      setClaimAmount(0);
+      await loadBooking();
+      showToast('Warranty claim submitted! Admin & support will review shortly.');
+    } catch (err) {
+      showToast(err.message || 'Could not submit warranty claim');
     } finally {
       setBusy(false);
     }
@@ -306,7 +350,7 @@ export default function LiveTracking() {
   if (loading) {
     return (
       <div className="page-content" style={{ maxWidth: '920px', margin: '0 auto' }}>
-        <div className="sc-card" style={{ padding: '32px', textAlign: 'center' }}>Loading live tracking...</div>
+        <SkeletonDetail />
       </div>
     );
   }
@@ -328,7 +372,9 @@ export default function LiveTracking() {
   const isArrived = booking.status === 'ARRIVED';
   const isInProgress = ['OTP_VERIFIED', 'IN_PROGRESS'].includes(booking.status);
   const isCompleted = ['COMPLETED', 'CLOSED'].includes(booking.status);
-  const isVisitingFeeDue = booking.subStatus === 'cancelled_visiting_fee' && booking.paymentStatus === 'UNPAID';
+  const isVisitingFeeDue =
+    ['cancelled_visiting_fee', 'cancelled_arrival_fee'].includes(booking.subStatus) &&
+    booking.paymentStatus === 'UNPAID';
   const pendingQuote = (booking.quotations || []).find((q) => q.status === 'PENDING');
   const balanceDue = Math.max(0, (booking.totalAmount || 0) - (booking.depositPaid || 0));
 
@@ -346,7 +392,11 @@ export default function LiveTracking() {
         </div>
         <span className="pill s-info" style={{ fontSize: '0.82rem', fontWeight: 800 }}>
           {booking.isEmergency ? '🚨 EMERGENCY · ' : ''}
-          {booking.subStatus === 'cancelled_visiting_fee' ? 'CANCELLED (VISITING FEE)' : booking.status}
+          {booking.subStatus === 'cancelled_visiting_fee'
+            ? 'CANCELLED (VISITING FEE)'
+            : booking.subStatus === 'cancelled_arrival_fee'
+            ? 'CANCELLED (ARRIVAL FEE)'
+            : booking.status}
         </span>
       </div>
 
@@ -390,7 +440,7 @@ export default function LiveTracking() {
       {/* Live Stepper */}
       {stageIdx >= 0 && (
         <div className="sc-card" style={{ padding: '18px 20px', marginBottom: '16px', borderRadius: '18px' }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '8px' }}>
+          <div className="sc-tracking-stepper">
             {STEPPER_STAGES.map((st, idx) => {
               const done = idx < stageIdx;
               const current = idx === stageIdx;
@@ -686,13 +736,86 @@ export default function LiveTracking() {
               </button>
             )}
 
-            {['SEARCHING', 'PENDING_WORKER_ACCEPTANCE', 'AWAITING_PAYMENT', 'ACCEPTED', 'CONFIRMED'].includes(booking.status) && (
+            {['SEARCHING', 'PENDING_WORKER_ACCEPTANCE', 'AWAITING_PAYMENT', 'ACCEPTED', 'CONFIRMED', 'EN_ROUTE', 'ARRIVED'].includes(booking.status) && (
               <button type="button" disabled={busy} onClick={handleCancel} className="btn btn-outline" style={{ borderColor: '#dc2626', color: '#b91c1c' }}>
-                Cancel Booking
+                {booking.status === 'ARRIVED' && !booking.isEmergency ? 'Cancel (₹199 Arrival Fee)' : 'Cancel Booking'}
               </button>
             )}
           </div>
         </div>
+
+        {/* In-App Protection & ServePoints Hook */}
+        {['ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS', 'COMPLETED'].includes(booking.status) && (
+          <div style={{ marginTop: '14px', padding: '12px 14px', borderRadius: '12px', background: '#ecfdf5', border: '1px solid #86efac', fontSize: '0.82rem', color: '#166534' }}>
+            <strong>ServeCircle Protection Hook:</strong> Complete &amp; pay in-app to unlock{' '}
+            <strong>7–15 Day Free Rework Warranty + ₹10,000 Damage Cover + 5% ServePoints Cashback</strong>.
+            Direct cash deals outside the app void all warranty and cashback benefits.
+          </div>
+        )}
+
+        {/* Active Warranty & Claim Card */}
+        {booking.warranty && (
+          <div style={{ marginTop: '14px', padding: '14px 16px', borderRadius: '14px', background: '#f0fdf4', border: '1px solid #86efac' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+              <div>
+                <div style={{ fontWeight: 800, color: '#166534', fontSize: '0.94rem' }}>
+                  🛡️ {booking.warranty.warrantyDays}-Day Rework Warranty &amp; ₹{(booking.warranty.damageCoverLimitInr || 10000).toLocaleString('en-IN')} Damage Cover ({booking.warranty.status})
+                </div>
+                <div style={{ fontSize: '0.8rem', color: '#15803d', marginTop: '2px' }}>
+                  Valid until {new Date(booking.warranty.expiresAt).toLocaleDateString('en-IN')} · Earned {booking.warranty.cashbackPointsAwarded || 0} ServePoints
+                </div>
+              </div>
+              {booking.warranty.status === 'ACTIVE' && new Date(booking.warranty.expiresAt) > new Date() && (
+                <button type="button" className="btn btn-outline btn-sm" onClick={() => setClaimOpen((v) => !v)}>
+                  {claimOpen ? 'Close Claim Form' : 'Claim Free Rework / Damage Cover'}
+                </button>
+              )}
+            </div>
+
+            {claimOpen && (
+              <form onSubmit={handleWarrantyClaim} style={{ marginTop: '12px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  <select className="form-input" style={{ maxWidth: '220px' }} value={claimType} onChange={(e) => setClaimType(e.target.value)}>
+                    <option value="REWORK">Free Rework (₹0)</option>
+                    <option value="DAMAGE_COVER">Damage Cover Claim</option>
+                  </select>
+                  {claimType === 'DAMAGE_COVER' && (
+                    <input
+                      type="number"
+                      min="1"
+                      max={booking.warranty.damageCoverLimitInr || 10000}
+                      className="form-input"
+                      style={{ maxWidth: '180px' }}
+                      placeholder="Claim amount (₹)"
+                      value={claimAmount}
+                      onChange={(e) => setClaimAmount(e.target.value)}
+                    />
+                  )}
+                </div>
+                <textarea
+                  className="form-input"
+                  rows={2}
+                  placeholder="Describe the rework issue or accidental damage..."
+                  value={claimDesc}
+                  onChange={(e) => setClaimDesc(e.target.value)}
+                  required
+                />
+                <div>
+                  <button type="submit" disabled={busy} className="btn btn-primary btn-sm">
+                    Submit Warranty Claim
+                  </button>
+                </div>
+              </form>
+            )}
+
+            {(booking.warranty.claims || []).length > 0 && (
+              <div style={{ marginTop: '10px', fontSize: '0.8rem', color: '#1e293b' }}>
+                <strong>Claims ({booking.warranty.claims.length}):</strong>{' '}
+                {booking.warranty.claims.map((c) => `${c.claimCode} (${c.claimType} · ${c.status})`).join(' | ')}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

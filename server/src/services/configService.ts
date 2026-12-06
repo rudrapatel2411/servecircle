@@ -13,6 +13,11 @@ export interface MatchingConfig {
   workerUpdateIntervalMs: number;
   schedulerTickMs: number;
   requireLiveSocket?: boolean;
+  arrivedCancelStrikeThreshold: number;
+  arrivedCancelWindowDays: number;
+  cooldownMinutesLevel1: number;
+  cooldownMinutesLevel2: number;
+  priorityPenaltyPerStrike: number;
   isDemoDefault: boolean;
 }
 
@@ -21,6 +26,11 @@ export interface CommercialConfig {
   advanceDepositPct: number;
   cancellationFeeGraceMin: number;
   cancellationFeePct: number;
+  arrivalCancelFeeInr: number;
+  arrivalFeeWorkerSharePct: number;
+  defaultWarrantyDays: number;
+  damageCoverMaxInr: number;
+  servePointsCashbackPct: number;
   otpExpiryMin: number;
   otpMaxAttempts: number;
   cashDueLimitInr: number;
@@ -38,6 +48,11 @@ export const DEFAULT_MATCHING_CONFIG: MatchingConfig = {
   workerUpdateIntervalMs: 25000,
   schedulerTickMs: 2000,
   requireLiveSocket: true,
+  arrivedCancelStrikeThreshold: 2,
+  arrivedCancelWindowDays: 30,
+  cooldownMinutesLevel1: 60,
+  cooldownMinutesLevel2: 1440,
+  priorityPenaltyPerStrike: 25,
   isDemoDefault: true,
 };
 
@@ -46,6 +61,11 @@ export const DEFAULT_COMMERCIAL_CONFIG: CommercialConfig = {
   advanceDepositPct: 20,
   cancellationFeeGraceMin: 5,
   cancellationFeePct: 10,
+  arrivalCancelFeeInr: 199,
+  arrivalFeeWorkerSharePct: 85,
+  defaultWarrantyDays: 7,
+  damageCoverMaxInr: 10000,
+  servePointsCashbackPct: 5,
   otpExpiryMin: 15,
   otpMaxAttempts: 5,
   cashDueLimitInr: 5000,

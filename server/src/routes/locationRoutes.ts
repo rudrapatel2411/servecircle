@@ -35,6 +35,49 @@ locationRouter.get(
 );
 
 locationRouter.get(
+  '/ip-approx',
+  asyncHandler(async (_req, res) => {
+    const tryFetch = async (url: string) => {
+      const controller = new AbortController();
+      const t = setTimeout(() => controller.abort(), 4500);
+      try {
+        const r = await fetch(url, { signal: controller.signal });
+        if (!r.ok) return null;
+        return await r.json();
+      } catch {
+        return null;
+      } finally {
+        clearTimeout(t);
+      }
+    };
+
+    const ipwho = await tryFetch('https://ipwho.is/');
+    if (ipwho?.success && typeof ipwho.latitude === 'number' && typeof ipwho.longitude === 'number') {
+      return res.json({
+        latitude: Number(ipwho.latitude.toFixed(6)),
+        longitude: Number(ipwho.longitude.toFixed(6)),
+        city: ipwho.city || '',
+        state: ipwho.region || '',
+        pinCode: ipwho.postal || '',
+      });
+    }
+
+    const ipapi = await tryFetch('http://ip-api.com/json/?fields=status,lat,lon,city,regionName,zip');
+    if (ipapi?.status === 'success' && typeof ipapi.lat === 'number' && typeof ipapi.lon === 'number') {
+      return res.json({
+        latitude: Number(ipapi.lat.toFixed(6)),
+        longitude: Number(ipapi.lon.toFixed(6)),
+        city: ipapi.city || '',
+        state: ipapi.regionName || '',
+        pinCode: ipapi.zip || '',
+      });
+    }
+
+    throw new AppError(503, 'Network location lookup unavailable', 'IP_GEO_UNAVAILABLE');
+  })
+);
+
+locationRouter.get(
   '/addresses',
   asyncHandler(async (req, res) => {
     const addresses = await prisma.customerSavedAddress.findMany({

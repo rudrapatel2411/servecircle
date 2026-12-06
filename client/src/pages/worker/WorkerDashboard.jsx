@@ -192,6 +192,9 @@ const WorkerDashboard = () => {
               {workerTier.label}
             </span>
           )}
+          <Link to="/worker/profile" className="btn btn-outline btn-sm">
+            ID Card &amp; Photo
+          </Link>
           <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowApplyModal(true)}>
             <HiOutlinePlusCircle style={{ marginRight: '6px' }} /> Apply for New Skill
           </button>
@@ -241,7 +244,7 @@ const WorkerDashboard = () => {
       </div>
 
       {/* Summary Stats */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(180px, 1fr))', gap: '14px', marginBottom: '24px' }}>
+      <div className="sc-stats-4" style={{ marginBottom: '24px' }}>
         <div className="card" style={{ padding: '16px' }}>
           <div style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>Applied Skills</div>
           <div style={{ fontSize: '1.6rem', fontWeight: 800, marginTop: '4px' }}>{applications.length}</div>

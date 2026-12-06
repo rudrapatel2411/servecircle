@@ -20,6 +20,7 @@ import { createFastMatchingSession, dispatchMatchingStage } from './matchingServ
 import { enqueueNotificationOutbox, flushNotificationOutbox } from './outboxService.js';
 import { evaluateWorkerFastEligibility, findEligibleAdvanceWorkers, broadcastWorkerLocationToActiveBookings } from './presenceService.js';
 import { evaluateServiceEligibility } from './subscriptionService.js';
+import { chargeCompulsoryVisitingFee } from './walletService.js';
 
 function generateBookingCode(): string {
   const yr = new Date().getFullYear();
@@ -37,6 +38,8 @@ export interface CreateBookingInput {
   city: string;
   address: string;
   landmark?: string;
+  contactName?: string;
+  contactPhone?: string;
   addressComponents?: Record<string, unknown>;
   addressConfirmed?: boolean;
   latitude?: number;
@@ -191,7 +194,49 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
       })
     : [];
 
+  const customerUser = await prisma.user.findUnique({
+    where: { id: customerId },
+    select: { id: true, fullName: true, phone: true },
+  });
+  const resolvedContactName =
+    input.contactName?.trim() ||
+    (typeof input.addressComponents?.contactName === 'string' ? input.addressComponents.contactName.trim() : '') ||
+    customerUser?.fullName ||
+    '';
+  const resolvedContactPhone =
+    input.contactPhone?.replace(/\s+/g, '') ||
+    (typeof input.addressComponents?.contactPhone === 'string'
+      ? input.addressComponents.contactPhone.replace(/\s+/g, '')
+      : '') ||
+    customerUser?.phone ||
+    '';
+
+  if (resolvedContactName.length < 2) {
+    throw new AppError(400, 'Customer contact name is required to place an order.', 'CONTACT_NAME_REQUIRED');
+  }
+  if (!/^[0-9+\-]{10,15}$/.test(resolvedContactPhone)) {
+    throw new AppError(400, 'Valid 10-digit customer phone number is required to place an order.', 'CONTACT_PHONE_REQUIRED');
+  }
+
   const created = await prisma.$transaction(async (tx) => {
+    if (customerUser && !customerUser.phone && resolvedContactPhone) {
+      await tx.user.update({
+        where: { id: customerUser.id },
+        data: { phone: resolvedContactPhone },
+      });
+    }
+
+    const mergedAddressComponents = {
+      ...(input.addressComponents ?? {
+        formattedAddress: input.address,
+        city: input.city,
+        landmark: input.landmark || null,
+        confirmedAt: new Date().toISOString(),
+      }),
+      contactName: resolvedContactName,
+      contactPhone: resolvedContactPhone,
+    };
+
     const booking = await tx.booking.create({
       data: {
         bookingCode: generateBookingCode(),
@@ -209,12 +254,7 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
         city: input.city,
         address: input.address,
         landmark: input.landmark,
-        addressComponents: (input.addressComponents ?? {
-          formattedAddress: input.address,
-          city: input.city,
-          landmark: input.landmark || null,
-          confirmedAt: new Date().toISOString(),
-        }) as Prisma.InputJsonValue,
+        addressComponents: mergedAddressComponents as Prisma.InputJsonValue,
         locationConfirmed: true,
         latitude,
         longitude,
@@ -1000,6 +1040,7 @@ export async function cancelBooking(params: {
   reason: string;
 }) {
   const commercialCfg = await getCommercialConfig();
+  const matchingCfg = await getMatchingConfig();
   const now = new Date();
 
   const cancelled = await prisma.$transaction(async (tx) => {
@@ -1009,13 +1050,17 @@ export async function cancelBooking(params: {
       include: {
         service: true,
         matchingSession: true,
+        assignedWorker: true,
         payments: { where: { status: DemoPaymentStatus.SUCCEEDED } },
       },
     });
     if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
 
-    if (params.actorRole === 'CUSTOMER' && booking.customerId !== params.actorId) {
+    if ((params.actorRole === 'CUSTOMER' || params.actorRole === 'B2B') && booking.customerId !== params.actorId) {
       throw new AppError(403, 'You can only cancel your own bookings', 'FORBIDDEN');
+    }
+    if (params.actorRole === 'WORKER' && booking.assignedWorker?.userId !== params.actorId) {
+      throw new AppError(403, 'You can only cancel bookings assigned to you', 'FORBIDDEN');
     }
     if (
       ([BookingStatus.COMPLETED, BookingStatus.CLOSED, BookingStatus.CANCELLED] as BookingStatus[]).includes(
@@ -1023,6 +1068,13 @@ export async function cancelBooking(params: {
       )
     ) {
       throw new AppError(409, `Booking cannot be cancelled in ${booking.status} state`, 'INVALID_STATE');
+    }
+    if (booking.status === BookingStatus.IN_PROGRESS && params.actorRole !== 'ADMIN') {
+      throw new AppError(
+        409,
+        'Service is already IN_PROGRESS after OTP verification. Complete the job or raise a support/quotation action.',
+        'INVALID_STATE'
+      );
     }
 
     // Stop active FAST matching session immediately
@@ -1078,20 +1130,106 @@ export async function cancelBooking(params: {
       }
     }
 
+    // Worker ARRIVED-stage cancellation without OTP -> automatic strike, priority penalty, and cooldown
+    let workerStrikeApplied = false;
+    let workerCooldownUntil: Date | null = null;
+    if (
+      params.actorRole === 'WORKER' &&
+      booking.assignedWorkerId &&
+      booking.status === BookingStatus.ARRIVED &&
+      !booking.otpVerifiedAt
+    ) {
+      const windowStart = new Date(now.getTime() - (matchingCfg.arrivedCancelWindowDays || 30) * 86400000);
+      const expiresAt = new Date(now.getTime() + (matchingCfg.arrivedCancelWindowDays || 30) * 86400000);
+
+      await tx.workerStrikeLog.create({
+        data: {
+          workerProfileId: booking.assignedWorkerId,
+          bookingId: booking.id,
+          strikeType: 'ARRIVED_CANCEL_NO_OTP',
+          points: 1,
+          reason: `Cancelled at ARRIVED stage without Service OTP: ${params.reason}`,
+          expiresAt,
+        },
+      });
+
+      const activeStrikes = await tx.workerStrikeLog.count({
+        where: {
+          workerProfileId: booking.assignedWorkerId,
+          waivedAt: null,
+          expiresAt: { gt: now },
+          createdAt: { gte: windowStart },
+        },
+      });
+
+      const threshold = matchingCfg.arrivedCancelStrikeThreshold || 2;
+      const penaltyPerStrike = matchingCfg.priorityPenaltyPerStrike || 25;
+      const priorityPenalty = activeStrikes * penaltyPerStrike;
+
+      if (activeStrikes >= threshold) {
+        const cooldownMin =
+          activeStrikes > threshold
+            ? matchingCfg.cooldownMinutesLevel2 || 1440
+            : matchingCfg.cooldownMinutesLevel1 || 60;
+        workerCooldownUntil = new Date(now.getTime() + cooldownMin * 60 * 1000);
+      }
+
+      await tx.workerProfile.update({
+        where: { id: booking.assignedWorkerId },
+        data: {
+          arrivedCancelStrikes: activeStrikes,
+          matchingPriorityPenalty: priorityPenalty,
+          lastStrikeAt: now,
+          ...(workerCooldownUntil
+            ? {
+                cooldownUntil: workerCooldownUntil,
+                isReadyToGo: false,
+                dutyStatus: 'offline',
+                presenceExpiresAt: null,
+              }
+            : {}),
+        },
+      });
+      workerStrikeApplied = true;
+    }
+
     // Notify assigned worker if already assigned
     if (booking.assignedWorkerId) {
-      const assignedW = await tx.workerProfile.findUnique({ where: { id: booking.assignedWorkerId } });
+      const assignedW = booking.assignedWorker || (await tx.workerProfile.findUnique({ where: { id: booking.assignedWorkerId } }));
       if (assignedW) {
+        const isCustomerArrivalCancel =
+          (params.actorRole === 'CUSTOMER' || params.actorRole === 'B2B') &&
+          booking.status === BookingStatus.ARRIVED &&
+          !booking.otpVerifiedAt &&
+          !booking.isEmergency;
+        const workerArrivalShare = Math.round(
+          ((commercialCfg.arrivalCancelFeeInr || 199) * (commercialCfg.arrivalFeeWorkerSharePct || 85)) / 100
+        );
         await enqueueNotificationOutbox(
           {
             userId: assignedW.userId,
             bookingId: booking.id,
-            eventType: 'booking:status_updated',
+            eventType: workerCooldownUntil ? 'worker:cooldown_applied' : 'booking:status_updated',
             room: `worker:${assignedW.id}`,
             priority: NotificationPriority.HIGH,
-            title: 'Assigned Booking Cancelled',
-            message: `Booking ${booking.bookingCode} (${booking.service.name}) was cancelled. Reason: ${params.reason}`,
-            payload: { bookingId: booking.id, status: BookingStatus.CANCELLED },
+            title: workerStrikeApplied
+              ? workerCooldownUntil
+                ? 'Arrival Cancellation Strike & Cooldown Applied'
+                : 'Arrival Cancellation Strike Recorded'
+              : isCustomerArrivalCancel
+              ? `Booking Cancelled After Arrival — ₹${workerArrivalShare} Credited`
+              : 'Assigned Booking Cancelled',
+            message: workerStrikeApplied
+              ? `You cancelled ${booking.bookingCode} after ARRIVED without OTP. Priority penalty applied.${workerCooldownUntil ? ` Cooldown active until ${workerCooldownUntil.toLocaleTimeString('en-IN')}.` : ''}`
+              : isCustomerArrivalCancel
+              ? `Customer cancelled ${booking.bookingCode} after you arrived. ₹${workerArrivalShare} (85% of ₹${commercialCfg.arrivalCancelFeeInr || 199} arrival fee) credited to your earnings.`
+              : `Booking ${booking.bookingCode} (${booking.service.name}) was cancelled. Reason: ${params.reason}`,
+            payload: {
+              bookingId: booking.id,
+              status: BookingStatus.CANCELLED,
+              workerStrikeApplied,
+              cooldownUntil: workerCooldownUntil?.toISOString() ?? null,
+            },
             dedupeKey: `cancel_worker:${booking.id}`,
           },
           tx
@@ -1099,19 +1237,49 @@ export async function cancelBooking(params: {
       }
     }
 
-    // Demo cancellation fee & refund calculation
+    // Compulsory ₹199 Arrival Fee if CUSTOMER/B2B cancels after worker has ARRIVED (non-emergency, before OTP)
     const paidTotal = booking.payments.reduce((acc, p) => acc + p.amount, 0);
-    const withinGrace =
-      booking.status === BookingStatus.SEARCHING ||
-      booking.status === BookingStatus.PENDING_WORKER_ACCEPTANCE ||
-      (booking.acceptedAt &&
-        now.getTime() - booking.acceptedAt.getTime() <= commercialCfg.cancellationFeeGraceMin * 60 * 1000);
+    const isCustomerArrivalCancel =
+      (params.actorRole === 'CUSTOMER' || params.actorRole === 'B2B') &&
+      booking.status === BookingStatus.ARRIVED &&
+      !booking.otpVerifiedAt &&
+      !booking.isEmergency;
 
-    const cancellationFee =
-      params.actorRole === 'CUSTOMER' && !withinGrace && paidTotal > 0
-        ? Math.round((paidTotal * commercialCfg.cancellationFeePct) / 100)
-        : 0;
-    const refundAmount = Math.max(0, paidTotal - cancellationFee);
+    let cancellationFee = 0;
+    let refundAmount = 0;
+    let walletPaid = 0;
+    let pendingDue = 0;
+    let arrivalSubStatus: string | undefined;
+
+    if (isCustomerArrivalCancel) {
+      const feeTarget = commercialCfg.arrivalCancelFeeInr ?? 199;
+      const workerSharePct = commercialCfg.arrivalFeeWorkerSharePct ?? 85;
+      const feeRes = await chargeCompulsoryVisitingFee(tx, {
+        booking,
+        amountInr: feeTarget,
+        workerSharePct,
+        alreadyPaidOffset: paidTotal,
+        descriptionPrefix: 'Platform Arrival Fee deducted (cancelled after worker arrival)',
+        paymentNote: `Compulsory ₹${feeTarget} Platform Arrival Fee on post-arrival customer cancellation`,
+      });
+      cancellationFee = feeRes.feeAmount;
+      walletPaid = feeRes.walletPaid;
+      pendingDue = feeRes.pendingDue;
+      refundAmount = Math.max(0, paidTotal - feeTarget);
+      arrivalSubStatus = 'cancelled_arrival_fee';
+    } else {
+      const withinGrace =
+        booking.status === BookingStatus.SEARCHING ||
+        booking.status === BookingStatus.PENDING_WORKER_ACCEPTANCE ||
+        (booking.acceptedAt &&
+          now.getTime() - booking.acceptedAt.getTime() <= commercialCfg.cancellationFeeGraceMin * 60 * 1000);
+
+      cancellationFee =
+        params.actorRole === 'CUSTOMER' && !withinGrace && paidTotal > 0
+          ? Math.round((paidTotal * commercialCfg.cancellationFeePct) / 100)
+          : 0;
+      refundAmount = Math.max(0, paidTotal - cancellationFee);
+    }
 
     if (refundAmount > 0 && booking.payments.length > 0) {
       await tx.demoPayment.updateMany({
@@ -1140,6 +1308,14 @@ export async function cancelBooking(params: {
       where: { id: booking.id },
       data: {
         status: BookingStatus.CANCELLED,
+        ...(arrivalSubStatus
+          ? {
+              subStatus: arrivalSubStatus,
+              visitingFeeAmount: cancellationFee,
+              totalAmount: cancellationFee,
+              paymentStatus: pendingDue === 0 ? BookingPaymentStatus.PAID : BookingPaymentStatus.UNPAID,
+            }
+          : {}),
         cancelledAt: now,
         cancellationReason: params.reason,
         ...(refundAmount > 0 ? { paymentStatus: BookingPaymentStatus.REFUNDED } : {}),
@@ -1153,7 +1329,9 @@ export async function cancelBooking(params: {
         toStatus: BookingStatus.CANCELLED,
         actorId: params.actorId,
         actorRole: params.actorRole,
-        note: params.reason,
+        note: arrivalSubStatus
+          ? `${params.reason} -> cancelled_arrival_fee (₹${cancellationFee} arrival fee)`
+          : params.reason,
       },
     });
 
@@ -1163,16 +1341,35 @@ export async function cancelBooking(params: {
         bookingId: booking.id,
         eventType: 'booking:status_updated',
         room: `user:${booking.customerId}`,
-        priority: NotificationPriority.NORMAL,
-        title: 'Booking Cancelled',
-        message: `Booking ${booking.bookingCode} cancelled.${refundAmount > 0 ? ` Demo refund: ₹${refundAmount}.` : ''}`,
-        payload: { bookingId: booking.id, status: BookingStatus.CANCELLED, refundAmount },
+        priority: arrivalSubStatus ? NotificationPriority.HIGH : NotificationPriority.NORMAL,
+        title: arrivalSubStatus ? `Booking Cancelled — ₹${cancellationFee} Arrival Fee Applied` : 'Booking Cancelled',
+        message: arrivalSubStatus
+          ? pendingDue === 0
+            ? `Booking ${booking.bookingCode} cancelled after worker arrival. ₹${cancellationFee} arrival fee settled.`
+            : `Booking ${booking.bookingCode} cancelled after worker arrival. ₹${walletPaid} deducted from wallet; please pay remaining ₹${pendingDue} arrival fee.`
+          : `Booking ${booking.bookingCode} cancelled.${refundAmount > 0 ? ` Demo refund: ₹${refundAmount}.` : ''}`,
+        payload: {
+          bookingId: booking.id,
+          status: BookingStatus.CANCELLED,
+          subStatus: arrivalSubStatus ?? null,
+          visitingFeeAmount: arrivalSubStatus ? cancellationFee : 0,
+          pendingDue,
+          refundAmount,
+        },
         dedupeKey: `cancel_cust:${booking.id}`,
       },
       tx
     );
 
-    return updated;
+    return {
+      booking: updated,
+      cancellationFee,
+      walletPaid,
+      pendingDue,
+      refundAmount,
+      workerStrikeApplied,
+      workerCooldownUntil,
+    };
   });
 
   await flushNotificationOutbox();

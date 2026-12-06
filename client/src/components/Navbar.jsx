@@ -32,26 +32,22 @@ const Navbar = () => {
             className="btn btn-outline btn-sm navbar-create-btn"
             style={{
               borderRadius: '24px',
-              padding: '8px 18px',
               fontWeight: 700,
-              fontSize: '0.875rem',
               color: 'var(--sc-dark-accent, #1E40AF)',
               borderColor: 'var(--sc-surface-secondary, #E2E8F0)',
               background: 'transparent',
               textDecoration: 'none',
-              transition: 'all 0.2s ease',
             }}
           >
-            Create Account
+            <span className="sc-hide-phone">Create Account</span>
+            <span className="sc-show-phone">Sign Up</span>
           </Link>
           <Link
             to="/login"
-            className="btn btn-primary btn-sm"
+            className="btn btn-primary btn-sm navbar-login-btn"
             style={{
               borderRadius: '24px',
-              padding: '8px 22px',
               fontWeight: 700,
-              fontSize: '0.875rem',
               background: 'var(--sc-primary-blue, #1E40AF)',
               color: '#ffffff',
               boxShadow: '0 2px 8px rgba(30, 64, 175, 0.25)',

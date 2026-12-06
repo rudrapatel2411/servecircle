@@ -80,12 +80,12 @@ export interface GeocodedAddressResult {
 function mapNominatimAddress(item: any, fallbackLat?: number, fallbackLng?: number): GeocodedAddressResult {
   const addr = item?.address || {};
   const houseNumber = addr.house_number || addr.building || '';
-  const streetParts = [
-    addr.road || addr.pedestrian || addr.residential,
-    addr.neighbourhood || addr.suburb || addr.quarter || addr.village,
-  ].filter(Boolean);
-  const streetArea = streetParts.join(', ');
   const city = addr.city || addr.town || addr.municipality || addr.state_district || addr.county || '';
+  const streetParts = [
+    addr.road || addr.pedestrian || addr.residential || addr.locality || addr.hamlet,
+    addr.neighbourhood || addr.suburb || addr.quarter || addr.city_district || addr.village,
+  ].filter(Boolean);
+  const streetArea = streetParts.join(', ') || item?.name || city;
   const state = addr.state || '';
   const pinCode = addr.postcode || '';
   const landmark = addr.amenity || addr.shop || addr.public_building || '';

@@ -323,7 +323,7 @@ const WorkerRelocation = () => {
       </div>
 
       {/* Main Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: '380px 1fr', gap: '24px', alignItems: 'start' }}>
+      <div className="sc-cockpit-grid">
         
         {/* Left Column: Job Queue */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -495,7 +495,7 @@ const WorkerRelocation = () => {
               <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', marginBottom: '10px' }}>
                 Relocation Operational Pipeline
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
+              <div className="sc-responsive-3col">
                 {currentJob.stages.map((stg) => {
                   const isPassed = currentJob.status === 'completed' || currentJob.currentStage > stg.num;
                   const isCurrent = currentJob.status !== 'completed' && currentJob.currentStage === stg.num;
@@ -531,7 +531,7 @@ const WorkerRelocation = () => {
             </div>
 
             {/* Service-Specific Interactive Tools */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
+            <div className="sc-responsive-2col">
               
               {/* Left Box: Inventory / Scrap Manifest */}
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>

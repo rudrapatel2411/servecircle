@@ -14,6 +14,7 @@ import {
   fetchMySubscription,
   switchMySubscription,
 } from '../../utils/bookingApi';
+import { SkeletonCardGrid } from '../../components/ui';
 import '../Dashboard.css';
 import './CustomerPages.css';
 
@@ -65,6 +66,9 @@ const CustomerSubscriptions = () => {
     try {
       const res = await switchMySubscription(plan.code, 30);
       setActivePlan(res.activePlan || plan);
+      window.dispatchEvent(
+        new CustomEvent('servecircle:subscription-updated', { detail: { activePlan: res.activePlan || plan } })
+      );
       setSubscription(res.subscription || null);
       setPendingPlan(null);
       showToast(`${res.message || `Activated ${plan.name} (Demo)`}`);
@@ -106,20 +110,6 @@ const CustomerSubscriptions = () => {
             Your active plan controls service access, FAST/ADVANCE eligibility, platform charges, discounts, and Senior priority.
           </p>
         </div>
-        <span
-          style={{
-            alignSelf: 'flex-start',
-            padding: '6px 12px',
-            borderRadius: '999px',
-            background: '#fef3c7',
-            color: '#92400e',
-            fontWeight: 700,
-            fontSize: '0.76rem',
-            border: '1px solid #fde68a',
-          }}
-        >
-          DEMO SUBSCRIPTION CONFIG (PostgreSQL Backed)
-        </span>
       </div>
 
       {/* Current Plan Banner */}
@@ -138,25 +128,23 @@ const CustomerSubscriptions = () => {
           </div>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-          <span className="current-plan-badge">Active in Backend</span>
+          <span className="current-plan-badge">Active Plan</span>
           {currentCode !== 'FREE' && (
             <button
               type="button"
               className="btn btn-outline btn-sm"
               disabled={switching}
               onClick={handleExpireDemo}
-              title="Simulate immediate subscription expiry to test mid-flow backend downgrades"
+              title="Test automatic downgrade behavior when plan expires"
             >
-              Simulate Expiry (Demo)
+              Test Plan Expiry
             </button>
           )}
         </div>
       </div>
 
       {loading ? (
-        <div className="empty-state" style={{ padding: '48px 16px' }}>
-          <p>Loading subscription plans from PostgreSQL...</p>
-        </div>
+        <SkeletonCardGrid count={4} className="plans-grid" />
       ) : (
         <div className="plans-grid">
           {plans.map((plan) => {
@@ -187,7 +175,7 @@ const CustomerSubscriptions = () => {
                   {plan.monthlyPriceInr > 0 && <span className="price-period">{t('pricing.month')}</span>}
                 </div>
                 <p style={{ fontSize: '0.78rem', color: 'var(--ink-3)', marginBottom: '12px' }}>
-                  {plan.tagline || 'Configurable demo entitlement tier'}
+                  {plan.tagline || 'Flexible household service protection tier'}
                 </p>
 
                 <div

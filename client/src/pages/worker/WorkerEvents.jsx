@@ -285,7 +285,7 @@ const WorkerEvents = () => {
       }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '16px' }}>
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
               <span style={{ background: 'rgba(255,255,255,0.2)', padding: '3px 10px', borderRadius: '999px', fontSize: '0.75rem', fontWeight: 700, textTransform: 'uppercase' }}>
                 Events & Production Operations Console
               </span>
@@ -331,7 +331,7 @@ const WorkerEvents = () => {
       </div>
 
       {/* Main Grid */}
-      <div style={{ display: 'grid', gridTemplateColumns: '380px 1fr', gap: '24px', alignItems: 'start' }}>
+      <div className="sc-cockpit-grid">
         
         {/* Left Column: Scheduled Production Jobs */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '14px' }}>
@@ -408,7 +408,7 @@ const WorkerEvents = () => {
             {/* Header of selected job */}
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '14px', marginBottom: '18px' }}>
               <div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '6px' }}>
+                <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
                   <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#4338ca', background: '#e0e7ff', padding: '2px 8px', borderRadius: '6px' }}>
                     {currentJob.id}
                   </span>
@@ -502,7 +502,7 @@ const WorkerEvents = () => {
               <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', marginBottom: '10px' }}>
                 Event Production Pipeline
               </div>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '10px' }}>
+              <div className="sc-responsive-3col">
                 {currentJob.stages.map((stg) => {
                   const isPassed = currentJob.status === 'completed' || currentJob.currentStage > stg.num;
                   const isCurrent = currentJob.status !== 'completed' && currentJob.currentStage === stg.num;
@@ -538,7 +538,7 @@ const WorkerEvents = () => {
             </div>
 
             {/* Stage Details Content */}
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
+            <div className="sc-responsive-2col">
               
               {/* Run-of-Show Timeline */}
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>

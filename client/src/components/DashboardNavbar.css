@@ -14,9 +14,33 @@
   box-shadow: 0 10px 24px -10px rgba(22, 70, 214, 0.12);
   position: sticky;
   top: 0;
-  z-index: 800;
+  z-index: var(--z-sticky-header, 800);
   height: var(--navbar-height, 64px);
   flex-shrink: 0;
+  gap: 10px;
+}
+
+.dash-navbar-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex-shrink: 0;
+}
+
+.dash-hamburger-btn,
+.dash-icon-btn.dash-hamburger-btn,
+.dash-search-trigger,
+.dash-icon-btn.dash-search-trigger {
+  display: none;
+}
+
+.customer-top-nav-label-short {
+  display: none;
+}
+
+.sc-bottom-nav {
+  display: none;
 }
 
 /* Brand */
@@ -116,8 +140,8 @@
   }
 }
 
-/* Customer Top Nav (Clean centered glass pill bar) */
-@media (min-width: 769px) {
+/* Customer Top Nav (Clean centered glass pill bar on Laptop/Desktop >=1024px) */
+@media (min-width: 1024px) {
   .customer-top-nav {
     display: flex;
     align-items: center;
@@ -131,6 +155,13 @@
     border-radius: 999px;
     box-shadow: var(--sh-inset);
     padding: 3px;
+  }
+}
+
+@media (min-width: 1024px) and (max-width: 1279px) {
+  .customer-top-nav-link {
+    padding: 7px 12px;
+    font-size: 0.79rem;
   }
 }
 
@@ -326,6 +357,75 @@
   cursor: pointer;
   border-radius: 50%;
   outline: none;
+}
+
+/* Customer Horizontal Soft-Edge Glass Profile Chip (matches .dash-icon-btn v4) */
+.dash-avatar-btn.dash-customer-profile-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 42px;
+  padding: 4px 13px 4px 5px;
+  border-radius: 16px;
+  background: rgba(255, 255, 255, 0.62);
+  backdrop-filter: blur(18px) saturate(150%);
+  -webkit-backdrop-filter: blur(18px) saturate(150%);
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow: 0 10px 22px -10px rgba(22, 70, 214, 0.28), inset 0 1px 0 #fff;
+  max-width: 210px;
+  transition: transform 0.35s var(--ease), box-shadow 0.35s var(--ease), background 0.35s var(--ease);
+}
+
+.dash-avatar-btn.dash-customer-profile-chip:hover {
+  transform: translateY(-1px);
+  background: rgba(255, 255, 255, 0.85);
+  box-shadow: 0 14px 26px -12px rgba(22, 70, 214, 0.38), inset 0 1px 0 #fff;
+}
+
+.dash-avatar-btn.dash-customer-profile-chip:active {
+  transform: scale(0.97);
+}
+
+.dash-avatar.dash-avatar-square {
+  width: 32px;
+  height: 32px;
+  border-radius: 11px;
+  flex-shrink: 0;
+  font-size: 0.78rem;
+  box-shadow: 0 4px 10px rgba(22, 70, 214, 0.28), inset 0 1px 1px rgba(255, 255, 255, 0.45);
+}
+
+.dash-avatar.dash-avatar-square:hover {
+  transform: none;
+}
+
+.dash-chip-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  text-align: left;
+  min-width: 0;
+  line-height: 1.15;
+}
+
+.dash-chip-name {
+  font-size: 0.81rem;
+  font-weight: 700;
+  color: var(--ink);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 138px;
+}
+
+.dash-chip-plan {
+  font-size: 0.67rem;
+  font-weight: 700;
+  color: var(--blue);
+  opacity: 0.9;
+  letter-spacing: 0.01em;
+  margin-top: 2px;
+  white-space: nowrap;
 }
 
 .dash-profile-dropdown {
@@ -571,10 +671,58 @@
   cursor: pointer;
 }
 
-/* Responsive */
-@media (max-width: 900px) {
+/* ===== Sheet Backdrop for Phone Dropdowns ===== */
+.sc-sheet-backdrop {
+  display: none;
+}
+
+/* ===== TABLET (640px - 1023px): Top nav stays on top, NO bottom nav, Hamburger drawer ===== */
+@media (max-width: 1023px) {
+  .dash-hamburger-btn,
+  .dash-icon-btn.dash-hamburger-btn,
+  .dash-search-trigger,
+  .dash-icon-btn.dash-search-trigger {
+    display: inline-flex;
+  }
+
+  .dash-navbar {
+    padding: 0 16px;
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  .customer-top-nav {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    position: static;
+    transform: none;
+    height: 40px;
+    background: rgba(255, 255, 255, 0.58);
+    border: 1px solid var(--glass-edge);
+    border-radius: 999px;
+    box-shadow: var(--sh-inset);
+    padding: 3px;
+    min-width: 0;
+    max-width: 100%;
+    overflow-x: auto;
+    scrollbar-width: none;
+    flex: 0 1 auto;
+  }
+
+  .customer-top-nav::-webkit-scrollbar {
+    display: none;
+  }
+
   .customer-top-nav-indicator {
     display: none !important;
+  }
+
+  .customer-top-nav-link {
+    padding: 6px 10px;
+    font-size: 0.76rem;
+    gap: 5px;
+    flex-shrink: 0;
   }
 
   .customer-top-nav-link--active {
@@ -582,113 +730,160 @@
     color: #ffffff !important;
   }
 
-  .customer-top-nav-label {
-    display: none;
+  .customer-top-nav-link--active .customer-top-nav-icon,
+  .customer-top-nav-link--active .customer-top-nav-label {
+    color: #ffffff !important;
+  }
+
+  .customer-top-nav-link--emergency.customer-top-nav-link--active {
+    background: linear-gradient(135deg, #ef4444, #b91c1c) !important;
+    color: #ffffff !important;
+  }
+
+  .customer-top-nav-link--emergency.customer-top-nav-link--active .customer-top-nav-icon,
+  .customer-top-nav-link--emergency.customer-top-nav-link--active .customer-top-nav-label {
+    color: #ffffff !important;
   }
 }
 
-@media (max-width: 768px) {
+@media (min-width: 640px) and (max-width: 959px) {
   .dash-navbar {
-    padding: 0 14px;
-    min-height: 64px;
-  }
-
-  .dash-brand {
-    min-width: 0;
-  }
-
-  .dash-brand-icon {
-    width: 32px;
-    height: 32px;
-    font-size: 0.75rem;
+    padding: 0 12px;
+    gap: 6px;
   }
 
   .dash-brand-text {
     font-size: 1rem;
-    display: inline;
   }
 
-  .dash-navbar-actions {
-    margin-left: auto;
+  .dash-chip-plan {
+    display: none;
   }
 
-  /* Bottom Navigation Bar for Mobile */
-  .customer-top-nav {
-    position: fixed;
-    bottom: 0;
-    left: 0;
-    right: 0;
-    top: auto;
-    height: calc(var(--bottom-nav-height) + var(--safe-bottom));
-    transform: none;
-    background: var(--glass);
-    backdrop-filter: blur(18px) saturate(150%);
-    -webkit-backdrop-filter: blur(18px) saturate(150%);
-    box-shadow: 0 -4px 20px -4px rgba(22, 70, 214, 0.15);
-    border-top: 1px solid var(--glass-edge);
-    display: flex;
-    justify-content: space-around;
-    align-items: center;
-    padding: 0 8px;
-    padding-bottom: var(--safe-bottom);
-    z-index: 999;
-  }
-
-  .customer-top-nav-link {
-    flex-direction: column;
-    flex: 1;
-    padding: 8px 4px;
-    gap: 2px;
-    border-radius: 999px;
-  }
-
-  .customer-top-nav-icon {
-    font-size: 1.25rem;
-  }
-
-  .customer-top-nav-indicator {
-    display: none !important;
-  }
-
-  .customer-top-nav-link--active {
-    background: linear-gradient(135deg, var(--blue-hi), var(--blue)) !important;
-    color: #ffffff !important;
+  .dash-customer-profile-chip {
+    padding: 4px 8px 4px 4px !important;
+    gap: 6px !important;
   }
 
   .customer-top-nav-label {
     display: none;
   }
+
+  .customer-top-nav-label-short {
+    display: inline;
+    font-size: 0.72rem;
+    font-weight: 600;
+    white-space: nowrap;
+  }
+
+  .customer-top-nav-link--active .customer-top-nav-label-short {
+    color: #ffffff !important;
+  }
+
+  .customer-top-nav-link {
+    padding: 6px 8px;
+    min-width: 40px;
+    gap: 4px;
+    justify-content: center;
+  }
 }
 
-@media (max-width: 600px) {
+@media (min-width: 640px) and (max-width: 859px) {
+  .dash-chip-meta {
+    display: none;
+  }
+
+  .dash-avatar-btn.dash-customer-profile-chip {
+    padding: 4px !important;
+    border-radius: 14px !important;
+    gap: 0 !important;
+  }
+}
+
+/* ===== PHONE (0 - 639px): Slim 56px Top Bar + Fixed Bottom Nav + Bottom-Sheet Menus ===== */
+@media (max-width: 639px) {
   .dash-navbar {
-    height: 64px;
-    min-height: 64px;
+    height: calc(56px + var(--safe-top, 0px));
+    min-height: calc(56px + var(--safe-top, 0px));
     width: 100%;
-    padding: 0 12px;
+    padding: var(--safe-top, 0px) 8px 0 8px;
+    gap: 4px;
+    /* Disable backdrop-filter on phone header so fixed bottom-sheet dropdowns anchor to viewport, not header */
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: rgba(255, 255, 255, 0.96) !important;
+  }
+
+  .admin-filter-pill {
+    display: none;
+  }
+
+  .customer-top-nav {
+    display: none !important;
   }
 
   .dash-brand {
-    display: flex;
-    align-items: center;
+    gap: 6px;
+    flex-shrink: 0;
   }
 
   .dash-brand-icon {
-    display: flex;
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+    flex-shrink: 0;
   }
 
   .dash-brand-text {
+    font-size: 0.9rem;
     display: inline-block;
   }
 
-  .dash-navbar-actions {
-    gap: 6px;
+  .dash-panel-title {
+    display: none;
   }
 
-  .dash-navbar-actions .dash-icon-btn {
-    width: 36px;
-    height: 36px;
-    border-radius: 14px;
+  .dash-navbar-actions {
+    margin-left: auto;
+    gap: 4px;
+    flex-shrink: 0;
+  }
+
+  .dash-navbar-actions .dash-icon-btn,
+  .dash-hamburger-btn {
+    width: 38px;
+    height: 38px;
+    border-radius: 11px;
+    font-size: 1.08rem;
+  }
+
+  .dash-avatar-btn {
+    width: 38px;
+    height: 38px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+  }
+
+  .dash-avatar-btn.dash-customer-profile-chip {
+    width: auto;
+    height: 38px;
+    padding: 3px;
+    max-width: 42px;
+    border-radius: 12px;
+    gap: 0;
+  }
+
+  .dash-navbar-actions .dash-avatar.dash-avatar-square {
+    width: 30px;
+    height: 30px;
+    border-radius: 9px;
+  }
+
+  .dash-chip-meta,
+  .dash-chip-name,
+  .dash-chip-plan {
+    display: none;
   }
 
   .dash-navbar-actions .dash-avatar {
@@ -696,19 +891,175 @@
     height: 36px;
   }
 
-  .customer-top-nav {
+  /* Worker compact duty switch on narrow phones */
+  .dash-duty-wrap {
+    margin-right: 0 !important;
+    gap: 6px !important;
+  }
+
+  .dash-duty-label {
+    display: none;
+  }
+
+  /* Fixed Bottom Navigation Bar (direct child of DashboardLayout -> anchors to real viewport bottom) */
+  .sc-bottom-nav {
     position: fixed;
     bottom: 0;
     left: 0;
     right: 0;
-    top: auto;
-    height: calc(var(--bottom-nav-height) + var(--safe-bottom));
-    min-height: calc(var(--bottom-nav-height) + var(--safe-bottom));
+    height: calc(var(--bottom-nav-height, 64px) + var(--safe-bottom, 0px));
+    min-height: calc(var(--bottom-nav-height, 64px) + var(--safe-bottom, 0px));
     width: 100%;
+    background: rgba(255, 255, 255, 0.96);
+    backdrop-filter: blur(18px) saturate(160%);
+    -webkit-backdrop-filter: blur(18px) saturate(160%);
+    box-shadow: 0 -6px 24px -4px rgba(11, 30, 79, 0.14);
+    border-top: 1px solid rgba(22, 70, 214, 0.14);
+    display: flex;
+    justify-content: space-around;
+    align-items: stretch;
+    padding: 4px 6px calc(4px + var(--safe-bottom, 0px));
+    gap: 2px;
+    z-index: var(--z-bottom-nav, 950);
   }
 
-  .customer-top-nav-link {
+  .sc-bottom-nav-link {
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    flex: 1;
     min-width: 0;
+    min-height: 48px;
+    padding: 4px 2px;
+    gap: 3px;
+    border-radius: 14px;
+    text-decoration: none;
+    color: var(--ink2, #4E5F85);
+    transition: background-color 0.18s ease, color 0.18s ease;
+  }
+
+  .sc-bottom-nav-btn {
+    background: transparent;
+    border: none;
+    cursor: pointer;
+    font-family: inherit;
+  }
+
+  .sc-bottom-nav-icon {
+    font-size: 1.25rem;
+    line-height: 1;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: var(--blue, #1646D6);
+  }
+
+  .sc-bottom-nav-label {
+    display: block;
+    font-size: 11px;
+    font-weight: 600;
+    line-height: 1.15;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 100%;
+  }
+
+  .sc-bottom-nav-link--active {
+    background: rgba(22, 70, 214, 0.12);
+    color: #1646D6;
+  }
+
+  .sc-bottom-nav-link--active .sc-bottom-nav-label {
+    font-weight: 700;
+  }
+
+  .sc-bottom-nav-link--emergency,
+  .sc-bottom-nav-link--emergency .sc-bottom-nav-icon {
+    color: #B91C1C;
+  }
+
+  .sc-bottom-nav-link--emergency.sc-bottom-nav-link--active {
+    background: #FEE2E2;
+    color: #991B1B;
+    border: 1px solid #FCA5A5;
+  }
+
+  .sc-bottom-nav-link--emergency.sc-bottom-nav-link--active .sc-bottom-nav-icon {
+    color: #991B1B;
+  }
+
+  /* Notifications as Bottom Sheet on Phone; Profile as Compact Popover Below Avatar */
+  .sc-sheet-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(11, 30, 79, 0.42);
+    z-index: calc(var(--z-modal, 1200) - 1);
+  }
+
+  .notif-dropdown {
+    position: fixed !important;
+    top: auto !important;
+    left: 8px !important;
+    right: 8px !important;
+    bottom: calc(var(--safe-bottom, 0px) + 10px) !important;
+    width: auto !important;
+    max-width: none !important;
+    max-height: 76dvh !important;
+    overflow-y: auto !important;
+    border-radius: 22px !important;
+    z-index: var(--z-modal, 1200) !important;
+  }
+
+  .dashboard-layout--customer .notif-dropdown {
+    bottom: calc(var(--bottom-nav-height, 64px) + var(--safe-bottom, 0px) + 8px) !important;
+  }
+
+  .dash-profile-dropdown {
+    position: absolute !important;
+    top: calc(100% + 8px) !important;
+    right: 0 !important;
+    left: auto !important;
+    bottom: auto !important;
+    width: 248px !important;
+    max-width: calc(100vw - 20px) !important;
+    max-height: 72dvh !important;
+    overflow-y: auto !important;
+    border-radius: 16px !important;
+    padding: 8px !important;
+    z-index: var(--z-dropdown, 1100) !important;
+    box-shadow: 0 16px 38px rgba(11, 30, 79, 0.18) !important;
+  }
+
+  .dash-profile-dropdown .dropdown-user-info {
+    padding: 8px 10px;
+    gap: 10px;
+  }
+
+  .dash-profile-dropdown .dropdown-avatar {
+    width: 34px;
+    height: 34px;
+    font-size: 0.8rem;
+  }
+
+  .dash-profile-dropdown .user-name {
+    font-size: 0.85rem;
+  }
+
+  .dash-profile-dropdown .user-email {
+    font-size: 0.72rem;
+  }
+
+  .dash-profile-dropdown .dropdown-link {
+    padding: 8px 10px;
+    font-size: 0.8rem;
+    min-height: 36px;
+  }
+
+  .admin-filter-pill {
+    display: none;
   }
 }
 
@@ -728,12 +1079,13 @@
   animation: slideInTopRight 0.32s cubic-bezier(0.16, 1, 0.3, 1) forwards;
 }
 
-@media (max-width: 640px) {
+@media (max-width: 639px) {
   .toast-top-right {
-    top: 72px !important;
-    right: 12px !important;
-    left: 12px !important;
+    top: calc(64px + var(--safe-top, 0px)) !important;
+    right: 10px !important;
+    left: 10px !important;
     max-width: none !important;
     min-width: 0 !important;
+    z-index: var(--z-toast, 1300) !important;
   }
 }

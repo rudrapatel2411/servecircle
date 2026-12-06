@@ -6,6 +6,7 @@
   background: var(--bg, #E3EBFA);
   color: var(--ink, #0B1E4F);
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 .lp-container {
@@ -454,9 +455,61 @@
   }
 }
 
-@media (max-width: 600px) {
+@media (max-width: 639px) {
+  .lp-container {
+    padding: 0 14px;
+  }
+  .lp-hero {
+    padding: 76px 0 28px;
+  }
+  .lp-hero-grid {
+    gap: 24px;
+  }
+  .lp-h1 {
+    font-size: 1.75rem;
+    margin-bottom: 10px;
+  }
+  .lp-lead {
+    font-size: 0.9rem;
+    margin-bottom: 18px;
+  }
+  .lp-actions {
+    gap: 10px;
+  }
+  .lp-btn-primary,
+  .lp-btn-ghost {
+    padding: 10px 18px;
+    font-size: 0.84rem;
+    white-space: nowrap;
+  }
+  .lp-diagram-card {
+    padding: 14px;
+    border-radius: 20px;
+    min-height: 340px;
+  }
+  .lp-node {
+    padding: 6px 10px 6px 8px;
+    gap: 7px;
+    border-radius: 14px;
+  }
+  .lp-node-ico {
+    width: 28px;
+    height: 28px;
+    font-size: 0.9rem;
+    border-radius: 9px;
+  }
+  .lp-node-text strong {
+    font-size: 0.76rem;
+  }
+  .lp-node-text small {
+    font-size: 0.64rem;
+  }
   .lp-hubs-grid {
     grid-template-columns: 1fr;
+  }
+  .lp-hub-tile {
+    padding: 14px;
+    border-radius: 16px;
   }
   .lp-node-homes { left: 10px; }
   .lp-node-workers { right: 10px; }

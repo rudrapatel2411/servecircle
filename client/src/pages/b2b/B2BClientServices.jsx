@@ -1,4 +1,5 @@
 import { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { useTranslation } from 'react-i18next';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -11,12 +12,11 @@ import {
   HiOutlineClock,
   HiOutlineMapPin,
   HiOutlineUserGroup,
-  HiOutlineDocumentText,
-  HiOutlineExclamationTriangle,
   HiOutlineArrowRight,
+  HiOutlinePhone,
 } from 'react-icons/hi2';
 import { MdOutlinePestControl, MdOutlineAcUnit, MdOutlinePark, MdOutlineRecycling } from 'react-icons/md';
-import { getSession } from '../../utils/authSession';
+import { createB2BWorkOrderApi, fetchB2BClientOverview } from '../../utils/b2bApi';
 import '../Dashboard.css';
 import './B2BPages.css';
 
@@ -27,20 +27,52 @@ const B2BClientServices = () => {
   const [bookingModal, setBookingModal] = useState(null);
   const [confirmedModal, setConfirmedModal] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [formError, setFormError] = useState('');
   const [locations, setLocations] = useState([]);
+  const [orgProfile, setOrgProfile] = useState(null);
 
   const [form, setForm] = useState({
-    location: '',
+    orgName: 'Green Valley Cooperative Housing Society',
+    gstin: '',
+    locationId: '',
+    locationLabel: '',
+    fullSiteAddress: '',
+    pincode: '',
+    contactName: '',
+    contactPhone: '',
+    alternatePhone: '',
+    engagementType: 'ONE_TIME',
     date: new Date(Date.now() + 86400000).toISOString().split('T')[0],
     timeSlot: 'Morning (08:00 AM - 12:00 PM)',
-    urgency: 'Scheduled Routine',
-    crewSize: '4 Workers (Standard Team)',
+    urgency: 'ROUTINE',
+    workersRequired: 4,
     notes: '',
   });
 
   useEffect(() => {
-    const savedLocs = localStorage.getItem('b2bClientBlocks');
-    if (savedLocs) setLocations(JSON.parse(savedLocs));
+    let cancelled = false;
+    fetchB2BClientOverview()
+      .then((res) => {
+        if (cancelled) return;
+        const org = res.organization;
+        setOrgProfile(org || null);
+        setLocations(res.locations || []);
+        if (org) {
+          setForm((prev) => ({
+            ...prev,
+            orgName: org.name || prev.orgName,
+            gstin: org.gstin || prev.gstin,
+            fullSiteAddress: org.address || prev.fullSiteAddress,
+            pincode: org.pincode || prev.pincode,
+            contactName: org.contactName || prev.contactName,
+            contactPhone: org.contactPhone || prev.contactPhone,
+          }));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, []);
 
   const categories = [
@@ -105,81 +137,83 @@ const B2BClientServices = () => {
       { id: 'w1', name: 'Garbage Chute Steam Scrub & Enzyme Deodorizer', price: 4500, time: '3 hrs', defaultCrew: '3 Cleaners' },
       { id: 'w2', name: 'Organic Waste Composter Bacterial Culture Refresh', price: 2800, time: '2 hrs', defaultCrew: '2 Workers' },
       { id: 'w3', name: 'Bulk Society E-Waste & Scrap Disposal Haul', price: 1500, time: '2 hrs', defaultCrew: 'Truck + 2 Lifters' },
-    ]
+    ],
+  };
+
+  const openModalForService = (svc) => {
+    const parsedWorkers = parseInt(String(svc.defaultCrew || '').match(/\d+/)?.[0] || '2', 10);
+    const isAmc = /AMC|Monthly/i.test(svc.time || svc.name);
+    setFormError('');
+    setForm((prev) => ({
+      ...prev,
+      workersRequired: Math.max(1, Math.min(25, parsedWorkers)),
+      engagementType: isAmc ? 'MONTHLY_AMC' : 'ONE_TIME',
+      locationLabel: prev.locationLabel || locations[0]?.name || 'All Towers & Common Campus',
+    }));
+    setBookingModal(svc);
+  };
+
+  const computeSubtotal = () => {
+    if (!bookingModal) return 0;
+    const base = bookingModal.price || 2500;
+    const defaultNum = parseInt(String(bookingModal.defaultCrew || '').match(/\d+/)?.[0] || '2', 10) || 2;
+    const workers = Math.max(1, Number(form.workersRequired) || defaultNum);
+    return Math.round(base * (workers / defaultNum));
   };
 
   const handleBook = async (e) => {
     e.preventDefault();
-    if (!form.location || !form.date || !bookingModal) return;
-
-    setIsSubmitting(true);
-    const session = getSession();
-    const token = session?.token;
-
-    const mappedCat = categories.find(c => c.id === activeCategory)?.mappedCategory || 'society-management';
-    const workOrderNumber = `SC-B2B-${Math.floor(1000 + Math.random() * 9000)}`;
-    const gatePin = `${Math.floor(1000 + Math.random() * 9000)}`;
-    const cost = bookingModal.price || 2500;
-
-    const workOrder = {
-      id: workOrderNumber,
-      rawId: `b2b-${Date.now()}`,
-      service: bookingModal.name,
-      category: mappedCat,
-      amount: cost,
-      cost: cost,
-      date: form.date,
-      time: form.timeSlot,
-      tower: form.location,
-      societyName: 'Green Valley Society',
-      status: 'confirmed',
-      workers: form.crewSize.includes('4') ? 4 : form.crewSize.includes('5') ? 5 : form.crewSize.includes('3') ? 3 : 2,
-      leadWorker: {
-        name: 'Mahesh Sharma',
-        role: 'Verified Fleet Captain (Grade A)',
-        phone: '+91 98250 11234',
-        rating: 4.9,
-      },
-      gatePassPin: gatePin,
-      urgency: form.urgency,
-      notes: form.notes || 'Routine society maintenance request',
-      vendor: 'ServeCircle Verified Fleet',
-      createdAt: new Date().toISOString(),
-    };
-
-    // Local UI-only order state
-
-    // Persist to local B2B work orders
-    try {
-      const existing = JSON.parse(localStorage.getItem('b2bWorkOrders') || '[]');
-      localStorage.setItem('b2bWorkOrders', JSON.stringify([workOrder, ...existing]));
-
-      // Also persist to contracts list if applicable
-      const contracts = JSON.parse(localStorage.getItem('b2bClientContracts') || '[]');
-      const newContract = {
-        id: `AMC-${Math.floor(10000 + Math.random() * 90000)}`,
-        name: bookingModal.name,
-        type: bookingModal.time.includes('AMC') || bookingModal.time.includes('Monthly') ? 'AMC' : 'Ad-hoc',
-        vendor: 'ServeCircle Verified Fleet',
-        startDate: form.date,
-        endDate: 'N/A',
-        frequency: bookingModal.time,
-        value: cost,
-        status: 'active',
-        locations: 1,
-      };
-      localStorage.setItem('b2bClientContracts', JSON.stringify([...contracts, newContract]));
-
-      // Trigger cross-panel event
-      window.dispatchEvent(new CustomEvent('servecircle:b2b-booking-created', { detail: workOrder }));
-    } catch (e) {
-      console.error('Local persistence error:', e);
+    setFormError('');
+    const digitsPhone = String(form.contactPhone || '').replace(/\D/g, '');
+    if (digitsPhone.length < 10) {
+      setFormError('Please enter a valid 10-digit Site Contact Phone Number.');
+      return;
+    }
+    if (!form.locationLabel || !form.fullSiteAddress.trim() || !form.contactName.trim() || !form.date || !bookingModal) {
+      setFormError('Please fill all required Society, Site Address, Contact Name, and Date fields.');
+      return;
     }
 
-    setIsSubmitting(false);
-    setConfirmedModal(workOrder);
-    setBookingModal(null);
+    setIsSubmitting(true);
+    try {
+      const activeCat = categories.find((c) => c.id === activeCategory);
+      const basePriceInr = computeSubtotal();
+      const matchedLoc = locations.find((l) => l.name === form.locationLabel);
+
+      const res = await createB2BWorkOrderApi({
+        locationId: matchedLoc?.id || null,
+        serviceName: bookingModal.name,
+        categoryId: activeCategory || 'general',
+        categoryName: activeCat?.title || 'Facility Operations',
+        engagementType: form.engagementType,
+        locationLabel: form.locationLabel,
+        fullSiteAddress: form.fullSiteAddress.trim(),
+        pincode: form.pincode.trim() || null,
+        orgName: form.orgName.trim() || orgProfile?.name || 'Enterprise Society',
+        gstin: form.gstin.trim() || null,
+        contactName: form.contactName.trim(),
+        contactPhone: digitsPhone.slice(-10),
+        alternatePhone: form.alternatePhone.trim() || null,
+        executionDate: form.date,
+        timeSlot: form.timeSlot,
+        urgency: form.urgency,
+        workersRequired: Number(form.workersRequired) || 2,
+        basePriceInr,
+        accessInstructions: form.notes.trim() || null,
+      });
+
+      setConfirmedModal(res.workOrder);
+      setBookingModal(null);
+    } catch (err) {
+      setFormError(err.message || 'Could not dispatch work order. Please check details and try again.');
+    } finally {
+      setIsSubmitting(false);
+    }
   };
+
+  const subtotal = computeSubtotal();
+  const gstAmount = Math.round(subtotal * 0.18);
+  const grandTotal = subtotal + gstAmount;
 
   return (
     <div className="page-content">
@@ -191,29 +225,28 @@ const B2BClientServices = () => {
       </div>
 
       {!activeCategory ? (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: '20px', marginTop: '16px' }}>
+        <div className="sc-auto-grid" style={{ marginTop: '16px' }}>
           {categories.map((cat) => (
             <div
               key={cat.id}
-              className="b2b-card hover-lift"
+              className="b2b-card sc-smooth-zoom"
               style={{
                 cursor: 'pointer',
                 textAlign: 'center',
-                transition: 'all 0.25s ease',
                 borderTop: `4px solid ${cat.color}`,
                 display: 'flex',
                 flexDirection: 'column',
                 justifyContent: 'space-between',
-                padding: '28px 24px',
+                padding: '26px 22px',
               }}
               onClick={() => setActiveCategory(cat.id)}
             >
               <div>
-                <cat.icon style={{ fontSize: '3rem', color: cat.color, margin: '0 auto 16px' }} />
-                <h3 style={{ fontSize: '1.15rem', color: '#0f172a', marginBottom: '8px' }}>{cat.title}</h3>
+                <cat.icon style={{ fontSize: '2.8rem', color: cat.color, margin: '0 auto 14px' }} />
+                <h3 style={{ fontSize: '1.12rem', color: '#0f172a', marginBottom: '8px' }}>{cat.title}</h3>
                 <p style={{ fontSize: '0.85rem', color: '#64748b', lineHeight: '1.5', margin: 0 }}>{cat.desc}</p>
               </div>
-              <div style={{ marginTop: '20px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', color: cat.color, fontWeight: 700, fontSize: '0.85rem' }}>
+              <div style={{ marginTop: '18px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', color: cat.color, fontWeight: 700, fontSize: '0.85rem' }}>
                 <span>View Rate Card & Book</span>
                 <HiOutlineArrowRight />
               </div>
@@ -222,40 +255,41 @@ const B2BClientServices = () => {
         </div>
       ) : (
         <div>
-          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '24px', flexWrap: 'wrap', gap: '12px' }}>
-            <button className="btn btn-outline" onClick={() => setActiveCategory(null)} style={{ display: 'inline-flex', alignItems: 'center', gap: '8px' }}>
-              ← {t('b2bClient.services.backToCategories', 'Back to All Categories')}
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '20px', flexWrap: 'wrap', gap: '12px' }}>
+            <button className="btn btn-outline" onClick={() => setActiveCategory(null)}>
+              ← Back to Service Categories
             </button>
-            <span style={{ fontSize: '0.9rem', color: '#64748b', fontWeight: 600 }}>
-              Showing {servicesData[activeCategory]?.length || 0} Standard Services
-            </span>
+            <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: '#0f172a', margin: 0 }}>
+              {categories.find((c) => c.id === activeCategory)?.title} Rate Card
+            </h2>
           </div>
 
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(320px, 1fr))', gap: '20px' }}>
+          <div className="sc-auto-grid-wide">
             {servicesData[activeCategory]?.map((svc) => (
               <div key={svc.id} className="b2b-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
                 <div>
-                  <h3 style={{ fontSize: '1.1rem', color: '#0f172a', marginBottom: '10px', lineHeight: 1.4 }}>{svc.name}</h3>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '16px', flexWrap: 'wrap', gap: '8px' }}>
-                    <span style={{ fontSize: '1.35rem', fontWeight: 800, color: '#1e40af' }}>
-                      {svc.price > 0 ? `₹${svc.price.toLocaleString('en-IN')}` : 'On Inspection'}
+                  <h3 style={{ fontSize: '1.08rem', color: '#0f172a', marginBottom: '10px', lineHeight: 1.4 }}>{svc.name}</h3>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', marginBottom: '12px' }}>
+                    <span className="sc-tnum" style={{ fontSize: '1.45rem', fontWeight: 800, color: '#1e40af' }}>
+                      {svc.price > 0 ? `₹${svc.price.toLocaleString('en-IN')}` : 'Custom Quote'}
                     </span>
-                    <span style={{ fontSize: '0.8rem', color: '#475569', background: '#f1f5f9', padding: '4px 10px', borderRadius: '6px', fontWeight: 600 }}>
-                      <HiOutlineClock style={{ verticalAlign: 'middle', marginRight: '4px' }} /> {svc.time}
-                    </span>
+                    <span style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>+ 18% GST</span>
                   </div>
-                  <div style={{ fontSize: '0.8rem', color: '#64748b', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                    <HiOutlineUserGroup style={{ color: '#2563eb' }} />
-                    <span>Deployment: <strong>{svc.defaultCrew || '2-4 Verified Pros'}</strong></span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '18px', fontSize: '0.78rem', color: '#475569' }}>
+                    <span style={{ background: '#f1f5f9', padding: '4px 10px', borderRadius: '999px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      <HiOutlineClock /> {svc.time}
+                    </span>
+                    <span style={{ background: '#f1f5f9', padding: '4px 10px', borderRadius: '999px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                      <HiOutlineUserGroup /> {svc.defaultCrew}
+                    </span>
                   </div>
                 </div>
-
                 <button
                   className="btn btn-primary"
-                  style={{ width: '100%', padding: '12px', fontSize: '0.95rem', fontWeight: 700 }}
-                  onClick={() => setBookingModal(svc)}
+                  style={{ width: '100%', padding: '11px', fontSize: '0.92rem', fontWeight: 700 }}
+                  onClick={() => openModalForService(svc)}
                 >
-                  Schedule Work Order
+                  Book & Send to Admin Dispatch
                 </button>
               </div>
             ))}
@@ -263,239 +297,341 @@ const B2BClientServices = () => {
         </div>
       )}
 
-      {/* ── Booking Modal (Never Clipped, High Z-Index) ───────────────────────── */}
-      {bookingModal && (
-        <div className="b2b-modal-overlay">
+      {/* ── Fixed-Viewport Real-Market B2B Booking Modal (Portaled) ───────────── */}
+      {bookingModal && createPortal(
+        <div
+          className="b2b-modal-overlay"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Schedule B2B Work Order"
+          onClick={(e) => {
+            if (e.target === e.currentTarget) setBookingModal(null);
+          }}
+        >
           <div className="b2b-modal-content">
-            <button className="b2b-modal-close" onClick={() => setBookingModal(null)}>
-              <HiOutlineXMark />
-            </button>
-
-            <div style={{ marginBottom: '16px' }}>
-              <span style={{ fontSize: '0.75rem', fontWeight: 800, color: '#2563eb', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                Society Work Order Dispatch
-              </span>
-              <h2 style={{ fontSize: '1.35rem', fontWeight: 900, color: '#0f172a', marginTop: '4px' }}>
-                {bookingModal.name}
-              </h2>
+            <div className="b2b-modal-header">
+              <div style={{ minWidth: 0 }}>
+                <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#2563eb', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  B2B Work Order Dispatch
+                </span>
+                <h2 style={{ fontSize: '1.2rem', fontWeight: 800, color: '#0f172a', margin: '4px 0 0', lineHeight: 1.25 }}>
+                  {bookingModal.name}
+                </h2>
+              </div>
+              <button type="button" className="b2b-modal-close" onClick={() => setBookingModal(null)} aria-label="Close booking dialog">
+                <HiOutlineXMark />
+              </button>
             </div>
 
-            <form onSubmit={handleBook} className="b2b-form-grid">
-              <div className="input-group" style={{ gridColumn: '1 / -1' }}>
-                <label>Society Wing / Tower / Location *</label>
-                <select
-                  className="input-field"
-                  required
-                  value={form.location}
-                  onChange={(e) => setForm({ ...form, location: e.target.value })}
+            <form id="b2b-work-order-form" onSubmit={handleBook} className="b2b-modal-body">
+              {formError && (
+                <div style={{ background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', borderRadius: '10px', padding: '10px 12px', fontSize: '0.84rem', fontWeight: 600, marginBottom: '14px' }}>
+                  {formError}
+                </div>
+              )}
+
+              <div className="b2b-form-grid">
+                <div className="b2b-form-section-title">1. Organization & Billing Details</div>
+
+                <div className="input-group">
+                  <label>Society / Organization Name *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="e.g. Green Valley Co-op Society"
+                    value={form.orgName}
+                    onChange={(e) => setForm({ ...form, orgName: e.target.value })}
+                  />
+                </div>
+
+                <div className="input-group">
+                  <label>GSTIN (Optional for Tax Invoice)</label>
+                  <input
+                    type="text"
+                    maxLength={15}
+                    placeholder="e.g. 24AABCG1234F1Z5"
+                    value={form.gstin}
+                    onChange={(e) => setForm({ ...form, gstin: e.target.value.toUpperCase() })}
+                  />
+                </div>
+
+                <div className="b2b-form-section-title">2. Site Contact & Verified Phone</div>
+
+                <div className="input-group">
+                  <label>Site Contact Person (POC) *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Manager / Supervisor Name"
+                    value={form.contactName}
+                    onChange={(e) => setForm({ ...form, contactName: e.target.value })}
+                  />
+                </div>
+
+                <div className="input-group">
+                  <label>Primary Contact Mobile (+91) *</label>
+                  <input
+                    type="tel"
+                    required
+                    inputMode="numeric"
+                    maxLength={13}
+                    placeholder="10-digit mobile number"
+                    value={form.contactPhone}
+                    onChange={(e) => setForm({ ...form, contactPhone: e.target.value })}
+                  />
+                </div>
+
+                <div className="input-group">
+                  <label>Alternate / Security Gate Phone</label>
+                  <input
+                    type="tel"
+                    inputMode="numeric"
+                    maxLength={13}
+                    placeholder="Optional backup number"
+                    value={form.alternatePhone}
+                    onChange={(e) => setForm({ ...form, alternatePhone: e.target.value })}
+                  />
+                </div>
+
+                <div className="input-group">
+                  <label>Tower / Wing / Block *</label>
+                  <select
+                    required
+                    value={form.locationLabel}
+                    onChange={(e) => setForm({ ...form, locationLabel: e.target.value })}
+                  >
+                    <option value="">-- Select Site Wing --</option>
+                    {locations.map((loc) => (
+                      <option key={loc.id} value={loc.name}>{loc.name}</option>
+                    ))}
+                    <option value="All Towers & Common Campus">All Towers & Common Campus</option>
+                    <option value="Clubhouse & Amenity Zone">Clubhouse & Amenity Zone</option>
+                    <option value="Basement Parking & Utility Room">Basement Parking & Utility Room</option>
+                  </select>
+                </div>
+
+                <div className="input-group">
+                  <label>Full Site Address & Landmark *</label>
+                  <input
+                    type="text"
+                    required
+                    placeholder="Road, Area, Landmark, City"
+                    value={form.fullSiteAddress}
+                    onChange={(e) => setForm({ ...form, fullSiteAddress: e.target.value })}
+                  />
+                </div>
+
+                <div className="input-group">
+                  <label>Area Pincode</label>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    maxLength={6}
+                    placeholder="e.g. 380015"
+                    value={form.pincode}
+                    onChange={(e) => setForm({ ...form, pincode: e.target.value })}
+                  />
+                </div>
+
+                <div className="b2b-form-section-title">3. Schedule, Crew & Scope</div>
+
+                <div className="input-group">
+                  <label>Engagement / Billing Type *</label>
+                  <select
+                    value={form.engagementType}
+                    onChange={(e) => setForm({ ...form, engagementType: e.target.value })}
+                  >
+                    <option value="ONE_TIME">One-Time Work Order</option>
+                    <option value="MONTHLY_AMC">Monthly AMC Request</option>
+                    <option value="QUARTERLY_AMC">Quarterly AMC Request</option>
+                  </select>
+                </div>
+
+                <div className="input-group">
+                  <label>Required Workers (Headcount) *</label>
+                  <input
+                    type="number"
+                    min={1}
+                    max={25}
+                    required
+                    value={form.workersRequired}
+                    onChange={(e) => setForm({ ...form, workersRequired: Math.max(1, Math.min(25, Number(e.target.value) || 1)) })}
+                  />
+                </div>
+
+                <div className="input-group">
+                  <label>Execution Date *</label>
+                  <input
+                    type="date"
+                    required
+                    value={form.date}
+                    onChange={(e) => setForm({ ...form, date: e.target.value })}
+                  />
+                </div>
+
+                <div className="input-group">
+                  <label>Preferred Shift / Timing *</label>
+                  <select
+                    value={form.timeSlot}
+                    onChange={(e) => setForm({ ...form, timeSlot: e.target.value })}
+                  >
+                    <option value="Morning (08:00 AM - 12:00 PM)">Morning (08:00 AM - 12:00 PM)</option>
+                    <option value="Afternoon (01:00 PM - 05:00 PM)">Afternoon (01:00 PM - 05:00 PM)</option>
+                    <option value="Evening (05:00 PM - 08:00 PM)">Evening (05:00 PM - 08:00 PM)</option>
+                    <option value="Full Day (09:00 AM - 06:00 PM)">Full Day (09:00 AM - 06:00 PM)</option>
+                    <option value="Night Shift (10:00 PM - 05:00 AM)">Night Shift (10:00 PM - 05:00 AM)</option>
+                  </select>
+                </div>
+
+                <div className="input-group">
+                  <label>Priority / Urgency *</label>
+                  <select
+                    value={form.urgency}
+                    onChange={(e) => setForm({ ...form, urgency: e.target.value })}
+                  >
+                    <option value="ROUTINE">Scheduled Routine</option>
+                    <option value="HIGH_PRIORITY">High Priority (Within 4 hrs)</option>
+                    <option value="EMERGENCY">Emergency Breakdown</option>
+                  </select>
+                </div>
+
+                <div className="input-group" style={{ gridColumn: '1 / -1' }}>
+                  <label>Gate Entry, Lift Access & PPE / Scope Notes</label>
+                  <textarea
+                    rows="2"
+                    placeholder="e.g. Report to Gate 2 Security; bring high-pressure jet machine; freight lift available till 5 PM."
+                    value={form.notes}
+                    onChange={(e) => setForm({ ...form, notes: e.target.value })}
+                  />
+                </div>
+
+                <div
+                  style={{
+                    gridColumn: '1 / -1',
+                    display: 'flex',
+                    flexWrap: 'wrap',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '10px',
+                    padding: '12px 14px',
+                    background: '#eff6ff',
+                    border: '1px solid #bfdbfe',
+                    borderRadius: '12px',
+                  }}
                 >
-                  <option value="">-- Select Society Area --</option>
-                  <option value="All Towers & Common Campus">All Towers & Common Campus</option>
-                  <option value="Tower A (Flats 1-48)">Tower A (Residential)</option>
-                  <option value="Tower B (Flats 1-48)">Tower B (Residential)</option>
-                  <option value="Tower C (Flats 1-48)">Tower C (Residential)</option>
-                  <option value="Tower D (Flats 1-48)">Tower D (Residential)</option>
-                  <option value="Clubhouse & Swimming Pool">Clubhouse & Swimming Pool</option>
-                  <option value="Central Garden & Amphitheatre">Central Garden & Amphitheatre</option>
-                  <option value="Basement Parking B1/B2">Basement Parking B1/B2</option>
-                  <option value="STP & Transformer Room">STP & Transformer Room</option>
-                  {locations.map((loc) => (
-                    <option key={loc.id} value={`${loc.tower} - ${loc.floor}`}>
-                      {loc.tower} - {loc.floor}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div className="input-group">
-                <label>Execution Date *</label>
-                <input
-                  type="date"
-                  className="input-field"
-                  required
-                  value={form.date}
-                  onChange={(e) => setForm({ ...form, date: e.target.value })}
-                />
-              </div>
-
-              <div className="input-group">
-                <label>Preferred Shift / Timing *</label>
-                <select
-                  className="input-field"
-                  value={form.timeSlot}
-                  onChange={(e) => setForm({ ...form, timeSlot: e.target.value })}
-                >
-                  <option value="Morning (08:00 AM - 12:00 PM)">Morning (08:00 AM - 12:00 PM)</option>
-                  <option value="Afternoon (01:00 PM - 05:00 PM)">Afternoon (01:00 PM - 05:00 PM)</option>
-                  <option value="Evening (05:00 PM - 08:00 PM)">Evening (05:00 PM - 08:00 PM)</option>
-                  <option value="Full Day Intensive Deployment">Full Day Intensive Deployment</option>
-                </select>
-              </div>
-
-              <div className="input-group">
-                <label>Urgency Level</label>
-                <select
-                  className="input-field"
-                  value={form.urgency}
-                  onChange={(e) => setForm({ ...form, urgency: e.target.value })}
-                >
-                  <option value="Scheduled Routine">Scheduled Routine Maintenance</option>
-                  <option value="High Priority (Within 4 Hours)">High Priority (Within 4 Hours)</option>
-                  <option value="🚨 Emergency Breakdown">🚨 Emergency Breakdown (Immediate)</option>
-                </select>
-              </div>
-
-              <div className="input-group">
-                <label>Allocated Crew Size</label>
-                <select
-                  className="input-field"
-                  value={form.crewSize}
-                  onChange={(e) => setForm({ ...form, crewSize: e.target.value })}
-                >
-                  <option value="2 Workers (Quick Inspection)">2 Workers (Quick Inspection)</option>
-                  <option value="4 Workers (Standard Team)">4 Workers (Standard Team)</option>
-                  <option value="6 Workers (Heavy Society Team)">6 Workers (Heavy Society Team)</option>
-                </select>
-              </div>
-
-              <div className="input-group" style={{ gridColumn: '1 / -1' }}>
-                <label>Gate Access & Society Security Instructions</label>
-                <textarea
-                  className="input-field"
-                  rows="2"
-                  placeholder="e.g. Inform Security Gate 2; bring industrial high-pressure pump; service lift active."
-                  value={form.notes}
-                  onChange={(e) => setForm({ ...form, notes: e.target.value })}
-                ></textarea>
-              </div>
-
-              <div
-                style={{
-                  gridColumn: '1 / -1',
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  padding: '14px 18px',
-                  background: '#f8fafc',
-                  border: '1px solid #e2e8f0',
-                  borderRadius: '12px',
-                }}
-              >
-                <div>
-                  <span style={{ fontSize: '0.8rem', color: '#64748b', display: 'block' }}>Estimated Work Order Fee:</span>
-                  <span style={{ fontSize: '1.35rem', fontWeight: 900, color: '#1e40af' }}>
-                    {bookingModal.price > 0 ? `₹${bookingModal.price.toLocaleString('en-IN')}` : 'TBD (Inspection)'}
+                  <div>
+                    <div style={{ fontSize: '0.76rem', color: '#475569', fontWeight: 600 }}>
+                      Base: ₹{subtotal.toLocaleString('en-IN')} + 18% GST: ₹{gstAmount.toLocaleString('en-IN')}
+                    </div>
+                    <div className="sc-tnum" style={{ fontSize: '1.25rem', fontWeight: 900, color: '#1e40af' }}>
+                      Total Payable: ₹{grandTotal.toLocaleString('en-IN')}
+                    </div>
+                  </div>
+                  <span style={{ fontSize: '0.74rem', fontWeight: 700, background: '#dcfce7', color: '#15803d', padding: '5px 10px', borderRadius: '999px' }}>
+                    Sent Directly to Admin Dispatch
                   </span>
                 </div>
-                <span style={{ fontSize: '0.75rem', fontWeight: 700, background: '#dcfce7', color: '#15803d', padding: '4px 10px', borderRadius: '100px' }}>
-                  ✓ Post-Work Society Billing
-                </span>
-              </div>
-
-              <div style={{ gridColumn: '1 / -1', display: 'flex', gap: '12px', marginTop: '8px' }}>
-                <button
-                  type="submit"
-                  className="btn btn-primary"
-                  style={{ flex: 1.2, padding: '12px' }}
-                  disabled={isSubmitting}
-                >
-                  {isSubmitting ? 'Dispatching...' : 'Confirm & Dispatch Work Order'}
-                </button>
-                <button
-                  type="button"
-                  className="btn btn-outline"
-                  style={{ flex: 0.8 }}
-                  onClick={() => setBookingModal(null)}
-                >
-                  Cancel
-                </button>
               </div>
             </form>
+
+            <div className="b2b-modal-footer">
+              <button
+                type="button"
+                className="btn btn-outline"
+                onClick={() => setBookingModal(null)}
+                disabled={isSubmitting}
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                form="b2b-work-order-form"
+                className="btn btn-primary"
+                disabled={isSubmitting}
+              >
+                {isSubmitting ? 'Submitting to Admin...' : 'Confirm & Send to Admin'}
+              </button>
+            </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
-      {/* ── Confirmation Modal with Gate Pass & Links ─────────────────────────── */}
-      {confirmedModal && (
-        <div className="b2b-modal-overlay">
-          <div className="b2b-modal-content" style={{ textAlign: 'center', maxWidth: '480px' }}>
-            <div
-              style={{
-                width: '68px',
-                height: '68px',
-                borderRadius: '50%',
-                background: '#dcfce7',
-                color: '#16a34a',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                fontSize: '2.5rem',
-                margin: '0 auto 16px',
-              }}
-            >
-              <HiOutlineCheckCircle />
-            </div>
-
-            <h2 style={{ fontSize: '1.4rem', fontWeight: 900, color: '#0f172a', marginBottom: '6px' }}>
-              Work Order Confirmed!
-            </h2>
-            <p style={{ color: '#64748b', fontSize: '0.88rem', marginBottom: '18px' }}>
-              Dispatched to <strong>ServeCircle Verified Pro Fleet</strong> for Green Valley Society.
-            </p>
-
-            {/* Work Order Info Box */}
-            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '16px', textAlign: 'left', marginBottom: '20px' }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                <span style={{ fontSize: '0.8rem', color: '#64748b' }}>Work Order ID:</span>
-                <strong style={{ fontSize: '0.85rem', color: '#0f172a' }}>{confirmedModal.id}</strong>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                <span style={{ fontSize: '0.8rem', color: '#64748b' }}>Service:</span>
-                <span style={{ fontSize: '0.85rem', fontWeight: 700, color: '#1e40af' }}>{confirmedModal.service}</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '8px' }}>
-                <span style={{ fontSize: '0.8rem', color: '#64748b' }}>Location:</span>
-                <span style={{ fontSize: '0.85rem', color: '#0f172a' }}>{confirmedModal.tower}</span>
-              </div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', paddingTop: '8px', borderTop: '1px dashed #cbd5e1' }}>
-                <span style={{ fontSize: '0.8rem', color: '#64748b' }}>Security Gate Entry PIN:</span>
-                <strong style={{ fontSize: '1.1rem', letterSpacing: '2px', color: '#16a34a' }}>
-                  {confirmedModal.gatePassPin}
-                </strong>
-              </div>
-            </div>
-
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-              <button
-                className="btn btn-primary"
-                style={{ width: '100%', padding: '12px' }}
-                onClick={() => {
-                  setConfirmedModal(null);
-                  navigate('/b2b/history');
+      {/* ── Confirmation Modal (Portaled) ───────────────────────────────────────── */}
+      {confirmedModal && createPortal(
+        <div className="b2b-modal-overlay" role="dialog" aria-modal="true" aria-label="Work order confirmation">
+          <div className="b2b-modal-content" style={{ maxWidth: '480px', textAlign: 'center' }}>
+            <div className="b2b-modal-body" style={{ padding: '26px 22px' }}>
+              <div
+                style={{
+                  width: '62px',
+                  height: '62px',
+                  borderRadius: '50%',
+                  background: '#dcfce7',
+                  color: '#16a34a',
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  fontSize: '2.2rem',
+                  margin: '0 auto 14px',
                 }}
               >
-                Track Live in Service History
-              </button>
-              <button
-                className="btn btn-outline"
-                style={{ width: '100%', padding: '10px' }}
-                onClick={() => {
-                  setConfirmedModal(null);
-                  navigate('/b2b/invoices');
-                }}
-              >
-                View Society Billing & Invoices
-              </button>
-              <button
-                className="btn btn-outline"
-                style={{ width: '100%', padding: '8px', border: 'none', color: '#64748b' }}
-                onClick={() => setConfirmedModal(null)}
-              >
-                Book Another Service
-              </button>
+                <HiOutlineCheckCircle />
+              </div>
+
+              <h2 style={{ fontSize: '1.3rem', fontWeight: 800, color: '#0f172a', marginBottom: '6px' }}>
+                Work Order Sent to Admin!
+              </h2>
+              <p style={{ color: '#64748b', fontSize: '0.86rem', marginBottom: '16px' }}>
+                Admin Operations has received your request for <strong>{confirmedModal.orgNameSnapshot}</strong> and will assign verified specialists shortly.
+              </p>
+
+              <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '14px', textAlign: 'left', marginBottom: '18px', fontSize: '0.84rem', display: 'grid', gap: '8px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                  <span style={{ color: '#64748b' }}>Work Order Code:</span>
+                  <strong>{confirmedModal.orderCode}</strong>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                  <span style={{ color: '#64748b' }}>Service:</span>
+                  <strong style={{ color: '#1e40af', textAlign: 'right' }}>{confirmedModal.serviceName}</strong>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                  <span style={{ color: '#64748b' }}><HiOutlineMapPin style={{ verticalAlign: 'middle' }} /> Site / Wing:</span>
+                  <span style={{ textAlign: 'right' }}>{confirmedModal.locationLabel}</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                  <span style={{ color: '#64748b' }}><HiOutlinePhone style={{ verticalAlign: 'middle' }} /> Site POC:</span>
+                  <span>{confirmedModal.contactName} ({confirmedModal.contactPhone})</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', paddingTop: '8px', borderTop: '1px dashed #cbd5e1' }}>
+                  <span style={{ color: '#64748b' }}>Total (incl. 18% GST):</span>
+                  <strong className="sc-tnum" style={{ color: '#16a34a' }}>₹{(confirmedModal.totalAmountInr || 0).toLocaleString('en-IN')}</strong>
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <button
+                  className="btn btn-primary"
+                  style={{ width: '100%' }}
+                  onClick={() => {
+                    setConfirmedModal(null);
+                    navigate('/b2b/history');
+                  }}
+                >
+                  Track Live in Service History
+                </button>
+                <button
+                  className="btn btn-outline"
+                  style={{ width: '100%' }}
+                  onClick={() => setConfirmedModal(null)}
+                >
+                  Book Another Service
+                </button>
+              </div>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
     </div>
   );

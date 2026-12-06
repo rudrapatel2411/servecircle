@@ -1,7 +1,7 @@
 [
   {
     "serviceId": "ac-repair",
-    "name": "AC Repair & Diagnostics",
+    "name": "AC Repair & Service",
     "category": "Home Repairs",
     "subCategory": "home-repairs",
     "basePrice": 449,
@@ -18,7 +18,7 @@
   },
   {
     "serviceId": "electrician-visit",
-    "name": "General Electrical Work",
+    "name": "Electrician (Wiring, Fan & Switch)",
     "category": "Home Repairs",
     "subCategory": "home-repairs",
     "basePrice": 199,
@@ -34,7 +34,7 @@
   },
   {
     "serviceId": "plumbing-fix",
-    "name": "Plumbing Repairs & Leakage",
+    "name": "Plumber & Leakage Repair",
     "category": "Home Repairs",
     "subCategory": "home-repairs",
     "basePrice": 249,
@@ -50,7 +50,7 @@
   },
   {
     "serviceId": "carpenter-visit",
-    "name": "Carpentry Repair & Assembly",
+    "name": "Carpenter (Door, Lock & Woodwork)",
     "category": "Home Repairs",
     "subCategory": "home-repairs",
     "basePrice": 299,
@@ -66,7 +66,7 @@
   },
   {
     "serviceId": "painter-pro",
-    "name": "Wall Touch-ups & Painting",
+    "name": "Home Painting & Wall Touch-up",
     "category": "Home Repairs",
     "subCategory": "home-repairs",
     "basePrice": 899,
@@ -82,7 +82,7 @@
   },
   {
     "serviceId": "car-wash",
-    "name": "Eco-Friendly Premium Car Wash",
+    "name": "Car Wash at Home",
     "category": "Vehicle Services",
     "subCategory": "vehicle-services",
     "basePrice": 399,
@@ -99,7 +99,7 @@
   },
   {
     "serviceId": "bike-repair",
-    "name": "Bike/Scooter Full Tune-up",
+    "name": "Bike & Scooter Service",
     "category": "Vehicle Services",
     "subCategory": "vehicle-services",
     "basePrice": 299,
@@ -115,7 +115,7 @@
   },
   {
     "serviceId": "battery-jumpstart",
-    "name": "Battery Jumpstart & Health Test",
+    "name": "Car Battery Jumpstart & Check",
     "category": "Vehicle Services",
     "subCategory": "vehicle-services",
     "basePrice": 199,
@@ -131,7 +131,7 @@
   },
   {
     "serviceId": "dent-paint",
-    "name": "Denting & Painting Panel repair",
+    "name": "Car Denting & Painting",
     "category": "Vehicle Services",
     "subCategory": "vehicle-services",
     "basePrice": 1499,
@@ -163,7 +163,7 @@
   },
   {
     "serviceId": "sofa-cleaning",
-    "name": "Sofa & Carpet Shampooing",
+    "name": "Sofa & Carpet Cleaning",
     "category": "Cleaning & Hygiene",
     "subCategory": "cleaning",
     "basePrice": 799,
@@ -179,7 +179,7 @@
   },
   {
     "serviceId": "pest-control",
-    "name": "Advanced Pest & Bug Control",
+    "name": "Pest Control (Cockroach, Termite & Ants)",
     "category": "Cleaning & Hygiene",
     "subCategory": "cleaning",
     "basePrice": 899,
@@ -195,7 +195,7 @@
   },
   {
     "serviceId": "birthday-decor",
-    "name": "Grand Birthday Theme Decor",
+    "name": "Birthday Decoration at Home",
     "category": "Events & Celebrations",
     "subCategory": "events",
     "basePrice": 2999,
@@ -211,7 +211,7 @@
   },
   {
     "serviceId": "catering-service",
-    "name": "Premium Catering (Per Plate)",
+    "name": "Party Catering (Per Plate)",
     "category": "Events & Celebrations",
     "subCategory": "events",
     "basePrice": 399,
@@ -227,7 +227,7 @@
   },
   {
     "serviceId": "wifi-setup",
-    "name": "Smart Wi-Fi & Mesh Setup",
+    "name": "Wi-Fi & Router Setup",
     "category": "Home IT & Tech Support",
     "subCategory": "home-it",
     "basePrice": 349,
@@ -243,7 +243,7 @@
   },
   {
     "serviceId": "cctv-setup",
-    "name": "Smart CCTV Security Install",
+    "name": "CCTV Camera Installation",
     "category": "Home IT & Tech Support",
     "subCategory": "home-it",
     "basePrice": 999,
@@ -307,7 +307,7 @@
   },
   {
     "serviceId": "driver-demand",
-    "name": "On-Demand Professional Driver",
+    "name": "Driver on Demand",
     "category": "Utility & Daily Services",
     "subCategory": "utility-daily",
     "basePrice": 399,
@@ -323,7 +323,7 @@
   },
   {
     "serviceId": "packers-helper",
-    "name": "Packers & Movers Loading Helper",
+    "name": "Loading & Shifting Helper",
     "category": "Utility & Daily Services",
     "subCategory": "utility-daily",
     "basePrice": 499,
@@ -339,7 +339,7 @@
   },
   {
     "serviceId": "home-tuition",
-    "name": "1-on-1 Academic Home Tutor",
+    "name": "Home Tutor (School & Tuition)",
     "category": "Learning & Support",
     "subCategory": "learning-support",
     "basePrice": 299,
@@ -355,7 +355,7 @@
   },
   {
     "serviceId": "seniors-computer",
-    "name": "Computer & Smartphone Help for Seniors",
+    "name": "Phone & Computer Help for Seniors",
     "category": "Learning & Support",
     "subCategory": "learning-support",
     "basePrice": 199,
@@ -371,7 +371,7 @@
   },
   {
     "serviceId": "tenant-ready",
-    "name": "Tenant-Ready Premium Package",
+    "name": "Move-In Ready Home Cleaning & Setup",
     "category": "Property Services",
     "subCategory": "property-services",
     "basePrice": 4999,
@@ -387,7 +387,7 @@
   },
   {
     "serviceId": "rental-inspection",
-    "name": "Structural Rental Inspection",
+    "name": "House Inspection (Before Rent/Buy)",
     "category": "Property Services",
     "subCategory": "property-services",
     "basePrice": 999,
@@ -403,7 +403,7 @@
   },
   {
     "serviceId": "waterproofing",
-    "name": "Monsoon Roof Waterproofing Pack",
+    "name": "Roof Waterproofing (Monsoon Care)",
     "category": "Festive & Seasonal",
     "subCategory": "festive-seasonal",
     "basePrice": 1999,
@@ -419,7 +419,7 @@
   },
   {
     "serviceId": "diwali-prep",
-    "name": "Diwali Festive Preparation Combo",
+    "name": "Diwali Cleaning & Lights Combo",
     "category": "Festive & Seasonal",
     "subCategory": "festive-seasonal",
     "basePrice": 1299,
@@ -435,7 +435,7 @@
   },
   {
     "serviceId": "furniture-assembly",
-    "name": "IKEA-style Furniture Assembly",
+    "name": "Furniture Assembly & Fitting",
     "category": "Furniture & Decor",
     "subCategory": "furniture-decor",
     "basePrice": 399,
@@ -451,7 +451,7 @@
   },
   {
     "serviceId": "furniture-polish",
-    "name": "Wood Polishing & Restoration",
+    "name": "Wood Polish & Varnish",
     "category": "Furniture & Decor",
     "subCategory": "furniture-decor",
     "basePrice": 799,
@@ -483,7 +483,7 @@
   },
   {
     "serviceId": "wallpaper-install",
-    "name": "Premium Wallpaper Installation",
+    "name": "Wall Wallpaper Installation",
     "category": "Furniture & Decor",
     "subCategory": "furniture-decor",
     "basePrice": 499,
@@ -499,7 +499,7 @@
   },
   {
     "serviceId": "plant-care",
-    "name": "Plant Care & Garden Cleanup",
+    "name": "Garden Cleaning & Plant Care",
     "category": "Garden & Outdoor",
     "subCategory": "garden-outdoor",
     "basePrice": 299,
@@ -515,7 +515,7 @@
   },
   {
     "serviceId": "lawn-mowing",
-    "name": "Lawn Mowing & Edging",
+    "name": "Lawn Grass Cutting",
     "category": "Garden & Outdoor",
     "subCategory": "garden-outdoor",
     "basePrice": 349,
@@ -531,7 +531,7 @@
   },
   {
     "serviceId": "welding-gate-fix",
-    "name": "Welding & Iron Gate Repairs",
+    "name": "Iron Gate & Grill Welding",
     "category": "Garden & Outdoor",
     "subCategory": "garden-outdoor",
     "basePrice": 499,
@@ -547,7 +547,7 @@
   },
   {
     "serviceId": "full-home-shifting",
-    "name": "Full Home Shifting service",
+    "name": "Full Home Shifting (Packers & Movers)",
     "category": "Relocation & Packers",
     "subCategory": "relocation",
     "basePrice": 4999,
@@ -563,7 +563,7 @@
   },
   {
     "serviceId": "single-item-transport",
-    "name": "Single Heavy Item Transport",
+    "name": "Single Heavy Item Shifting",
     "category": "Relocation & Packers",
     "subCategory": "relocation",
     "basePrice": 799,
@@ -579,7 +579,7 @@
   },
   {
     "serviceId": "storage-vault",
-    "name": "Digital Secure Storage Vault",
+    "name": "Safe Luggage & Goods Storage",
     "category": "Relocation & Packers",
     "subCategory": "relocation",
     "basePrice": 1999,
@@ -595,7 +595,7 @@
   },
   {
     "serviceId": "doctor-visit",
-    "name": "General Doctor Home Visit",
+    "name": "Doctor Home Visit",
     "category": "Health & Wellness",
     "subCategory": "health-wellness",
     "basePrice": 799,
@@ -611,7 +611,7 @@
   },
   {
     "serviceId": "physiotherapy",
-    "name": "Orthopaedic Physiotherapy Session",
+    "name": "Physiotherapy at Home",
     "category": "Health & Wellness",
     "subCategory": "health-wellness",
     "basePrice": 499,
@@ -627,7 +627,7 @@
   },
   {
     "serviceId": "lab-diagnostics",
-    "name": "Lab Sample Collection at Home",
+    "name": "Blood & Lab Test at Home",
     "category": "Health & Wellness",
     "subCategory": "health-wellness",
     "basePrice": 299,
@@ -643,7 +643,7 @@
   },
   {
     "serviceId": "babysitting",
-    "name": "Hourly Professional Babysitter",
+    "name": "Babysitter at Home (Hourly)",
     "category": "Kids & Elderly Care",
     "subCategory": "kids-elderly",
     "basePrice": 249,
@@ -659,7 +659,7 @@
   },
   {
     "serviceId": "special-needs-care",
-    "name": "Special Caregiver Attendant",
+    "name": "Patient & Elder Caregiver",
     "category": "Kids & Elderly Care",
     "subCategory": "kids-elderly",
     "basePrice": 799,
@@ -675,7 +675,7 @@
   },
   {
     "serviceId": "pet-grooming",
-    "name": "Premium Pet Grooming & Spa",
+    "name": "Pet Grooming & Bath (Dog/Cat)",
     "category": "Pet Services",
     "subCategory": "pet-services",
     "basePrice": 599,
@@ -691,7 +691,7 @@
   },
   {
     "serviceId": "vet-visit",
-    "name": "Veterinary Doctor Home Checkup",
+    "name": "Vet Doctor Home Visit (Pet Checkup)",
     "category": "Pet Services",
     "subCategory": "pet-services",
     "basePrice": 799,
@@ -707,7 +707,7 @@
   },
   {
     "serviceId": "home-chef",
-    "name": "Gourmet Home Chef (Per Meal)",
+    "name": "Home Chef (Party / Meal Cook)",
     "category": "Food & Kitchen",
     "subCategory": "food-kitchen",
     "basePrice": 599,
@@ -723,7 +723,7 @@
   },
   {
     "serviceId": "tiffin-subscription",
-    "name": "Daily Tiffin Meal Plan Subscription",
+    "name": "Daily Tiffin / Dabba Service",
     "category": "Food & Kitchen",
     "subCategory": "food-kitchen",
     "basePrice": 2499,
@@ -739,7 +739,7 @@
   },
   {
     "serviceId": "airport-transfer",
-    "name": "Guaranteed Airport Drop & Pick",
+    "name": "Airport Pickup & Drop Cab",
     "category": "Travel & Commute",
     "subCategory": "travel-commute",
     "basePrice": 799,
@@ -755,7 +755,7 @@
   },
   {
     "serviceId": "outstation-chauffeur",
-    "name": "Multi-Day Outstation Chauffeur",
+    "name": "Outstation Driver (Multi-Day)",
     "category": "Travel & Commute",
     "subCategory": "travel-commute",
     "basePrice": 999,
@@ -771,7 +771,7 @@
   },
   {
     "serviceId": "rwa-bulk-clean",
-    "name": "RWA Lobby & Pathway Cleaning",
+    "name": "Society Lobby & Parking Cleaning",
     "category": "Society Management",
     "subCategory": "society-management",
     "basePrice": 3999,
@@ -787,7 +787,7 @@
   },
   {
     "serviceId": "society-security",
-    "name": "Vetted Security Guard Roster",
+    "name": "Society Security Guard Service",
     "category": "Society Management",
     "subCategory": "society-management",
     "basePrice": 899,
@@ -803,7 +803,7 @@
   },
   {
     "serviceId": "geyser-repair",
-    "name": "Geyser Installation & Maintenance",
+    "name": "Geyser Repair & Installation",
     "category": "Home Repairs",
     "subCategory": "home-repairs",
     "basePrice": 349,
@@ -819,7 +819,7 @@
   },
   {
     "serviceId": "locksmith-pro",
-    "name": "Emergency Locksmith & Key Making",
+    "name": "Locksmith & Duplicate Key Maker",
     "category": "Home Repairs",
     "subCategory": "home-repairs",
     "basePrice": 449,
@@ -835,7 +835,7 @@
   },
   {
     "serviceId": "appliance-install",
-    "name": "Washing Machine & Appliance Install",
+    "name": "Washing Machine Repair & Install",
     "category": "Home Repairs",
     "subCategory": "home-repairs",
     "basePrice": 299,
@@ -851,7 +851,7 @@
   },
   {
     "serviceId": "chimney-service",
-    "name": "Kitchen Chimney Deep Clean & Repair",
+    "name": "Kitchen Chimney Cleaning & Repair",
     "category": "Home Repairs",
     "subCategory": "home-repairs",
     "basePrice": 599,
@@ -867,7 +867,7 @@
   },
   {
     "serviceId": "water-purifier",
-    "name": "Water Purifier (RO) Filter Change",
+    "name": "RO Water Purifier Service & Filter",
     "category": "Home Repairs",
     "subCategory": "home-repairs",
     "basePrice": 499,
@@ -883,7 +883,7 @@
   },
   {
     "serviceId": "car-detailing",
-    "name": "Premium Car Ceramic Detailing & Waxing",
+    "name": "Car Polish & Waxing at Home",
     "category": "Vehicle Services",
     "subCategory": "vehicle-services",
     "basePrice": 2499,
@@ -899,7 +899,7 @@
   },
   {
     "serviceId": "bike-puncture",
-    "name": "On-Demand Bike Puncture & Air Fill",
+    "name": "Bike/Scooter Puncture & Air Fill",
     "category": "Vehicle Services",
     "subCategory": "vehicle-services",
     "basePrice": 149,
@@ -915,7 +915,7 @@
   },
   {
     "serviceId": "windshield-repair",
-    "name": "Windshield Crack Repair & Treatment",
+    "name": "Car Windshield Glass Repair",
     "category": "Vehicle Services",
     "subCategory": "vehicle-services",
     "basePrice": 799,
@@ -931,7 +931,7 @@
   },
   {
     "serviceId": "engine-coolant",
-    "name": "Engine Fluid & Coolant Flush Service",
+    "name": "Car Engine Oil & Coolant Service",
     "category": "Vehicle Services",
     "subCategory": "vehicle-services",
     "basePrice": 399,
@@ -947,7 +947,7 @@
   },
   {
     "serviceId": "water-tank-clean",
-    "name": "Overhead Water Tank Vacuum Clean",
+    "name": "Water Tank Cleaning (Overhead/Underground)",
     "category": "Cleaning & Hygiene",
     "subCategory": "cleaning",
     "basePrice": 1299,
@@ -963,7 +963,7 @@
   },
   {
     "serviceId": "bathroom-deep-clean",
-    "name": "Intense Bathroom Stain & Descaling Clean",
+    "name": "Bathroom Deep Cleaning & Stain Removal",
     "category": "Cleaning & Hygiene",
     "subCategory": "cleaning",
     "basePrice": 499,
@@ -979,7 +979,7 @@
   },
   {
     "serviceId": "kitchen-deep-clean",
-    "name": "Kitchen Chimney & Slab Oil Scrubbing",
+    "name": "Kitchen Chimney & Gas Stove Cleaning",
     "category": "Cleaning & Hygiene",
     "subCategory": "cleaning",
     "basePrice": 999,
@@ -995,7 +995,7 @@
   },
   {
     "serviceId": "fridge-cleaning",
-    "name": "Refrigerator Deep Sanitization",
+    "name": "Fridge Deep Cleaning",
     "category": "Cleaning & Hygiene",
     "subCategory": "cleaning",
     "basePrice": 399,
@@ -1011,7 +1011,7 @@
   },
   {
     "serviceId": "dj-setup",
-    "name": "Professional DJ & Acoustic Audio Setup",
+    "name": "DJ & Sound System Setup",
     "category": "Events & Celebrations",
     "subCategory": "events",
     "basePrice": 4999,
@@ -1027,7 +1027,7 @@
   },
   {
     "serviceId": "photographer-pro",
-    "name": "Event & Portrait Photography Studio",
+    "name": "Event & Family Photography",
     "category": "Events & Celebrations",
     "subCategory": "events",
     "basePrice": 3999,
@@ -1043,7 +1043,7 @@
   },
   {
     "serviceId": "stage-lighting",
-    "name": "Atmospheric Stage & Laser Light Install",
+    "name": "Stage & Party Lighting Setup",
     "category": "Events & Celebrations",
     "subCategory": "events",
     "basePrice": 2999,
@@ -1059,7 +1059,7 @@
   },
   {
     "serviceId": "anchor-emcee",
-    "name": "Live Event Anchor & Host Performance",
+    "name": "Event Anchor / Host",
     "category": "Events & Celebrations",
     "subCategory": "events",
     "basePrice": 3499,
@@ -1075,7 +1075,7 @@
   },
   {
     "serviceId": "smart-tv-setup",
-    "name": "Smart TV Wall Mounting & Setup",
+    "name": "LED / Smart TV Wall Mounting",
     "category": "Home IT & Tech Support",
     "subCategory": "home-it",
     "basePrice": 399,
@@ -1091,7 +1091,7 @@
   },
   {
     "serviceId": "pc-tuneup",
-    "name": "Laptop OS Setup, Tune-up & Malware Repair",
+    "name": "Laptop Repair & Slow PC Fix",
     "category": "Home IT & Tech Support",
     "subCategory": "home-it",
     "basePrice": 499,
@@ -1107,7 +1107,7 @@
   },
   {
     "serviceId": "printer-install",
-    "name": "Wireless Printer Installation & Sync",
+    "name": "Printer Setup & Repair",
     "category": "Home IT & Tech Support",
     "subCategory": "home-it",
     "basePrice": 249,
@@ -1123,7 +1123,7 @@
   },
   {
     "serviceId": "home-theater-sync",
-    "name": "Surround Sound Home Theater Calibration",
+    "name": "Home Theater & Speaker Setup",
     "category": "Home IT & Tech Support",
     "subCategory": "home-it",
     "basePrice": 999,
@@ -1139,7 +1139,7 @@
   },
   {
     "serviceId": "makeup-artist",
-    "name": "Bridal & Party Makeup Home Styling",
+    "name": "Bridal & Party Makeup at Home",
     "category": "Care & Family",
     "subCategory": "care-family",
     "basePrice": 1499,
@@ -1155,7 +1155,7 @@
   },
   {
     "serviceId": "yoga-instructor",
-    "name": "1-on-1 Personalized Home Yoga Coach",
+    "name": "Home Yoga Trainer",
     "category": "Care & Family",
     "subCategory": "care-family",
     "basePrice": 399,
@@ -1171,7 +1171,7 @@
   },
   {
     "serviceId": "cook-for-day",
-    "name": "Daily Meals Home Cook Placement",
+    "name": "Daily Home Cook (Maharaj/Didi)",
     "category": "Care & Family",
     "subCategory": "care-family",
     "basePrice": 499,
@@ -1187,7 +1187,7 @@
   },
   {
     "serviceId": "errand-boy",
-    "name": "Local Errand Runner & Document Delivery",
+    "name": "Local Errand & Parcel Helper",
     "category": "Utility & Daily Services",
     "subCategory": "utility-daily",
     "basePrice": 149,
@@ -1203,7 +1203,7 @@
   },
   {
     "serviceId": "laundry-pickup",
-    "name": "Express Laundry & Premium Ironing Pickup",
+    "name": "Laundry & Dry Clean Pickup",
     "category": "Utility & Daily Services",
     "subCategory": "utility-daily",
     "basePrice": 299,
@@ -1219,7 +1219,7 @@
   },
   {
     "serviceId": "ironing-help",
-    "name": "At-home Garment Pressing & Ironing",
+    "name": "Clothes Ironing (Press) at Home",
     "category": "Utility & Daily Services",
     "subCategory": "utility-daily",
     "basePrice": 199,
@@ -1235,7 +1235,7 @@
   },
   {
     "serviceId": "spoken-english",
-    "name": "1-on-1 Spoken English & Accent Coach",
+    "name": "Spoken English Tutor",
     "category": "Learning & Support",
     "subCategory": "learning-support",
     "basePrice": 349,
@@ -1251,7 +1251,7 @@
   },
   {
     "serviceId": "coding-tutor",
-    "name": "Python & Web Development Coding Tutor",
+    "name": "Coding & Computer Tutor",
     "category": "Learning & Support",
     "subCategory": "learning-support",
     "basePrice": 499,
@@ -1267,7 +1267,7 @@
   },
   {
     "serviceId": "resume-writing",
-    "name": "Executive Resume & LinkedIn Makeover Coach",
+    "name": "Resume & Interview Help",
     "category": "Learning & Support",
     "subCategory": "learning-support",
     "basePrice": 899,
@@ -1283,7 +1283,7 @@
   },
   {
     "serviceId": "pest-pre-purchase",
-    "name": "Pre-Purchase Property Pest & Quality Check",
+    "name": "Pre-Buy Home & Pest Check",
     "category": "Property Services",
     "subCategory": "property-services",
     "basePrice": 1199,
@@ -1299,7 +1299,7 @@
   },
   {
     "serviceId": "house-appraisal",
-    "name": "Official Property Valuation & Rental Guidance",
+    "name": "Property Rent & Price Check",
     "category": "Property Services",
     "subCategory": "property-services",
     "basePrice": 1499,
@@ -1315,7 +1315,7 @@
   },
   {
     "serviceId": "key-management",
-    "name": "Digital Key Holding & Periodic Inspections",
+    "name": "House Key Care & Periodic Check",
     "category": "Property Services",
     "subCategory": "property-services",
     "basePrice": 1999,
@@ -1331,7 +1331,7 @@
   },
   {
     "serviceId": "air-purifier-service",
-    "name": "Winter Air Purifier Filter Replacement",
+    "name": "Air Purifier Filter Change & Clean",
     "category": "Festive & Seasonal",
     "subCategory": "festive-seasonal",
     "basePrice": 449,
@@ -1347,7 +1347,7 @@
   },
   {
     "serviceId": "christmas-tree-decor",
-    "name": "Premium Christmas Tree & Lawn Lighting",
+    "name": "Christmas Tree & Festive Lights",
     "category": "Festive & Seasonal",
     "subCategory": "festive-seasonal",
     "basePrice": 1999,
@@ -1363,7 +1363,7 @@
   },
   {
     "serviceId": "holi-color-clean",
-    "name": "Post-Holi Wall Stain Scrubbing & Wash",
+    "name": "Post-Holi Wall & Floor Stain Clean",
     "category": "Festive & Seasonal",
     "subCategory": "festive-seasonal",
     "basePrice": 1499,
@@ -1379,7 +1379,7 @@
   },
   {
     "serviceId": "sofa-upholstery",
-    "name": "Premium Sofa Fabric Upholstery Repair",
+    "name": "Sofa Cloth & Cushion Repair",
     "category": "Furniture & Decor",
     "subCategory": "furniture-decor",
     "basePrice": 1499,
@@ -1395,7 +1395,7 @@
   },
   {
     "serviceId": "curtain-installation",
-    "name": "Curtain Rod Mounting & Drape Steaming",
+    "name": "Curtain Rod Fitting & Steaming",
     "category": "Furniture & Decor",
     "subCategory": "furniture-decor",
     "basePrice": 299,
@@ -1411,7 +1411,7 @@
   },
   {
     "serviceId": "modular-kitchen-fix",
-    "name": "Modular Cabinet Soft-Close Tuning",
+    "name": "Kitchen Cabinet Hinge & Channel Fix",
     "category": "Furniture & Decor",
     "subCategory": "furniture-decor",
     "basePrice": 499,
@@ -1427,7 +1427,7 @@
   },
   {
     "serviceId": "drip-irrigation",
-    "name": "Automatic Drip Irrigation Installation",
+    "name": "Garden Drip Watering Setup",
     "category": "Garden & Outdoor",
     "subCategory": "garden-outdoor",
     "basePrice": 1299,
@@ -1443,7 +1443,7 @@
   },
   {
     "serviceId": "garden-design",
-    "name": "Balcony Vertical Garden Design & Setup",
+    "name": "Balcony Garden Setup",
     "category": "Garden & Outdoor",
     "subCategory": "garden-outdoor",
     "basePrice": 2499,
@@ -1459,7 +1459,7 @@
   },
   {
     "serviceId": "outdoor-lighting",
-    "name": "Weatherproof Garden & Fountain LED Sync",
+    "name": "Garden & Balcony Waterproof Lights",
     "category": "Garden & Outdoor",
     "subCategory": "garden-outdoor",
     "basePrice": 999,
@@ -1475,7 +1475,7 @@
   },
   {
     "serviceId": "office-shifting",
-    "name": "Corporate Office Equipment Relocation",
+    "name": "Office Shifting & Furniture Move",
     "category": "Relocation & Packers",
     "subCategory": "relocation",
     "basePrice": 8999,
@@ -1491,7 +1491,7 @@
   },
   {
     "serviceId": "packing-supplies",
-    "name": "Heavy-Duty Packing Supplies Bundle",
+    "name": "Packing Cartons, Bubble Wrap & Tape",
     "category": "Relocation & Packers",
     "subCategory": "relocation",
     "basePrice": 499,
@@ -1507,7 +1507,7 @@
   },
   {
     "serviceId": "vehicle-transit",
-    "name": "Inter-City Car & Bike Transit Carrier",
+    "name": "Car & Bike Transport (Outstation)",
     "category": "Relocation & Packers",
     "subCategory": "relocation",
     "basePrice": 3999,
@@ -1523,7 +1523,7 @@
   },
   {
     "serviceId": "nurse-home-care",
-    "name": "Registered Nurse Home Care",
+    "name": "Home Nurse Care (Injection/Dressing)",
     "category": "Health & Wellness",
     "subCategory": "health-wellness",
     "basePrice": 999,
@@ -1539,7 +1539,7 @@
   },
   {
     "serviceId": "mental-wellbeing",
-    "name": "Cognitive Behavior Counseling & Therapy",
+    "name": "Stress & Mental Health Counseling",
     "category": "Health & Wellness",
     "subCategory": "health-wellness",
     "basePrice": 799,
@@ -1555,7 +1555,7 @@
   },
   {
     "serviceId": "fitness-trainer",
-    "name": "Personalized Home Strength Coach",
+    "name": "Home Fitness & Gym Trainer",
     "category": "Health & Wellness",
     "subCategory": "health-wellness",
     "basePrice": 499,
@@ -1571,7 +1571,7 @@
   },
   {
     "serviceId": "newborn-nanny",
-    "name": "Newborn Baby & Mother Specialist Nanny",
+    "name": "Newborn Baby & Mother Care (Japa Maid)",
     "category": "Kids & Elderly Care",
     "subCategory": "kids-elderly",
     "basePrice": 999,
@@ -1587,7 +1587,7 @@
   },
   {
     "serviceId": "seniors-activity-companion",
-    "name": "Interactive Mind-Games & Walking Companion",
+    "name": "Senior Walking & Activity Partner",
     "category": "Kids & Elderly Care",
     "subCategory": "kids-elderly",
     "basePrice": 399,
@@ -1603,7 +1603,7 @@
   },
   {
     "serviceId": "pet-walking",
-    "name": "Daily Dog Walking & Obedience Training",
+    "name": "Dog Walking & Basic Training",
     "category": "Pet Services",
     "subCategory": "pet-services",
     "basePrice": 199,
@@ -1619,7 +1619,7 @@
   },
   {
     "serviceId": "pet-sitting",
-    "name": "At-Home Overnight Pet Sitting Care",
+    "name": "Overnight Pet Care at Home",
     "category": "Pet Services",
     "subCategory": "pet-services",
     "basePrice": 799,
@@ -1635,7 +1635,7 @@
   },
   {
     "serviceId": "aquarium-cleaning",
-    "name": "Professional Fish Tank Deep Cleaning",
+    "name": "Fish Tank / Aquarium Cleaning",
     "category": "Pet Services",
     "subCategory": "pet-services",
     "basePrice": 499,
@@ -1651,7 +1651,7 @@
   },
   {
     "serviceId": "custom-cake",
-    "name": "Custom Decorated Birthday/Anniversary Cake",
+    "name": "Custom Birthday & Party Cake",
     "category": "Food & Kitchen",
     "subCategory": "food-kitchen",
     "basePrice": 799,
@@ -1667,7 +1667,7 @@
   },
   {
     "serviceId": "banquet-catering",
-    "name": "Banquet Buffet Cook & Catering Services",
+    "name": "Event Buffet Cook & Catering",
     "category": "Food & Kitchen",
     "subCategory": "food-kitchen",
     "basePrice": 2999,
@@ -1683,7 +1683,7 @@
   },
   {
     "serviceId": "dietician-plan",
-    "name": "Dietician Meal Prep Consultation",
+    "name": "Diet & Healthy Meal Plan",
     "category": "Food & Kitchen",
     "subCategory": "food-kitchen",
     "basePrice": 399,
@@ -1699,7 +1699,7 @@
   },
   {
     "serviceId": "luxury-cab",
-    "name": "Premium Luxury Chauffeur Cab Commute",
+    "name": "Luxury Car with Driver",
     "category": "Travel & Commute",
     "subCategory": "travel-commute",
     "basePrice": 2499,
@@ -1715,7 +1715,7 @@
   },
   {
     "serviceId": "weekend-getaway-driver",
-    "name": "Weekend Outstation Round-Trip Driver Pack",
+    "name": "Weekend Outstation Driver Pack",
     "category": "Travel & Commute",
     "subCategory": "travel-commute",
     "basePrice": 1999,
@@ -1731,7 +1731,7 @@
   },
   {
     "serviceId": "rwa-pest-spray",
-    "name": "Society Common Area Mosquito & Fogging Drive",
+    "name": "Society Mosquito Fogging & Spray",
     "category": "Society Management",
     "subCategory": "society-management",
     "basePrice": 1499,
@@ -1747,7 +1747,7 @@
   },
   {
     "serviceId": "cctv-gate-sync",
-    "name": "Society Gates Smart RFID Sync & Install",
+    "name": "Society Gate RFID Tag & Boom Barrier",
     "category": "Society Management",
     "subCategory": "society-management",
     "basePrice": 3999,

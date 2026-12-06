@@ -26,6 +26,7 @@ import {
 import LanguageToggle from '../../components/LanguageToggle';
 import { requestApi, requestAuth, saveSession } from '../../utils/authSession';
 import { setWorkerSession } from '../worker/workerApi';
+import { SkeletonCardGrid } from '../../components/ui';
 import './AuthPages.css';
 
 const CATEGORY_ICONS = {
@@ -204,7 +205,7 @@ const WorkerRegister = () => {
           </div>
           <span className="logo-text" style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--sc-dark-accent, #1E40AF)' }}>ServeCircle</span>
         </Link>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+        <div className="auth-top-bar-actions" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
           <LanguageToggle />
           {rightLink}
         </div>
@@ -218,8 +219,8 @@ const WorkerRegister = () => {
     return (
       <div className="auth-page">
         {renderTopBar(
-          <Link to="/" className="btn btn-outline btn-sm" style={{ borderRadius: '20px', padding: '6px 16px', fontWeight: 600, fontSize: '0.82rem' }}>
-            ← Back to Home
+          <Link to="/" className="btn btn-outline btn-sm" style={{ borderRadius: '20px', padding: '6px 14px', fontWeight: 600, fontSize: '0.82rem', whiteSpace: 'nowrap' }}>
+            ← <span className="sc-hide-phone">Back to </span>Home
           </Link>
         )}
 
@@ -290,8 +291,8 @@ const WorkerRegister = () => {
   return (
     <div className="auth-page">
       {renderTopBar(
-        <Link to="/login" className="btn btn-outline btn-sm" style={{ borderRadius: '20px', padding: '6px 16px', fontWeight: 600, fontSize: '0.82rem' }}>
-          Already Registered? Sign In
+        <Link to="/login" className="btn btn-outline btn-sm" style={{ borderRadius: '20px', padding: '6px 14px', fontWeight: 600, fontSize: '0.82rem', whiteSpace: 'nowrap' }}>
+          <span className="sc-hide-phone">Already Registered? </span>Sign In
         </Link>
       )}
 
@@ -347,7 +348,7 @@ const WorkerRegister = () => {
 
           <form onSubmit={handleSubmit}>
             {step === 1 && (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(220px, 100%), 1fr))', gap: '14px' }}>
                 <div>
                   <label className="form-label">Full Name *</label>
                   <input
@@ -452,9 +453,9 @@ const WorkerRegister = () => {
                   <div style={{ marginBottom: '16px' }}>
                     <label className="form-label">1. Browse Service Category ({categories.length} Categories)</label>
                     {catalogLoading ? (
-                      <p style={{ fontSize: '0.88rem', color: '#64748b' }}>Loading service catalog...</p>
+                      <SkeletonCardGrid count={6} />
                     ) : (
-                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(185px, 1fr))', gap: '8px', marginTop: '8px', maxHeight: '220px', overflowY: 'auto', paddingRight: '4px' }}>
+                      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(165px, 100%), 1fr))', gap: '8px', marginTop: '8px', maxHeight: '220px', overflowY: 'auto', paddingRight: '4px' }}>
                         {categories.map((cat) => {
                           const active = cat.id === activeCategoryId;
                           const Icon = CATEGORY_ICONS[cat.slug] || HiOutlineWrenchScrewdriver;

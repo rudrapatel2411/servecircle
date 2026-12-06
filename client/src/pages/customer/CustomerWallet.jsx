@@ -27,6 +27,7 @@ const typeConfig = {
   BONUS: { icon: <HiOutlineGift />, color: 'var(--accent-violet-text)', label: 'Bonus' },
   REFUND: { icon: <HiOutlineBanknotes />, color: 'var(--blue)', label: 'Refund' },
   POINTS_REDEEM: { icon: <HiOutlineSparkles />, color: 'var(--status-warning-text)', label: 'Points Redeemed' },
+  CASHBACK_EARNED: { icon: <HiOutlineSparkles />, color: '#16a34a', label: 'ServePoints Cashback' },
 };
 
 const CustomerWallet = () => {
@@ -174,7 +175,7 @@ const CustomerWallet = () => {
         </div>
       )}
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '24px', marginBottom: '32px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))', gap: '24px', marginBottom: '32px' }}>
         {/* Wallet Balance Card */}
         <div className="wallet-hero" style={{ height: '100%', margin: 0 }}>
           <div className="wallet-balance-card" style={{ height: '100%', display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
@@ -192,7 +193,7 @@ const CustomerWallet = () => {
                 color: isLiveSource ? 'var(--status-success-text)' : 'var(--status-warning-text)',
                 border: `1px solid ${isLiveSource ? 'var(--status-success-ring)' : 'var(--status-warning-tint)'}`,
               }}>
-                {loading ? 'Loading...' : isLiveSource ? '● Live PostgreSQL' : '○ Offline'}
+                {loading ? 'Syncing...' : isLiveSource ? '● Live Balance' : '○ Offline'}
               </span>
             </div>
             <div className="wallet-amount" style={{ fontSize: '2.5rem' }}>₹{walletBalance.toLocaleString()}</div>
@@ -277,8 +278,9 @@ const CustomerWallet = () => {
                 border: 'none',
                 fontWeight: 900,
                 borderRadius: '12px',
-                padding: '12px',
-                fontSize: '0.82rem',
+                padding: '10px 12px',
+                fontSize: '0.78rem',
+                whiteSpace: 'nowrap',
                 cursor: servePoints >= 100 ? 'pointer' : 'not-allowed',
               }}
             >
@@ -358,9 +360,15 @@ const CustomerWallet = () => {
                     </div>
                   </div>
                   <div className="txn-amount-col" style={{ textAlign: 'right', display: 'flex', flexDirection: 'column' }}>
-                    <span className={`txn-amount ${txn.amount >= 0 ? 'plus' : 'minus'}`} style={{ fontSize: '1rem', fontWeight: 900, color: txn.amount >= 0 ? 'var(--blue)' : 'var(--status-danger-text)' }}>
-                      {txn.amount >= 0 ? '+' : '-'}₹{Math.abs(txn.amount)}
-                    </span>
+                    {txn.type === 'CASHBACK_EARNED' ? (
+                      <span className="txn-amount plus" style={{ fontSize: '1rem', fontWeight: 900, color: '#16a34a' }}>
+                        +{txn.pointsDelta || 0} pts
+                      </span>
+                    ) : (
+                      <span className={`txn-amount ${txn.amount >= 0 ? 'plus' : 'minus'}`} style={{ fontSize: '1rem', fontWeight: 900, color: txn.amount >= 0 ? 'var(--blue)' : 'var(--status-danger-text)' }}>
+                        {txn.amount >= 0 ? '+' : '-'}₹{Math.abs(txn.amount)}
+                      </span>
+                    )}
                     <span className="txn-balance" style={{ fontSize: '0.72rem', color: 'var(--gray-400)', marginTop: '2px' }}>Bal: ₹{txn.balanceAfter}</span>
                   </div>
                 </div>

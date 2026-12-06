@@ -3,6 +3,7 @@ import { HiOutlineAcademicCap, HiOutlineCheckCircle } from 'react-icons/hi2';
 import WorkerAccessGuard from './WorkerAccessGuard';
 import { useWorkerAuth } from './useWorkerAuth';
 import { completeWorkerTraining, fetchWorkerTraining } from './workerApi';
+import { SkeletonCardGrid } from '../../components/ui';
 import '../Dashboard.css';
 import './WorkerPages.css';
 
@@ -55,7 +56,7 @@ const WorkerTrainingInner = () => {
       {error && <div style={{ background: '#fef2f2', color: '#b91c1c', padding: '10px 14px', borderRadius: '10px', marginBottom: '16px' }}>{error}</div>}
 
       {loading ? (
-        <div className="card" style={{ padding: '24px' }}>Loading training modules...</div>
+        <SkeletonCardGrid count={4} />
       ) : modules.length === 0 ? (
         <div className="card" style={{ padding: '24px', color: '#64748b' }}>
           No training modules currently assigned.

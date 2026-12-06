@@ -832,7 +832,7 @@ Doorstep Claim Helpline: 1800-SERVE-CIRCLE
  </div>
 
  {/* Main Two-Column Layout */}
- <div className="dashboard-grid animate-fade-in-up" style={{ gridTemplateColumns: '1.15fr 1.85fr', gap: '24px' }}>
+ <div className="dashboard-grid animate-fade-in-up sc-split-aside">
  
  {/* ========================================================= */}
  {/* LEFT COLUMN: HOME HEALTH INDEX & SEASONAL RECOMMENDATIONS */}
@@ -1340,7 +1340,7 @@ Doorstep Claim Helpline: 1800-SERVE-CIRCLE
  {/* Collapsible Fields */}
  {showManualFields && (
  <div className="animate-fade-in" style={{ background: 'rgba(255, 255, 255, 0.45)', padding: '16px', borderRadius: '18px', border: '1px solid var(--glass-edge)', marginBottom: '16px' }}>
- <div className="dashboard-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)', gap: '14px', marginBottom: '14px' }}>
+ <div className="dashboard-grid sc-responsive-2col" style={{ marginBottom: '14px' }}>
  <div className="input-group" style={{ marginBottom: 0 }}>
  <label style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--navy-800)' }}>Appliance Name *</label>
  <input type="text" name="name" className="input-field" placeholder="e.g. Master Bedroom AC" value={formData.name} onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))} style={{ padding: '8px 12px', fontSize: '0.85rem' }} />
@@ -1809,7 +1809,7 @@ Doorstep Claim Helpline: 1800-SERVE-CIRCLE
  </div>
 
  {/* Plan Options */}
- <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '14px', marginBottom: '22px' }}>
+ <div className="sc-responsive-2col" style={{ marginBottom: '22px' }}>
  <div 
  onClick={() => handleActivatePrime('1-Year Prime Pass', 999)}
  style={{

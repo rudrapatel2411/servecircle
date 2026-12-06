@@ -1,8 +1,18 @@
-import { Prisma, WalletTransactionType } from '@prisma/client';
+import crypto from 'node:crypto';
+import {
+  BookingMode,
+  DemoPaymentMethod,
+  DemoPaymentPurpose,
+  DemoPaymentStatus,
+  Prisma,
+  WalletTransactionType,
+} from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 
 type DbClient = Prisma.TransactionClient | typeof prisma;
+
+export const VISITING_FEE_CANCEL_SUBSTATUSES = ['cancelled_visiting_fee', 'cancelled_arrival_fee'] as const;
 
 export async function getOrCreateCustomerWallet(userId: string, db: DbClient = prisma) {
   let wallet = await db.customerWallet.findUnique({
@@ -215,7 +225,11 @@ export async function settlePendingVisitingFeeDue(
         data: { status: 'SUCCEEDED', method: params.method },
       });
       await tx.booking.updateMany({
-        where: { customerId: params.userId, subStatus: 'cancelled_visiting_fee', paymentStatus: 'UNPAID' },
+        where: {
+          customerId: params.userId,
+          subStatus: { in: [...VISITING_FEE_CANCEL_SUBSTATUSES] },
+          paymentStatus: 'UNPAID',
+        },
         data: { paymentStatus: 'PAID' },
       });
     }
@@ -231,4 +245,126 @@ export async function settlePendingVisitingFeeDue(
 
   if (existingTx) return run(existingTx);
   return prisma.$transaction(run);
+}
+
+/**
+ * Shared transactional helper to charge a compulsory Platform Visiting/Arrival Fee (default ₹199)
+ * on quotation rejection or post-arrival customer cancellation, offsetting any already-paid deposit
+ * first, then auto-debiting wallet balance, then adding any remainder to pendingDue, and crediting
+ * the assigned worker's ledger (default 85% = ₹169).
+ */
+export async function chargeCompulsoryVisitingFee(
+  tx: Prisma.TransactionClient,
+  params: {
+    booking: {
+      id: string;
+      bookingCode: string;
+      customerId: string;
+      assignedWorkerId: string | null;
+      bookingMode: BookingMode;
+    };
+    amountInr?: number;
+    workerSharePct?: number;
+    alreadyPaidOffset?: number;
+    descriptionPrefix: string;
+    paymentNote: string;
+  }
+) {
+  const feeAmount = params.amountInr ?? 199;
+  const workerSharePct = params.workerSharePct ?? 85;
+  const paidOffset = Math.min(feeAmount, Math.max(0, params.alreadyPaidOffset ?? 0));
+  const netToCharge = Math.max(0, feeAmount - paidOffset);
+
+  let walletPaid = 0;
+  let remainingDue = 0;
+
+  if (netToCharge > 0) {
+    const baseWallet = await getOrCreateCustomerWallet(params.booking.customerId, tx);
+    await tx.$queryRaw`SELECT "id" FROM "customer_wallets" WHERE "id" = ${baseWallet.id} FOR UPDATE`;
+    const wallet = await tx.customerWallet.findUniqueOrThrow({ where: { id: baseWallet.id } });
+
+    walletPaid = Math.min(Math.max(0, wallet.balance), netToCharge);
+    remainingDue = netToCharge - walletPaid;
+    const nextWalletBalance = wallet.balance - walletPaid;
+    const nextPendingDue = wallet.pendingDue + remainingDue;
+
+    await tx.customerWallet.update({
+      where: { id: wallet.id },
+      data: {
+        balance: nextWalletBalance,
+        pendingDue: nextPendingDue,
+      },
+    });
+
+    if (walletPaid > 0) {
+      await tx.walletTransaction.create({
+        data: {
+          walletId: wallet.id,
+          bookingId: params.booking.id,
+          type: WalletTransactionType.VISITING_FEE,
+          amount: -walletPaid,
+          balanceAfter: nextWalletBalance,
+          description: `₹${walletPaid} ${params.descriptionPrefix} (${params.booking.bookingCode})`,
+          method: 'WALLET',
+        },
+      });
+    }
+
+    const feePayRef = `DEMO-VF-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
+    await tx.demoPayment.create({
+      data: {
+        bookingId: params.booking.id,
+        customerId: params.booking.customerId,
+        purpose: DemoPaymentPurpose.VISITING_FEE,
+        method: remainingDue === 0 ? DemoPaymentMethod.WALLET_DEMO : DemoPaymentMethod.ONLINE_DEMO,
+        amount: netToCharge,
+        status: remainingDue === 0 ? DemoPaymentStatus.SUCCEEDED : DemoPaymentStatus.PENDING,
+        isDemo: true,
+        referenceCode: feePayRef,
+        metadata: {
+          walletPaid,
+          pendingDue: remainingDue,
+          alreadyPaidOffset: paidOffset,
+          note: params.paymentNote,
+        },
+      },
+    });
+  }
+
+  const workerCredit = Math.round((feeAmount * workerSharePct) / 100);
+  const platformCut = feeAmount - workerCredit;
+  const platformCutPct = Math.max(0, 100 - workerSharePct);
+
+  if (params.booking.assignedWorkerId) {
+    await tx.workerEarningLedger.upsert({
+      where: { bookingId: params.booking.id },
+      update: {
+        grossAmount: feeAmount,
+        platformCommissionPct: platformCutPct,
+        platformCommissionAmount: platformCut,
+        workerNetAmount: workerCredit,
+        paymentMethod: remainingDue === 0 ? DemoPaymentMethod.WALLET_DEMO : DemoPaymentMethod.ONLINE_DEMO,
+        status: 'CREDITED',
+      },
+      create: {
+        bookingId: params.booking.id,
+        workerProfileId: params.booking.assignedWorkerId,
+        grossAmount: feeAmount,
+        platformCommissionPct: platformCutPct,
+        platformCommissionAmount: platformCut,
+        workerNetAmount: workerCredit,
+        paymentMethod: remainingDue === 0 ? DemoPaymentMethod.WALLET_DEMO : DemoPaymentMethod.ONLINE_DEMO,
+        status: 'CREDITED',
+        isDemo: true,
+      },
+    });
+  }
+
+  return {
+    feeAmount,
+    walletPaid,
+    pendingDue: remainingDue,
+    workerCredit,
+    paidOffset,
+  };
 }

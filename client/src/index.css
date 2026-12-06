@@ -81,6 +81,17 @@
   /* Bottom Nav Height (customer mobile) */
   --bottom-nav-height: 64px;
 
+  /* Strict Z-Index Scale */
+  --z-content: 1;
+  --z-sticky-header: 800;
+  --z-fab: 920;
+  --z-bottom-nav: 950;
+  --z-drawer-backdrop: 1050;
+  --z-drawer: 1060;
+  --z-dropdown: 1100;
+  --z-modal: 1200;
+  --z-toast: 1300;
+
   /* ==========================================================================
      Professional Blue & Warm Off-White Design Tokens (re-pointed to v4)
      ========================================================================== */
@@ -232,12 +243,14 @@ body {
   background-color: var(--sc-bg-primary, #FAF9F6);
   overflow-x: hidden;
   min-height: 100vh;
+  min-height: 100dvh;
 }
 
 #root {
   overflow-x: hidden;
   max-width: 100vw;
   min-height: 100vh;
+  min-height: 100dvh;
   display: flex;
   flex-direction: column;
 }

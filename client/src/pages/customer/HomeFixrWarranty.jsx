@@ -231,7 +231,7 @@ Customer Care: 1800-SERVE-CIRCLE`;
         </Link>
       </div>
 
-      <div className="dashboard-grid" style={{ gridTemplateColumns: '1fr 1.6fr', gap: '24px' }}>
+      <div className="dashboard-grid sc-split-aside">
         
         {/* Left Side: HomeFixr Score Dashboard */}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
@@ -313,7 +313,7 @@ Customer Care: 1800-SERVE-CIRCLE`;
                   
                   {alertMsg && <div style={{ color: 'var(--status-danger-text)', fontSize: '0.85rem', marginBottom: '10px', fontWeight: 700 }}>{alertMsg}</div>}
 
-                  <div className="dashboard-grid" style={{ gridTemplateColumns: 'repeat(2, 1fr)', gap: '14px' }}>
+                  <div className="dashboard-grid sc-responsive-2col">
                     <div className="input-group" style={{ marginBottom: 0 }}>
                       <label style={{ fontSize: '0.75rem', fontWeight: 700 }}>Appliance Name *</label>
                       <input type="text" name="name" className="input-field" placeholder="e.g. Living Room AC" value={formData.name} onChange={handleInputChange} style={{ padding: '8px 12px', fontSize: '0.85rem' }} />

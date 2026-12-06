@@ -502,7 +502,7 @@ const EventsHub = () => {
  </button>
  </div>
 
- <div className="dashboard-grid events-grid" style={{ gridTemplateColumns: '1.25fr 0.95fr', gap: '28px' }}>
+ <div className="dashboard-grid events-grid sc-split-aside">
  
  {/* LEFT PANEL: Theme Selectors & Configuration Checklists */}
  <div className="left-panel">

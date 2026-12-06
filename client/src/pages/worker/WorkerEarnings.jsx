@@ -199,7 +199,7 @@ const WorkerEarnings = () => {
  <h1 className="page-title">{t('worker.earnings', 'Earnings & Settlements')}</h1>
  <p className="page-subtitle">Track ledger, cash collected (COD), payout accounts, and withdrawals.</p>
  </div>
- <div style={{ display: 'flex', gap: '10px' }}>
+ <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
  <button
  className="btn btn-outline"
  style={{ display: 'flex', alignItems: 'center', gap: '6px' }}
@@ -273,7 +273,7 @@ const WorkerEarnings = () => {
  )}
 
  {/* Payout Destination Info & COD Reconciliation Grid */}
- <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '16px', marginBottom: '20px' }}>
+ <div className="sc-auto-grid-wide" style={{ marginBottom: '20px' }}>
  
  {/* Payout Destination Card */}
  <div className="card" style={{ padding: '20px', border: '1px solid var(--gray-200)', background: 'white' }}>
@@ -391,6 +391,7 @@ const WorkerEarnings = () => {
  {!loading && monthlyRows.length > 0 && (
  <div className="dash-section">
  <h3 className="dash-section-title">Monthly Performance</h3>
+ <div className="sc-table-scroll">
  <table className="data-table">
  <thead>
  <tr>
@@ -410,11 +411,13 @@ const WorkerEarnings = () => {
  </tbody>
  </table>
  </div>
+ </div>
  )}
 
  {!loading && completedJobs.length > 0 && (
  <div className="dash-section">
  <h3 className="dash-section-title">Recent Completed Jobs</h3>
+ <div className="sc-table-scroll">
  <table className="data-table">
  <thead>
  <tr>
@@ -442,16 +445,17 @@ const WorkerEarnings = () => {
  </tbody>
  </table>
  </div>
+ </div>
  )}
 
  {/* Payout Account Setup Modal */}
  {showPayoutModal && (
- <div style={{
+ <div className="sc-modal-overlay" style={{
  position: 'fixed', inset: 0, zIndex: 1000,
  background: 'rgba(0,0,0,0.5)', backdropFilter: 'blur(4px)',
  display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px'
  }}>
- <div style={{ background: 'white', borderRadius: '16px', maxWidth: '440px', width: '100%', padding: '24px', boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}>
+ <div className="sc-modal-sheet" style={{ background: 'white', borderRadius: '16px', maxWidth: '440px', width: '100%', padding: '24px', boxShadow: '0 20px 60px rgba(0,0,0,0.3)' }}>
  <h3 style={{ fontSize: '1.1rem', fontWeight: 800, marginBottom: '14px', display: 'flex', alignItems: 'center', gap: '8px' }}>
  <HiOutlineCreditCard style={{ color: '#2563eb' }} /> Payout Destination
  </h3>
@@ -533,7 +537,7 @@ const WorkerEarnings = () => {
  </>
  )}
 
- <div style={{ display: 'flex', gap: '10px' }}>
+ <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
  <button
  type="button"
  className="btn btn-outline"
@@ -589,7 +593,7 @@ const WorkerEarnings = () => {
  <div style={{ padding: '10px', background: '#f8fafc', borderRadius: '8px', marginBottom: '16px', fontSize: '0.8rem', color: 'var(--gray-600)' }}>
  Transferring to: <strong>{payoutAccount ? (payoutAccount.payoutType === 'UPI' ? payoutAccount.upiId : payoutAccount.accountNumber) : 'None configured'}</strong>
  </div>
- <div style={{ display: 'flex', gap: '10px' }}>
+ <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
  <button
  type="button"
  className="btn btn-outline"

@@ -97,7 +97,7 @@ const GroupBooking = () => {
  </div>
  </div>
 
- <div className="dashboard-grid" style={{ gridTemplateColumns: '1.2fr 0.8fr', gap: '24px' }}>
+ <div className="dashboard-grid sc-split-aside">
  
  {/* Left Side: Dynamic Calculator & Details */}
  <div style={{ display: 'flex', flexDirection: 'column', gap: '24px' }}>
@@ -106,7 +106,7 @@ const GroupBooking = () => {
  <div className="card" style={{ padding: '28px', border: '1px solid var(--glass-edge)' }}>
  <h3 style={{ fontSize: '1.2rem', color: 'var(--navy-800)', fontWeight: 800, marginBottom: '20px' }}>Interactive Coordinated Group Calculator</h3>
  
- <div className="dashboard-grid" style={{ gridTemplateColumns: '1fr 1fr', gap: '20px', marginBottom: '24px' }}>
+ <div className="dashboard-grid sc-responsive-2col" style={{ marginBottom: '24px' }}>
  <div className="input-group" style={{ marginBottom: 0 }}>
  <label>Select Shared Service</label>
  <select
@@ -213,7 +213,7 @@ const GroupBooking = () => {
  )}
  
  <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
- <div className="dashboard-grid" style={{ gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+ <div className="dashboard-grid sc-responsive-2col">
  <div className="input-group" style={{ marginBottom: 0 }}>
  <label>Housing Society / Apartment Name *</label>
  <input
@@ -238,7 +238,7 @@ const GroupBooking = () => {
  </div>
  </div>
 
- <div className="dashboard-grid" style={{ gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+ <div className="dashboard-grid sc-responsive-2col">
  <div className="input-group" style={{ marginBottom: 0 }}>
  <label>Preferred Coordinated Service Date *</label>
  <input

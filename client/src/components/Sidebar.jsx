@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { NavLink, useLocation } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { motion } from 'framer-motion';
@@ -27,6 +28,11 @@ import {
   HiOutlineArrowLeft,
   HiOutlineTruck,
   HiOutlineClock,
+  HiOutlineWallet,
+  HiOutlineStar,
+  HiOutlineShieldCheck,
+  HiOutlineXMark,
+  HiOutlineVideoCamera,
 } from 'react-icons/hi2';
 import { generalServicesData } from '../data/generalServicesData';
 import { getWorkerCategory } from '../utils/workerCategoryHelper';
@@ -101,119 +107,319 @@ const panelLabels = {
 };
 
 /* =====================================================
-   GENERAL SERVICES CATEGORY SIDEBAR
+   DRAWER ACCESSIBILITY HOOK (Esc, focus trap, swipe-left)
    ===================================================== */
-const GeneralServicesSidebar = () => {
+function useDrawerAccessibility({ isOpen, onClose, drawerRef, closeBtnRef, returnFocusRef }) {
+  const touchStartXRef = useRef(null);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const focusTimer = setTimeout(() => {
+      closeBtnRef.current?.focus();
+    }, 30);
+
+    const handleKeyDown = (e) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        onClose?.();
+        return;
+      }
+      if (e.key === 'Tab' && drawerRef.current) {
+        const focusables = drawerRef.current.querySelectorAll(
+          'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+        );
+        if (!focusables.length) return;
+        const first = focusables[0];
+        const last = focusables[focusables.length - 1];
+        if (e.shiftKey && document.activeElement === first) {
+          e.preventDefault();
+          last.focus();
+        } else if (!e.shiftKey && document.activeElement === last) {
+          e.preventDefault();
+          first.focus();
+        }
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => {
+      clearTimeout(focusTimer);
+      window.removeEventListener('keydown', handleKeyDown);
+      returnFocusRef?.current?.focus?.();
+    };
+  }, [isOpen, onClose, drawerRef, closeBtnRef, returnFocusRef]);
+
+  const onTouchStart = (e) => {
+    touchStartXRef.current = e.touches?.[0]?.clientX ?? null;
+  };
+  const onTouchEnd = (e) => {
+    if (touchStartXRef.current === null) return;
+    const endX = e.changedTouches?.[0]?.clientX ?? touchStartXRef.current;
+    if (endX - touchStartXRef.current < -55) {
+      onClose?.();
+    }
+    touchStartXRef.current = null;
+  };
+
+  return { onTouchStart, onTouchEnd };
+}
+
+/* =====================================================
+   CUSTOMER QUICK MENU LINKS (Shown in Phone/Tablet Drawer)
+   ===================================================== */
+const customerDrawerAccountLinks = [
+  { path: '/customer', label: 'Dashboard', icon: <HiOutlineHome size={18} />, end: true },
+  { path: '/customer/services', label: 'Browse Services', icon: <HiOutlineMagnifyingGlass size={18} /> },
+  { path: '/customer/history', label: 'My Bookings', icon: <HiOutlineClipboardDocumentList size={18} /> },
+  { path: '/customer/wallet', label: 'Wallet & ServePoints', icon: <HiOutlineWallet size={18} /> },
+  { path: '/customer/subscriptions', label: 'Subscriptions', icon: <HiOutlineSparkles size={18} /> },
+  { path: '/customer/warranty', label: 'HomeFixr Warranty', icon: <HiOutlineShieldCheck size={18} /> },
+  { path: '/customer/video-consult', label: 'Video Consultation', icon: <HiOutlineVideoCamera size={18} /> },
+  { path: '/customer/group-booking', label: 'Group Booking', icon: <HiOutlineUserGroup size={18} /> },
+  { path: '/customer/reviews', label: 'My Reviews', icon: <HiOutlineStar size={18} /> },
+  { path: '/customer/trust-safety', label: 'Trust & Safety', icon: <HiOutlineShieldCheck size={18} /> },
+];
+
+const customerDrawerSpecialtyHubs = [
+  { path: '/customer/emergency', label: 'Emergency 24/7 SOS', icon: <HiOutlineExclamationTriangle size={18} /> },
+  { path: '/customer/events', label: 'Events Hub', icon: <HiOutlineSparkles size={18} /> },
+  { path: '/customer/relocation', label: 'Relocation & Moving', icon: <HiOutlineTruck size={18} /> },
+  { path: '/customer/food-kitchen', label: 'Food & Kitchen', icon: <HiOutlineSparkles size={18} /> },
+  { path: '/customer/travel', label: 'Travel & Commute', icon: <HiOutlineTruck size={18} /> },
+  { path: '/customer/pets', label: 'Pet Services', icon: <HiOutlineSparkles size={18} /> },
+  { path: '/customer/society', label: 'Society Management', icon: <HiOutlineBuildingOffice2 size={18} /> },
+  { path: '/customer/health', label: 'Health & Wellness', icon: <HiOutlineShieldCheck size={18} /> },
+];
+
+/* =====================================================
+   GENERAL SERVICES CATEGORY SIDEBAR + CUSTOMER DRAWER
+   ===================================================== */
+const GeneralServicesSidebar = ({ drawerOnly = false, inlineDesktop = false, isDrawerOpen = false, onCloseDrawer, returnFocusRef }) => {
   const location = useLocation();
+  const drawerRef = useRef(null);
+  const closeBtnRef = useRef(null);
+  const swipeHandlers = useDrawerAccessibility({
+    isOpen: drawerOnly && isDrawerOpen,
+    onClose: onCloseDrawer,
+    drawerRef,
+    closeBtnRef,
+    returnFocusRef,
+  });
+
+  // On desktop/laptop (>=1024px), drawerOnly sidebar is hidden so desktop stays 100% identical
+  const asideClass = [
+    'sidebar',
+    inlineDesktop ? 'sidebar--category sidebar--inline-desktop' : '',
+    drawerOnly ? 'sidebar--drawer' : '',
+    drawerOnly && isDrawerOpen ? 'sidebar--open' : '',
+  ]
+    .filter(Boolean)
+    .join(' ');
+
+  if (drawerOnly && !isDrawerOpen) {
+    return null;
+  }
 
   return (
-    <aside className="sidebar sidebar--category">
-      <div className="sidebar-header">
-        <div className="category-sidebar-title">
-          <span className="category-sidebar-icon">
-            <HiOutlineSquares2X2 size={20} />
-          </span>
-          <div>
-            <div className="category-sidebar-heading">General Services</div>
-            <div className="category-sidebar-sub">Choose a category</div>
+    <>
+      {drawerOnly && isDrawerOpen && (
+        <div
+          className="sc-drawer-backdrop"
+          aria-hidden="true"
+          onClick={onCloseDrawer}
+        />
+      )}
+      <aside
+        id={drawerOnly ? 'sc-sidebar-drawer' : undefined}
+        ref={drawerRef}
+        className={asideClass}
+        aria-label={drawerOnly ? 'Customer navigation drawer' : 'General services categories'}
+        role={drawerOnly ? 'dialog' : undefined}
+        aria-modal={drawerOnly ? 'true' : undefined}
+        {...(drawerOnly ? swipeHandlers : {})}
+      >
+        <div className="sidebar-header" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '10px' }}>
+          <div className="category-sidebar-title">
+            <span className="category-sidebar-icon">
+              <HiOutlineSquares2X2 size={20} />
+            </span>
+            <div>
+              <div className="category-sidebar-heading">{drawerOnly ? 'ServeCircle Menu' : 'General Services'}</div>
+              <div className="category-sidebar-sub">{drawerOnly ? 'All hubs & account pages' : 'Choose a category'}</div>
+            </div>
           </div>
+          {drawerOnly && (
+            <button
+              ref={closeBtnRef}
+              type="button"
+              className="sc-drawer-close-btn"
+              onClick={onCloseDrawer}
+              aria-label="Close navigation menu"
+            >
+              <HiOutlineXMark />
+            </button>
+          )}
         </div>
-      </div>
 
-      <nav className="sidebar-nav">
-        <div className="category-nav-label">Smart Essentials</div>
-        <NavLink
-          to="/customer/my-home"
-          end
-          className={({ isActive: navActive }) =>
-            `category-sidebar-link${navActive ? ' category-sidebar-link--active' : ''}`
-          }
-        >
-          {({ isActive: navActive }) => (
+        <nav className="sidebar-nav">
+          {drawerOnly && (
             <>
-              {navActive && (
-                <motion.span
-                  layoutId="category-sidebar-active-pill"
-                  className="category-sidebar-active-pill"
-                  transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-                />
-              )}
-              <span className="category-sidebar-link-icon" style={{ color: 'var(--blue)' }}>
-                <HiOutlineHome size={18} />
-              </span>
-              <span className="category-sidebar-link-text">My Home Cockpit</span>
-              <span className="pill s-info" style={{ marginLeft: 'auto', fontSize: '0.65rem' }}>Hub</span>
+              <div className="category-nav-label">Customer Account</div>
+              {customerDrawerAccountLinks.map((item) => (
+                <NavLink
+                  key={item.path}
+                  to={item.path}
+                  end={Boolean(item.end)}
+                  onClick={onCloseDrawer}
+                  className={({ isActive: navActive }) =>
+                    `category-sidebar-link${navActive ? ' category-sidebar-link--active' : ''}`
+                  }
+                >
+                  <span className="category-sidebar-link-icon" style={{ color: 'var(--blue)' }}>
+                    {item.icon}
+                  </span>
+                  <span className="category-sidebar-link-text">{item.label}</span>
+                </NavLink>
+              ))}
+
+              <div className="category-nav-label">Service Hubs</div>
+              {customerDrawerSpecialtyHubs.map((item) => (
+                <NavLink
+                  key={item.path}
+                  to={item.path}
+                  end
+                  onClick={onCloseDrawer}
+                  className={({ isActive: navActive }) =>
+                    `category-sidebar-link${navActive ? ' category-sidebar-link--active' : ''}`
+                  }
+                >
+                  <span className="category-sidebar-link-icon" style={{ color: 'var(--indigo, #4f46e5)' }}>
+                    {item.icon}
+                  </span>
+                  <span className="category-sidebar-link-text">{item.label}</span>
+                </NavLink>
+              ))}
             </>
           )}
-        </NavLink>
 
-        <div className="category-nav-label" style={{ marginTop: '14px' }}>Categories</div>
-        {generalServicesCategories.map((cat) => {
-          if (cat.comingSoon) {
-            return (
-              <div
-                key={cat.path}
-                className="category-sidebar-link category-sidebar-link--disabled"
-                title="Coming Soon"
-              >
-                <span className="category-sidebar-link-icon" style={{ color: 'var(--ink3)' }}>
-                  {cat.icon}
+          <div className="category-nav-label">Smart Essentials</div>
+          <NavLink
+            to="/customer/my-home"
+            end
+            onClick={drawerOnly ? onCloseDrawer : undefined}
+            className={({ isActive: navActive }) =>
+              `category-sidebar-link${navActive ? ' category-sidebar-link--active' : ''}`
+            }
+          >
+            {({ isActive: navActive }) => (
+              <>
+                {navActive && !drawerOnly && (
+                  <motion.span
+                    layoutId="category-sidebar-active-pill"
+                    className="category-sidebar-active-pill"
+                    transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+                  />
+                )}
+                <span className="category-sidebar-link-icon" style={{ color: 'var(--blue)' }}>
+                  <HiOutlineHome size={18} />
                 </span>
-                <span className="category-sidebar-link-text">{cat.label}</span>
-                <span className="category-coming-soon-badge">Soon</span>
-              </div>
-            );
-          }
+                <span className="category-sidebar-link-text">My Home Cockpit</span>
+                <span className="pill s-info" style={{ marginLeft: 'auto', fontSize: '0.65rem' }}>Hub</span>
+              </>
+            )}
+          </NavLink>
 
-          return (
-            <NavLink
-              key={cat.path}
-              to={cat.path}
-              end
-              className={({ isActive: navActive }) =>
-                `category-sidebar-link${navActive ? ' category-sidebar-link--active' : ''}`
-              }
-            >
-              {({ isActive: navActive }) => (
-                <>
-                  {navActive && (
-                    <motion.span
-                      layoutId="category-sidebar-active-pill"
-                      className="category-sidebar-active-pill"
-                      transition={{ type: 'spring', stiffness: 380, damping: 32 }}
-                    />
-                  )}
-                  <span className="category-sidebar-link-icon" style={{ color: 'var(--blue)' }}>
+          <div className="category-nav-label">Categories</div>
+          {generalServicesCategories.map((cat) => {
+            if (cat.comingSoon) {
+              return (
+                <div
+                  key={cat.path}
+                  className="category-sidebar-link category-sidebar-link--disabled"
+                  title="Coming Soon"
+                >
+                  <span className="category-sidebar-link-icon" style={{ color: 'var(--ink3)' }}>
                     {cat.icon}
                   </span>
                   <span className="category-sidebar-link-text">{cat.label}</span>
-                </>
-              )}
-            </NavLink>
-          );
-        })}
-      </nav>
+                  <span className="category-coming-soon-badge">Soon</span>
+                </div>
+              );
+            }
 
-      <div className="sidebar-footer" style={{ borderTop: '1px solid rgba(22, 70, 214, 0.08)', padding: '14px 12px' }}>
-        <NavLink to="/customer/general-services" className="category-back-link">
-          <HiOutlineArrowLeft size={16} />
-          <span>Back to All Categories</span>
-        </NavLink>
-      </div>
-    </aside>
+            return (
+              <NavLink
+                key={cat.path}
+                to={cat.path}
+                end
+                onClick={drawerOnly ? onCloseDrawer : undefined}
+                className={({ isActive: navActive }) =>
+                  `category-sidebar-link${navActive ? ' category-sidebar-link--active' : ''}`
+                }
+              >
+                {({ isActive: navActive }) => (
+                  <>
+                    {navActive && !drawerOnly && (
+                      <motion.span
+                        layoutId="category-sidebar-active-pill"
+                        className="category-sidebar-active-pill"
+                        transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+                      />
+                    )}
+                    <span className="category-sidebar-link-icon" style={{ color: 'var(--blue)' }}>
+                      {cat.icon}
+                    </span>
+                    <span className="category-sidebar-link-text">{cat.label}</span>
+                  </>
+                )}
+              </NavLink>
+            );
+          })}
+        </nav>
+
+        <div className="sidebar-footer" style={{ borderTop: '1px solid rgba(22, 70, 214, 0.08)', padding: '14px 12px' }}>
+          <NavLink
+            to="/customer/general-services"
+            onClick={drawerOnly ? onCloseDrawer : undefined}
+            className="category-back-link"
+          >
+            <HiOutlineArrowLeft size={16} />
+            <span>Back to All Categories</span>
+          </NavLink>
+        </div>
+      </aside>
+    </>
   );
 };
 
 /* =====================================================
    STANDARD SIDEBAR (worker / admin / b2b)
    ===================================================== */
-const Sidebar = ({ panel }) => {
+const Sidebar = ({ panel, drawerOnly = false, inlineDesktop = false, isDrawerOpen = false, onCloseDrawer, returnFocusRef }) => {
   const { t } = useTranslation();
+  const drawerRef = useRef(null);
+  const closeBtnRef = useRef(null);
   const rawLinks = sidebarConfig[panel] || [];
   const panelInfo = panelLabels[panel];
 
+  const swipeHandlers = useDrawerAccessibility({
+    isOpen: panel !== 'customer' && isDrawerOpen,
+    onClose: onCloseDrawer,
+    drawerRef,
+    closeBtnRef,
+    returnFocusRef,
+  });
+
   if (panel === 'customer') {
-    return <GeneralServicesSidebar />;
+    return (
+      <GeneralServicesSidebar
+        drawerOnly={drawerOnly}
+        inlineDesktop={inlineDesktop}
+        isDrawerOpen={isDrawerOpen}
+        onCloseDrawer={onCloseDrawer}
+        returnFocusRef={returnFocusRef}
+      />
+    );
   }
 
   let links = [...rawLinks];
@@ -249,39 +455,66 @@ const Sidebar = ({ panel }) => {
   }
 
   return (
-    <aside className="sidebar">
-      <div className="sidebar-header">
-        <NavLink to="/" className="sidebar-logo">
-          <div className="logo-icon">SC</div>
-          <span className="logo-text">ServeCircle</span>
-        </NavLink>
-        <div className="sidebar-panel-badge">
-          <span className="panel-badge-abbr">{panelInfo?.icon}</span>
-          <span className="panel-badge-name">{panelInfo?.label}</span>
+    <>
+      {isDrawerOpen && (
+        <div
+          className="sc-drawer-backdrop"
+          aria-hidden="true"
+          onClick={onCloseDrawer}
+        />
+      )}
+      <aside
+        id="sc-sidebar-drawer"
+        ref={drawerRef}
+        className={`sidebar${isDrawerOpen ? ' sidebar--open' : ''}`}
+        aria-label={`${panelInfo?.label || 'Navigation'} sidebar`}
+        {...swipeHandlers}
+      >
+        <div className="sidebar-header">
+          <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '12px' }}>
+            <NavLink to="/" className="sidebar-logo" style={{ marginBottom: 0 }}>
+              <div className="logo-icon">SC</div>
+              <span className="logo-text">ServeCircle</span>
+            </NavLink>
+            <button
+              ref={closeBtnRef}
+              type="button"
+              className="sc-drawer-close-btn"
+              onClick={onCloseDrawer}
+              aria-label="Close navigation menu"
+            >
+              <HiOutlineXMark />
+            </button>
+          </div>
+          <div className="sidebar-panel-badge">
+            <span className="panel-badge-abbr">{panelInfo?.icon}</span>
+            <span className="panel-badge-name">{panelInfo?.label}</span>
+          </div>
         </div>
-      </div>
 
-      <nav className="sidebar-nav">
-        {links.map((link) => (
-          <NavLink
-            key={link.path}
-            to={link.path}
-            end={link.end}
-            className={({ isActive }) => `sidebar-link ${isActive ? 'sidebar-link-active' : ''}`}
-          >
-            <span className="sidebar-link-icon">{link.icon}</span>
-            <span className="sidebar-link-text">{t(link.labelKey, link.fallbackLabel || link.labelKey)}</span>
+        <nav className="sidebar-nav">
+          {links.map((link) => (
+            <NavLink
+              key={link.path}
+              to={link.path}
+              end={link.end}
+              onClick={onCloseDrawer}
+              className={({ isActive }) => `sidebar-link ${isActive ? 'sidebar-link-active' : ''}`}
+            >
+              <span className="sidebar-link-icon">{link.icon}</span>
+              <span className="sidebar-link-text">{t(link.labelKey, link.fallbackLabel || link.labelKey)}</span>
+            </NavLink>
+          ))}
+        </nav>
+
+        <div className="sidebar-footer">
+          <NavLink to="/login" onClick={onCloseDrawer} className="sidebar-link">
+            <span className="sidebar-link-icon"><HiOutlineCog6Tooth /></span>
+            <span className="sidebar-link-text">{t('common.settings')}</span>
           </NavLink>
-        ))}
-      </nav>
-
-      <div className="sidebar-footer">
-        <NavLink to="/login" className="sidebar-link">
-          <span className="sidebar-link-icon"><HiOutlineCog6Tooth /></span>
-          <span className="sidebar-link-text">{t('common.settings')}</span>
-        </NavLink>
-      </div>
-    </aside>
+        </div>
+      </aside>
+    </>
   );
 };
 

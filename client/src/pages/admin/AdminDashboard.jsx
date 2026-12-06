@@ -10,6 +10,7 @@ import {
 } from 'react-icons/hi2';
 import { fetchAdminAnalytics, fetchAdminBookings } from '../../utils/bookingApi';
 import { playAlertSound, subscribeRealtimeEvent, triggerAlertVibration } from '../../utils/realtimeClient';
+import { SkeletonTable } from '../../components/ui';
 import '../Dashboard.css';
 
 const AdminDashboard = () => {
@@ -65,7 +66,7 @@ const AdminDashboard = () => {
       icon: <HiOutlineUsers />,
       value: String(analytics?.onlineWorkers ?? 0),
       label: 'Online Senior Workers',
-      trend: 'Live Presence DB',
+      trend: 'Live Telemetry',
       color: 'var(--sc-primary-accent, #536D57)',
       bg: 'rgba(83, 109, 87, 0.12)',
     },
@@ -81,7 +82,7 @@ const AdminDashboard = () => {
       icon: <HiOutlineExclamationTriangle />,
       value: String(analytics?.openComplaints ?? 0),
       label: t('admin.openComplaints', 'Open Incidents'),
-      trend: `₹${analytics?.totalDemoRevenue ?? 0} Demo Revenue`,
+      trend: `₹${analytics?.totalDemoRevenue ?? 0} Collected`,
       color: '#A63B34',
       bg: '#FEE2E2',
     },
@@ -92,7 +93,7 @@ const AdminDashboard = () => {
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <h1 className="page-title">Admin Dashboard</h1>
-          <p className="page-subtitle">PostgreSQL platform overview, online worker presence, and booking operations.</p>
+          <p className="page-subtitle">Platform operations overview, live worker presence, and booking dispatch.</p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <Link to="/admin/bookings" className="btn btn-primary btn-sm">
@@ -193,9 +194,10 @@ const AdminDashboard = () => {
           <Link to="/admin/bookings" className="dash-view-all">{t('common.viewAll')} →</Link>
         </div>
         {loading ? (
-          <div className="empty-state"><p>Loading analytics...</p></div>
+          <SkeletonTable rows={5} columns={5} />
         ) : (
-          <table className="data-table">
+          <div className="sc-table-scroll">
+            <table className="data-table">
             <thead>
               <tr>
                 <th>Code</th>
@@ -226,6 +228,7 @@ const AdminDashboard = () => {
               )}
             </tbody>
           </table>
+          </div>
         )}
       </div>
     </div>

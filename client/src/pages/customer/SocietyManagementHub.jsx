@@ -34,7 +34,7 @@ const SocietyManagementHub = () => {
       </Link>
 
       {/* Live Trackers & Dues Section */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '28px', marginBottom: '40px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))', gap: '24px', marginBottom: '40px' }}>
         
         {/* Live Staff Tracker */}
         <GlassCard style={{ padding: '28px', borderRadius: '26px' }}>
@@ -201,8 +201,8 @@ const SocietyManagementHub = () => {
         </h2>
         <div style={{
           display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-          gap: '24px'
+          gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))',
+          gap: '20px'
         }}>
           
           {/* Community Yoga & Zumba */}

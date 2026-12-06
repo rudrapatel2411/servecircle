@@ -28,3 +28,5 @@ server/_r_register.json
 
 scratch/
 .pgdata/
+.cert/
+**/.cert/

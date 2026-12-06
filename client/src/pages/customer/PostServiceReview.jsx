@@ -12,6 +12,7 @@ import {
   fetchCustomerBookingById,
   submitBookingReview,
 } from '../../utils/bookingApi';
+import { SkeletonDetail } from '../../components/ui';
 import '../Dashboard.css';
 import './CustomerPages.css';
 
@@ -72,7 +73,7 @@ export default function PostServiceReview() {
   if (loading) {
     return (
       <div className="page-content" style={{ maxWidth: '880px', margin: '0 auto' }}>
-        <div className="sc-card" style={{ padding: '28px', textAlign: 'center' }}>Loading review & tax invoice...</div>
+        <SkeletonDetail />
       </div>
     );
   }

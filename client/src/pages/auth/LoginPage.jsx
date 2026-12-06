@@ -209,10 +209,10 @@ const LoginPage = () => {
             </div>
             <span className="logo-text" style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--sc-dark-accent, #1E40AF)' }}>ServeCircle</span>
           </Link>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+          <div className="auth-top-bar-actions" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
             <LanguageToggle />
-            <Link to="/" className="btn btn-outline btn-sm" style={{ borderRadius: '20px', padding: '6px 16px', fontWeight: 600, fontSize: '0.82rem' }}>
-              ← Back to Home
+            <Link to="/" className="btn btn-outline btn-sm" style={{ borderRadius: '20px', padding: '6px 14px', fontWeight: 600, fontSize: '0.82rem', whiteSpace: 'nowrap' }}>
+              ← <span className="sc-hide-phone">Back to </span>Home
             </Link>
           </div>
         </div>
@@ -238,7 +238,7 @@ const LoginPage = () => {
 
           <form onSubmit={handleSubmit} style={{ marginTop: '20px' }}>
             {/* Smart Segmented Role Selector */}
-            <div style={{
+            <div className="auth-role-tabs" style={{
               display: 'grid',
               gridTemplateColumns: 'repeat(4, 1fr)',
               gap: '6px',
@@ -259,6 +259,7 @@ const LoginPage = () => {
                   <button
                     key={item.id}
                     type="button"
+                    className="auth-role-tab"
                     onClick={() => handleSelectPanel(item.id)}
                     style={{
                       display: 'flex',
@@ -497,7 +498,7 @@ const LoginPage = () => {
 
             <div style={{ marginTop: '24px' }}>
               <button
-                className="btn btn-primary"
+                className="btn btn-primary auth-submit-btn"
                 type="submit"
                 disabled={isSubmitting}
                 style={{

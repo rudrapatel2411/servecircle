@@ -116,8 +116,8 @@ const PetHub = () => {
  {/* TOP SECTION: Dashboard (Profile & Health Vault) */}
  <div style={{
  display: 'grid',
- gridTemplateColumns: 'repeat(auto-fit, minmax(350px, 1fr))',
- gap: '28px',
+ gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))',
+ gap: '24px',
  marginBottom: '40px'
  }}>
  

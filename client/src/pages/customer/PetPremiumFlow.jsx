@@ -637,7 +637,7 @@ const PetPremiumFlow = () => {
           marginBottom: '28px',
           boxShadow: '0 2px 6px rgba(0,0,0,0.03)'
         }}>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '16px', position: 'relative' }}>
+          <div className="sc-responsive-2col" style={{ position: 'relative' }}>
             {[
               { num: 1, label: '1. Select Plan & Key Options', desc: 'Choose tier, custom diet & add-ons' },
               { num: 2, label: '2. Schedule & Confirm', desc: 'Set timing, home address & match host' }
@@ -1131,7 +1131,7 @@ const PetPremiumFlow = () => {
                     })}
                   </div>
 
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                  <div className="sc-responsive-2col">
                     <div>
                       <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, color: '#475569', marginBottom: '6px' }}>
                         Pet Life Stage
@@ -1244,7 +1244,7 @@ const PetPremiumFlow = () => {
               )}
 
               {flowType === 'training' && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                <div className="sc-responsive-2col">
                   <div>
                     <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, color: '#475569', marginBottom: '6px' }}>
                       📅 Training Days Preference
@@ -1289,7 +1289,7 @@ const PetPremiumFlow = () => {
               )}
 
               {flowType === 'photography' && (
-                <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px' }}>
+                <div className="sc-responsive-2col">
                   <div>
                     <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, color: '#475569', marginBottom: '6px' }}>
                       📅 Shoot Date

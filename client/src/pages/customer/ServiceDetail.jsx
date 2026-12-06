@@ -100,7 +100,7 @@ const ServiceDetail = () => {
       <div style={{ display: 'flex', flexDirection: 'column', gap: '28px' }}>
         
         {/* TOP SECTION: Grid for Cards 1, 2 (Left) and Card 3 (Right) */}
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))', gap: '28px', alignItems: 'start' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(320px, 100%), 1fr))', gap: '28px', alignItems: 'start' }}>
           
           {/* LEFT COLUMN: Card 1 (Info) & Card 2 (Process) */}
           <div style={{ display: 'flex', flexDirection: 'column', gap: '28px' }}>
@@ -310,7 +310,7 @@ const ServiceDetail = () => {
           <h3 style={{ fontSize: '1.15rem', color: 'var(--ink)', fontWeight: 700, fontFamily: 'Outfit, sans-serif', marginBottom: '18px' }}>
             {t('serviceDetail.verifiedReviews')} ({service.rating})
           </h3>
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))', gap: '20px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))', gap: '20px' }}>
             {mockReviews.map((r, i) => (
               <div key={i} style={{ border: '1px solid rgba(22, 70, 214, 0.08)', padding: '20px', borderRadius: '18px', background: 'rgba(255, 255, 255, 0.45)' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>

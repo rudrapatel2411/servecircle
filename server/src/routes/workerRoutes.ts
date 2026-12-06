@@ -18,7 +18,12 @@ import { requireAuth, requireRole, requireWorkerCapability } from '../middleware
 import { computeWorkerAccess } from '../services/permissionService.js';
 import { createNotification } from '../services/notificationService.js';
 import { maskCustomerArea } from '../services/geoService.js';
+import { encryptWorkerIdQr } from '../lib/idCardCrypto.js';
 import { recordWorkerHeartbeat, updateWorkerDutyStatus } from '../services/presenceService.js';
+import {
+  getWorkerB2BAssignments,
+  updateWorkerB2BAssignmentStatus,
+} from '../services/b2bService.js';
 import {
   acceptFastBookingRequest,
   ignoreFastBookingRequest,
@@ -151,6 +156,7 @@ workerRouter.get(
         fullName: profile.user.fullName,
         email: profile.user.email,
         phone: profile.user.phone,
+        avatarUrl: profile.user.avatarUrl || null,
         city: profile.city,
         address: profile.address,
         bio: profile.bio,
@@ -202,7 +208,7 @@ workerRouter.get(
         city: profile.city,
         address: profile.address,
         bio: profile.bio,
-        avatarUrl: profile.user.avatarUrl,
+        avatarUrl: profile.user.avatarUrl || null,
         experienceBand: profile.experienceBand,
         yearsOfExperience: profile.yearsOfExperience,
         profileCompleted: profile.profileCompleted,
@@ -271,9 +277,95 @@ workerRouter.put(
         city: updated.city,
         address: updated.address,
         bio: updated.bio,
+        avatarUrl: updated.user.avatarUrl || null,
         experienceBand: updated.experienceBand,
         yearsOfExperience: updated.yearsOfExperience,
         profileCompleted: updated.profileCompleted,
+      },
+    });
+  })
+);
+
+workerRouter.post(
+  '/profile/photo',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      avatarUrl: z
+        .string()
+        .trim()
+        .min(20)
+        .max(2_200_000)
+        .refine(
+          (val) => /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(val),
+          'Upload a valid JPG, PNG, or WebP photo (max ~1.5 MB)'
+        ),
+    });
+    const { avatarUrl } = schema.parse(req.body);
+    await prisma.user.update({
+      where: { id: req.auth!.userId },
+      data: { avatarUrl },
+    });
+    res.json({ ok: true, avatarUrl });
+  })
+);
+
+workerRouter.get(
+  '/id-card',
+  asyncHandler(async (req, res) => {
+    const profile = await prisma.workerProfile.findUnique({
+      where: { userId: req.auth!.userId },
+      include: {
+        user: {
+          select: {
+            id: true,
+            fullName: true,
+            email: true,
+            phone: true,
+            avatarUrl: true,
+          },
+        },
+        approvedSkills: {
+          include: {
+            skill: { include: { category: true } },
+          },
+        },
+      },
+    });
+    if (!profile) {
+      throw new AppError(404, 'Worker profile not found', 'NOT_FOUND');
+    }
+
+    const passedTest = profile.isApprovedWorker || profile.approvedSkills.length > 0;
+    const hasPhoto = Boolean(profile.user.avatarUrl);
+    const encryptedQrPayload =
+      passedTest && hasPhoto && profile.qrActive
+        ? encryptWorkerIdQr({
+            wid: profile.id,
+            code: profile.workerCode,
+            qrt: profile.qrToken,
+          })
+        : null;
+
+    res.json({
+      idCard: {
+        eligible: passedTest,
+        requiresPhoto: passedTest && !hasPhoto,
+        workerCode: profile.workerCode,
+        fullName: profile.user.fullName,
+        avatarUrl: profile.user.avatarUrl || null,
+        city: profile.city,
+        experienceBand: profile.experienceBand,
+        ratingAvg: profile.ratingAvg,
+        ratingCount: profile.ratingCount,
+        completedBookingsCount: profile.completedBookingsCount,
+        isApprovedWorker: profile.isApprovedWorker,
+        qrActive: profile.qrActive,
+        approvedSkills: profile.approvedSkills.map((s) => ({
+          id: s.skill.id,
+          name: s.skill.name,
+          categoryName: s.skill.category.name,
+        })),
+        encryptedQrPayload,
       },
     });
   })
@@ -685,10 +777,19 @@ workerRouter.get(
           Boolean(wf.isEmergency),
         emergencyScenario: typeof wf.emergencyScenario === 'string' ? wf.emergencyScenario : null,
         address: b.customerContactUnlocked ? b.address : maskCustomerArea(b.city, b.address, b.landmark),
+        addressComponents: b.customerContactUnlocked ? b.addressComponents : null,
         customer: {
           id: b.customer.id,
-          fullName: b.customer.fullName,
-          phone: b.customerContactUnlocked ? b.customer.phone : null,
+          fullName:
+            (b.customerContactUnlocked &&
+              typeof (b.addressComponents as any)?.contactName === 'string' &&
+              (b.addressComponents as any).contactName.trim()) ||
+            b.customer.fullName,
+          phone: b.customerContactUnlocked
+            ? ((typeof (b.addressComponents as any)?.contactPhone === 'string' &&
+                (b.addressComponents as any).contactPhone.trim()) ||
+              b.customer.phone)
+            : null,
         },
       };
     });
@@ -972,9 +1073,18 @@ workerRouter.get(
       advanceBookings: advanceBookings.map((b) => ({
         ...b,
         address: b.customerContactUnlocked ? b.address : maskCustomerArea(b.city, b.address, b.landmark),
+        addressComponents: b.customerContactUnlocked ? b.addressComponents : null,
         customer: {
-          fullName: b.customer.fullName,
-          phone: b.customerContactUnlocked ? b.customer.phone : null,
+          fullName:
+            (b.customerContactUnlocked &&
+              typeof (b.addressComponents as any)?.contactName === 'string' &&
+              (b.addressComponents as any).contactName.trim()) ||
+            b.customer.fullName,
+          phone: b.customerContactUnlocked
+            ? ((typeof (b.addressComponents as any)?.contactPhone === 'string' &&
+                (b.addressComponents as any).contactPhone.trim()) ||
+              b.customer.phone)
+            : null,
         },
       })),
       pendingAdvanceRequests,
@@ -1213,5 +1323,30 @@ workerRouter.patch(
       }),
     ]);
     res.json({ notificationPrefs: prefs });
+  })
+);
+
+workerRouter.get(
+  '/b2b-jobs',
+  asyncHandler(async (req, res) => {
+    const assignments = await getWorkerB2BAssignments(req.auth!.userId);
+    res.json({ assignments });
+  })
+);
+
+workerRouter.patch(
+  '/b2b-jobs/:assignmentId/status',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      status: z.enum(['ACCEPTED', 'EN_ROUTE', 'ARRIVED', 'IN_PROGRESS', 'COMPLETED', 'DECLINED']),
+      completionNote: z.string().trim().max(500).optional(),
+    });
+    const data = schema.parse(req.body);
+    const assignment = await updateWorkerB2BAssignmentStatus(
+      req.auth!.userId,
+      String(req.params.assignmentId),
+      data
+    );
+    res.json({ assignment });
   })
 );

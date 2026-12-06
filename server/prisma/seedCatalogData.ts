@@ -521,7 +521,7 @@ export async function seedBookingAndSubscriptionSystem(prisma: PrismaClient) {
   const extraHubServices = [
     {
       serviceId: 'electrical-safety',
-      name: 'Complete Home Electrical Safety Audit',
+      name: 'Home Electrical Safety Check',
       subCategory: 'home-repairs',
       basePrice: 599,
       description: 'Comprehensive MCB load audit, earthing resistance test, and socket safety inspection.',
@@ -530,7 +530,7 @@ export async function seedBookingAndSubscriptionSystem(prisma: PrismaClient) {
     },
     {
       serviceId: 'video-consult',
-      name: 'Clinical Video Pre-Consultation',
+      name: 'Doctor Video Consultation',
       subCategory: 'health-wellness',
       basePrice: 299,
       description: 'Pre-visit consultation with certified home health specialist.',
@@ -539,7 +539,7 @@ export async function seedBookingAndSubscriptionSystem(prisma: PrismaClient) {
     },
     {
       serviceId: 'health-session',
-      name: 'Physiotherapy & Home Care Session',
+      name: 'Physiotherapy & Home Care',
       subCategory: 'health-wellness',
       basePrice: 599,
       description: 'Guided therapeutic mobility and home rehabilitation session.',
@@ -548,7 +548,7 @@ export async function seedBookingAndSubscriptionSystem(prisma: PrismaClient) {
     },
     {
       serviceId: 'pharmacy-delivery',
-      name: 'Express Prescription Medicine Delivery',
+      name: 'Medicine Express Home Delivery',
       subCategory: 'health-wellness',
       basePrice: 199,
       description: 'Verified prescription pharmacy pickup and doorstep delivery.',

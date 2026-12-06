@@ -763,8 +763,8 @@ const RelocationHub = () => {
         <div
           style={{
             display: 'grid',
-            gridTemplateColumns: 'repeat(auto-fit, minmax(300px, 1fr))',
-            gap: '24px',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))',
+            gap: '20px',
           }}
         >
           {/* 1. Vehicle Relocation */}

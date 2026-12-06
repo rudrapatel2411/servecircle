@@ -20,7 +20,11 @@ import { AppError } from '../lib/errors.js';
 import { getCommercialConfig, getMatchingConfig } from './configService.js';
 import { enqueueNotificationOutbox, flushNotificationOutbox } from './outboxService.js';
 import { broadcastWorkerLocationToActiveBookings } from './presenceService.js';
-import { getOrCreateCustomerWallet } from './walletService.js';
+import {
+  chargeCompulsoryVisitingFee,
+  getOrCreateCustomerWallet,
+  VISITING_FEE_CANCEL_SUBSTATUSES,
+} from './walletService.js';
 
 function getOtpKey(): Buffer {
   return crypto.createHash('sha256').update(env.jwtSecret).digest();
@@ -662,63 +666,25 @@ export async function decideExtraWorkQuotation(params: {
     }
 
     // REJECTED -> Mandatory ₹199 Visiting Fee + Cancel booking (cancelled_visiting_fee) + 85% (₹169) worker credit
-    const baseWallet = await getOrCreateCustomerWallet(params.customerId, tx);
-    await tx.$queryRaw`SELECT "id" FROM "customer_wallets" WHERE "id" = ${baseWallet.id} FOR UPDATE`;
-    const wallet = await tx.customerWallet.findUniqueOrThrow({ where: { id: baseWallet.id } });
-
-    const walletPaid = Math.min(Math.max(0, wallet.balance), PLATFORM_VISITING_FEE);
-    const remainingDue = PLATFORM_VISITING_FEE - walletPaid;
-    const nextWalletBalance = wallet.balance - walletPaid;
-    const nextPendingDue = wallet.pendingDue + remainingDue;
-
-    await tx.customerWallet.update({
-      where: { id: wallet.id },
-      data: {
-        balance: nextWalletBalance,
-        pendingDue: nextPendingDue,
-      },
+    const commercialCfg = await getCommercialConfig(tx);
+    const feeInr = commercialCfg.arrivalCancelFeeInr ?? PLATFORM_VISITING_FEE;
+    const workerSharePct = commercialCfg.arrivalFeeWorkerSharePct ?? 85;
+    const feeResult = await chargeCompulsoryVisitingFee(tx, {
+      booking,
+      amountInr: feeInr,
+      workerSharePct,
+      descriptionPrefix: 'Platform Visiting Fee deducted (quotation declined)',
+      paymentNote: `Mandatory ₹${feeInr} Platform Visiting Fee on extra-work quotation rejection`,
     });
-
-    if (walletPaid > 0) {
-      await tx.walletTransaction.create({
-        data: {
-          walletId: wallet.id,
-          bookingId: booking.id,
-          type: WalletTransactionType.VISITING_FEE,
-          amount: -walletPaid,
-          balanceAfter: nextWalletBalance,
-          description: `₹${walletPaid} Platform Visiting Fee deducted (${booking.bookingCode} quotation declined)`,
-          method: 'WALLET',
-        },
-      });
-    }
-
-    const feePayRef = `DEMO-VF-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
-    await tx.demoPayment.create({
-      data: {
-        bookingId: booking.id,
-        customerId: params.customerId,
-        purpose: DemoPaymentPurpose.VISITING_FEE,
-        method: remainingDue === 0 ? DemoPaymentMethod.WALLET_DEMO : DemoPaymentMethod.ONLINE_DEMO,
-        amount: PLATFORM_VISITING_FEE,
-        status: remainingDue === 0 ? DemoPaymentStatus.SUCCEEDED : DemoPaymentStatus.PENDING,
-        isDemo: true,
-        referenceCode: feePayRef,
-        metadata: {
-          walletPaid,
-          pendingDue: remainingDue,
-          note: 'Mandatory ₹199 Platform Visiting Fee on extra-work quotation rejection',
-        },
-      },
-    });
+    const { walletPaid, pendingDue: remainingDue, workerCredit: workerVisitingCredit } = feeResult;
 
     await tx.booking.update({
       where: { id: booking.id },
       data: {
         status: BookingStatus.CANCELLED,
         subStatus: 'cancelled_visiting_fee',
-        visitingFeeAmount: PLATFORM_VISITING_FEE,
-        totalAmount: PLATFORM_VISITING_FEE,
+        visitingFeeAmount: feeInr,
+        totalAmount: feeInr,
         paymentStatus: remainingDue === 0 ? BookingPaymentStatus.PAID : BookingPaymentStatus.UNPAID,
         cancelledAt: now,
         cancellationReason: params.note || 'QUOTATION_REJECTED_VISITING_FEE',
@@ -729,14 +695,14 @@ export async function decideExtraWorkQuotation(params: {
       where: { bookingId: booking.id },
       update: {
         reason: params.note || 'Quotation declined — Platform Visiting Fee applied',
-        cancellationFee: PLATFORM_VISITING_FEE,
+        cancellationFee: feeInr,
       },
       create: {
         bookingId: booking.id,
         cancelledById: params.customerId,
         cancelledByRole: 'CUSTOMER',
         reason: params.note || 'Quotation declined — Platform Visiting Fee applied',
-        cancellationFee: PLATFORM_VISITING_FEE,
+        cancellationFee: feeInr,
         refundAmount: 0,
         refundStatus: 'NONE',
       },
@@ -749,37 +715,11 @@ export async function decideExtraWorkQuotation(params: {
         toStatus: BookingStatus.CANCELLED,
         actorId: params.customerId,
         actorRole: 'CUSTOMER',
-        note: `Quotation v${quote.version} declined -> cancelled_visiting_fee (₹${PLATFORM_VISITING_FEE} visiting fee)`,
+        note: `Quotation v${quote.version} declined -> cancelled_visiting_fee (₹${feeInr} visiting fee)`,
       },
     });
 
-    // Worker credit: 85% of ₹199 = ₹169
-    const workerVisitingCredit = Math.round(PLATFORM_VISITING_FEE * 0.85);
-    const platformVisitingCut = PLATFORM_VISITING_FEE - workerVisitingCredit;
-
     if (booking.assignedWorkerId && booking.assignedWorker) {
-      await tx.workerEarningLedger.upsert({
-        where: { bookingId: booking.id },
-        update: {
-          grossAmount: PLATFORM_VISITING_FEE,
-          platformCommissionPct: 15,
-          platformCommissionAmount: platformVisitingCut,
-          workerNetAmount: workerVisitingCredit,
-          paymentMethod: remainingDue === 0 ? DemoPaymentMethod.WALLET_DEMO : DemoPaymentMethod.ONLINE_DEMO,
-          status: 'CREDITED',
-        },
-        create: {
-          bookingId: booking.id,
-          workerProfileId: booking.assignedWorkerId,
-          grossAmount: PLATFORM_VISITING_FEE,
-          platformCommissionPct: 15,
-          platformCommissionAmount: platformVisitingCut,
-          workerNetAmount: workerVisitingCredit,
-          paymentMethod: remainingDue === 0 ? DemoPaymentMethod.WALLET_DEMO : DemoPaymentMethod.ONLINE_DEMO,
-          status: 'CREDITED',
-          isDemo: true,
-        },
-      });
 
       if (booking.bookingMode === BookingMode.FAST) {
         await tx.workerProfile.updateMany({
@@ -1172,7 +1112,7 @@ export async function getBookingInvoiceData(params: {
   if (!allowed) throw new AppError(403, 'Forbidden', 'FORBIDDEN');
 
   const taxableSubtotal =
-    booking.subStatus === 'cancelled_visiting_fee'
+    booking.subStatus && VISITING_FEE_CANCEL_SUBSTATUSES.includes(booking.subStatus as (typeof VISITING_FEE_CANCEL_SUBSTATUSES)[number])
       ? booking.visitingFeeAmount || PLATFORM_VISITING_FEE
       : Math.max(0, booking.totalAmount - booking.platformFee);
   const gstAmount = Math.round(booking.platformFee * 0.18);

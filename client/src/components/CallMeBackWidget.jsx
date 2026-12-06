@@ -147,10 +147,9 @@ const CallMeBackWidget = ({ hasSidebar }) => {
         <span
           style={{
             position: 'absolute',
-            inset: '-4px',
+            inset: '-3px',
             borderRadius: '50%',
-            border: '2px solid rgba(76, 134, 255, 0.45)',
-            animation: 'pulse 2s infinite',
+            border: '1.5px solid rgba(76, 134, 255, 0.35)',
             pointerEvents: 'none',
           }}
         />

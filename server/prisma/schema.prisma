@@ -196,6 +196,7 @@ enum WalletTransactionType {
   REFUND
   BONUS
   POINTS_REDEEM
+  CASHBACK_EARNED
 }
 
 enum DemoPaymentStatus {
@@ -245,6 +246,11 @@ model User {
   complaintsResolved    SupportComplaint[]       @relation("ComplaintResolver")
   savedAddresses        CustomerSavedAddress[]
   wallet                CustomerWallet?
+  workerStrikesWaived   WorkerStrikeLog[]        @relation("StrikeWaiver")
+  warranties            ServiceWarranty[]        @relation("WarrantyCustomer")
+  warrantyClaims        WarrantyClaim[]          @relation("WarrantyClaimCustomer")
+  warrantyClaimsResolved WarrantyClaim[]         @relation("WarrantyClaimResolver")
+  b2bOrganizations      B2BOrganization[]        @relation("B2BOrgOwner")
 
   @@index([role, accountStatus])
   @@map("users")
@@ -292,6 +298,10 @@ model WorkerProfile {
   ratingAvg              Float     @default(5.0)
   ratingCount            Int       @default(0)
   completedBookingsCount Int       @default(0)
+  arrivedCancelStrikes   Int       @default(0)
+  matchingPriorityPenalty Int      @default(0)
+  cooldownUntil          DateTime?
+  lastStrikeAt           DateTime?
   notificationPrefs      Json?
   qrToken                String    @unique
   qrActive               Boolean   @default(true)
@@ -314,6 +324,9 @@ model WorkerProfile {
   payoutAccount      WorkerPayoutAccount?
   reviewsReceived    BookingReview[]          @relation("ReviewWorker")
   complaintsAgainst  SupportComplaint[]       @relation("ComplaintWorker")
+  strikeLogs         WorkerStrikeLog[]        @relation("WorkerStrikes")
+  warranties         ServiceWarranty[]        @relation("WarrantyWorker")
+  b2bAssignments     B2BWorkOrderAssignment[] @relation("WorkerB2BAssignments")
 
   @@index([city, isApprovedWorker])
   @@index([dutyStatus, isReadyToGo, isApprovedWorker, isOccupied, presenceExpiresAt])
@@ -558,6 +571,8 @@ model Booking {
   cancellation       BookingCancellation?
   complaints         SupportComplaint[]
   walletTransactions WalletTransaction[]
+  strikeLogs         WorkerStrikeLog[]
+  warranty           ServiceWarranty?
 
   @@index([customerId, status, createdAt])
   @@index([assignedWorkerId, status])
@@ -1156,6 +1171,7 @@ model WalletTransaction {
   bookingId    String?
   type         WalletTransactionType
   amount       Int
+  pointsDelta  Int                   @default(0)
   balanceAfter Int
   description  String
   method       String                @default("WALLET")
@@ -1167,4 +1183,288 @@ model WalletTransaction {
   @@index([walletId, createdAt])
   @@index([bookingId])
   @@map("wallet_transactions")
+}
+
+model WorkerStrikeLog {
+  id              String    @id @default(uuid())
+  workerProfileId String
+  bookingId       String?
+  strikeType      String    @default("ARRIVED_CANCEL_NO_OTP")
+  points          Int       @default(1)
+  reason          String
+  expiresAt       DateTime
+  waivedAt        DateTime?
+  waivedByAdminId String?
+  waiveNote       String?
+  createdAt       DateTime  @default(now())
+
+  workerProfile WorkerProfile @relation("WorkerStrikes", fields: [workerProfileId], references: [id], onDelete: Cascade)
+  booking       Booking?      @relation(fields: [bookingId], references: [id], onDelete: SetNull)
+  waivedByAdmin User?         @relation("StrikeWaiver", fields: [waivedByAdminId], references: [id], onDelete: SetNull)
+
+  @@index([workerProfileId, expiresAt, waivedAt])
+  @@index([bookingId])
+  @@map("worker_strike_logs")
+}
+
+model ServiceWarranty {
+  id                  String   @id @default(uuid())
+  bookingId           String   @unique
+  customerId          String
+  workerProfileId     String?
+  status              String   @default("ACTIVE")
+  warrantyDays        Int      @default(7)
+  damageCoverLimitInr Int      @default(10000)
+  cashbackPointsAwarded Int    @default(0)
+  startsAt            DateTime
+  expiresAt           DateTime
+  claimCount          Int      @default(0)
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  booking       Booking        @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  customer      User           @relation("WarrantyCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  workerProfile WorkerProfile? @relation("WarrantyWorker", fields: [workerProfileId], references: [id], onDelete: SetNull)
+  claims        WarrantyClaim[]
+
+  @@index([customerId, status, expiresAt])
+  @@map("service_warranties")
+}
+
+model WarrantyClaim {
+  id               String    @id @default(uuid())
+  claimCode        String    @unique
+  warrantyId       String
+  bookingId        String
+  customerId       String
+  claimType        String    @default("REWORK")
+  description      String
+  evidenceUrls     Json?
+  claimedAmountInr Int       @default(0)
+  status           String    @default("OPEN")
+  reworkBookingId  String?
+  adminNote        String?
+  resolvedById     String?
+  resolvedAt       DateTime?
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+
+  warranty   ServiceWarranty @relation(fields: [warrantyId], references: [id], onDelete: Cascade)
+  customer   User            @relation("WarrantyClaimCustomer", fields: [customerId], references: [id], onDelete: Restrict)
+  resolvedBy User?           @relation("WarrantyClaimResolver", fields: [resolvedById], references: [id], onDelete: SetNull)
+
+  @@index([warrantyId, status])
+  @@index([customerId, createdAt])
+  @@map("warranty_claims")
+}
+
+
+// ============================================================================
+// B2B ENTERPRISE & HOUSING SOCIETY MANAGEMENT
+// ============================================================================
+
+model B2BOrganization {
+  id           String   @id @default(uuid())
+  ownerId      String
+  name         String
+  orgType      String   @default("Residential Society")
+  gstin        String?
+  contactName  String
+  contactPhone String
+  contactEmail String?
+  address      String
+  city         String   @default("Ahmedabad")
+  pincode      String?
+  status       String   @default("ACTIVE")
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  owner          User              @relation("B2BOrgOwner", fields: [ownerId], references: [id], onDelete: Cascade)
+  locations      B2BLocation[]
+  contracts      B2BContract[]
+  workOrders     B2BWorkOrder[]
+  invoices       B2BInvoice[]
+  supportTickets B2BSupportTicket[]
+  teamMembers    B2BTeamMember[]
+
+  @@index([ownerId])
+  @@map("b2b_organizations")
+}
+
+model B2BLocation {
+  id              String   @id @default(uuid())
+  organizationId  String
+  name            String
+  blockType       String   @default("Residential Tower")
+  unitsCount      Int      @default(48)
+  floorInfo       String?
+  supervisorName  String?
+  supervisorPhone String?
+  address         String?
+  status          String   @default("ACTIVE")
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  organization B2BOrganization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workOrders   B2BWorkOrder[]
+
+  @@index([organizationId])
+  @@map("b2b_locations")
+}
+
+model B2BContract {
+  id               String   @id @default(uuid())
+  contractCode     String   @unique
+  organizationId   String
+  title            String
+  categoryName     String   @default("Facility Operations")
+  engagementType   String   @default("MONTHLY_AMC")
+  frequency        String   @default("Monthly")
+  workersAllocated Int      @default(2)
+  monthlyValueInr  Int      @default(0)
+  gstPct           Int      @default(18)
+  startDate        String
+  endDate          String?
+  slaTerms         String?
+  contactName      String
+  contactPhone     String
+  locationSummary  String
+  status           String   @default("PENDING_APPROVAL")
+  adminNote        String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  organization B2BOrganization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workOrders   B2BWorkOrder[]
+  invoices     B2BInvoice[]
+
+  @@index([organizationId, status])
+  @@map("b2b_contracts")
+}
+
+model B2BWorkOrder {
+  id                 String    @id @default(uuid())
+  orderCode          String    @unique
+  organizationId     String
+  locationId         String?
+  contractId         String?
+  serviceName        String
+  categoryId         String    @default("general")
+  categoryName       String    @default("Facility Operations")
+  engagementType     String    @default("ONE_TIME")
+  locationLabel      String
+  fullSiteAddress    String
+  pincode            String?
+  orgNameSnapshot    String
+  gstinSnapshot      String?
+  contactName        String
+  contactPhone       String
+  alternatePhone     String?
+  executionDate      String
+  timeSlot           String
+  urgency            String    @default("ROUTINE")
+  workersRequired    Int       @default(2)
+  basePriceInr       Int       @default(0)
+  gstAmountInr       Int       @default(0)
+  totalAmountInr     Int       @default(0)
+  accessInstructions String?
+  status             String    @default("REQUESTED")
+  adminNotes         String?
+  assignedAt         DateTime?
+  startedAt          DateTime?
+  completedAt        DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  organization B2BOrganization         @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  location     B2BLocation?            @relation(fields: [locationId], references: [id], onDelete: SetNull)
+  contract     B2BContract?            @relation(fields: [contractId], references: [id], onDelete: SetNull)
+  assignments  B2BWorkOrderAssignment[]
+  invoice      B2BInvoice?
+
+  @@index([organizationId, status, createdAt])
+  @@index([status, createdAt])
+  @@map("b2b_work_orders")
+}
+
+model B2BWorkOrderAssignment {
+  id              String   @id @default(uuid())
+  workOrderId     String
+  workerProfileId String
+  roleLabel       String   @default("Specialist")
+  status          String   @default("ASSIGNED")
+  completionNote  String?
+  payoutInr       Int      @default(0)
+  assignedAt      DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  workOrder     B2BWorkOrder  @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  workerProfile WorkerProfile @relation("WorkerB2BAssignments", fields: [workerProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([workOrderId, workerProfileId])
+  @@index([workerProfileId, status])
+  @@map("b2b_work_order_assignments")
+}
+
+model B2BInvoice {
+  id             String    @id @default(uuid())
+  invoiceNumber  String    @unique
+  organizationId String
+  workOrderId    String?   @unique
+  contractId     String?
+  title          String
+  subtotalInr    Int
+  gstAmountInr   Int
+  totalAmountInr Int
+  dueDate        String
+  status         String    @default("UNPAID")
+  paymentMethod  String?
+  paidAt         DateTime?
+  createdAt      DateTime  @default(now())
+
+  organization B2BOrganization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  workOrder    B2BWorkOrder?   @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
+  contract     B2BContract?    @relation(fields: [contractId], references: [id], onDelete: SetNull)
+
+  @@index([organizationId, status])
+  @@map("b2b_invoices")
+}
+
+model B2BSupportTicket {
+  id             String    @id @default(uuid())
+  ticketCode     String    @unique
+  organizationId String
+  subject        String
+  category       String    @default("Operations")
+  priority       String    @default("NORMAL")
+  contactName    String
+  contactPhone   String
+  description    String
+  status         String    @default("OPEN")
+  adminReply     String?
+  resolvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  organization B2BOrganization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId, status])
+  @@map("b2b_support_tickets")
+}
+
+model B2BTeamMember {
+  id             String   @id @default(uuid())
+  organizationId String
+  name           String
+  role           String   @default("Supervisor")
+  phone          String
+  email          String?
+  assignedArea   String?
+  status         String   @default("ACTIVE")
+  createdAt      DateTime @default(now())
+
+  organization B2BOrganization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@map("b2b_team_members")
 }

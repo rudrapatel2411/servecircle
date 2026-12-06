@@ -70,7 +70,7 @@ const AdminComplaints = () => {
         <div>
           <h1 className="page-title">{t('admin.complaints')}</h1>
           <p className="page-subtitle">
-            {complaints.filter((c) => ['OPEN', 'IN_PROGRESS', 'ESCALATED'].includes(c.status)).length} active complaints (PostgreSQL backed)
+            {complaints.filter((c) => ['OPEN', 'IN_PROGRESS', 'ESCALATED'].includes(c.status)).length} active complaints
           </p>
         </div>
       </div>

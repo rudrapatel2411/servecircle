@@ -32,6 +32,7 @@ import CustomerAddressSelector, {
 } from '../../components/CustomerAddressSelector';
 import LocationMapPicker from '../../components/LocationMapPicker';
 import { computeTrackedWorkerPosition } from '../../utils/trackingProgress';
+import { getSession, saveSession } from '../../utils/authSession';
 import '../Dashboard.css';
 import './CustomerPages.css';
 
@@ -65,7 +66,12 @@ const ServiceBookingPage = () => {
   const [evalError, setEvalError] = useState('');
 
   const [bookingMode, setBookingMode] = useState('FAST');
-  const [addressState, setAddressState] = useState(() => ({ ...EMPTY_ADDRESS_STATE }));
+  const sessionUser = getSession()?.user;
+  const [addressState, setAddressState] = useState(() => ({
+    ...EMPTY_ADDRESS_STATE,
+    contactName: sessionUser?.fullName || sessionUser?.name || '',
+    contactPhone: sessionUser?.phone || '',
+  }));
   const [problemDescription, setProblemDescription] = useState(initialProblem);
   const [requirements, setRequirements] = useState({});
   const [scheduledLocal, setScheduledLocal] = useState(defaultTomorrowLocalInput);
@@ -230,7 +236,11 @@ const ServiceBookingPage = () => {
         city: addressState.city.trim(),
         address: formattedAddress,
         landmark: addressState.landmark.trim() || undefined,
+        contactName: (addressState.contactName || '').trim(),
+        contactPhone: (addressState.contactPhone || '').replace(/\s+/g, ''),
         addressComponents: {
+          contactName: (addressState.contactName || '').trim(),
+          contactPhone: (addressState.contactPhone || '').replace(/\s+/g, ''),
           houseNumber: addressState.houseNumber.trim(),
           streetArea: addressState.streetArea.trim(),
           city: addressState.city.trim(),
@@ -254,6 +264,13 @@ const ServiceBookingPage = () => {
         idempotencyKey,
       };
       const res = await createCustomerBooking(payload);
+      const currentSession = getSession();
+      if (currentSession?.user && !currentSession.user.phone && payload.contactPhone) {
+        saveSession({
+          ...currentSession,
+          user: { ...currentSession.user, phone: payload.contactPhone },
+        });
+      }
       setIdempotencyKey(`sc-bk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
       navigate(`/customer/live-tracking/${res.booking.id}`, { replace: true });
     } catch (err) {
@@ -549,7 +566,7 @@ const ServiceBookingPage = () => {
       ) : evalError ? (
         <div className="sc-card" style={{ padding: '32px', color: '#b91c1c' }}>{evalError}</div>
       ) : (
-        <form onSubmit={handleCreateBooking} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))', gap: '24px', alignItems: 'start' }}>
+        <form onSubmit={handleCreateBooking} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))', gap: '24px', alignItems: 'start' }}>
           {/* LEFT COLUMN: Service Selection, Requirements & Compulsory Address */}
           <div className="sc-card" style={{ padding: '24px', borderRadius: '20px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
             {!isEmergencyMode ? (
@@ -593,7 +610,7 @@ const ServiceBookingPage = () => {
 
                 <div>
                   <label style={{ fontSize: '0.82rem', fontWeight: 700, display: 'block', marginBottom: '6px' }}>Service Tier</label>
-                  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
+                  <div className="sc-responsive-2col">
                     <button
                       type="button"
                       onClick={() => setServiceTier('standard')}
@@ -680,7 +697,12 @@ const ServiceBookingPage = () => {
               />
             </div>
 
-            <CustomerAddressSelector value={addressState} onChange={setAddressState} />
+            <CustomerAddressSelector
+              value={addressState}
+              onChange={setAddressState}
+              defaultContactName={sessionUser?.fullName || sessionUser?.name || ''}
+              defaultContactPhone={sessionUser?.phone || ''}
+            />
           </div>
 
           {/* RIGHT COLUMN: Mode Rules, Pricing Breakdown & Confirm */}
@@ -793,7 +815,7 @@ const ServiceBookingPage = () => {
               <label style={{ fontSize: '0.82rem', fontWeight: 700, display: 'block', marginBottom: '6px' }}>
                 Payment Mode (Wallet Balance: ₹{walletInfo.balance})
               </label>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '8px' }}>
+              <div className="sc-pay-modes">
                 {[
                   { id: 'WALLET_DEMO', label: 'Wallet' },
                   { id: 'UPI_DEMO', label: 'UPI' },
@@ -899,32 +921,34 @@ const ServiceBookingPage = () => {
               </div>
             )}
 
-            <button
-              type="submit"
-              className="btn btn-primary"
-              style={{
-                width: '100%',
-                padding: '14px',
-                fontSize: '1rem',
-                ...(isEmergencyMode ? { background: '#dc2626', borderColor: '#dc2626' } : {}),
-              }}
-              disabled={
-                submitting ||
-                (!isEmergencyMode &&
-                  (!entitlement?.canAccessService ||
-                    (bookingMode === 'FAST' ? !entitlement?.allowFast : !entitlement?.allowAdvance)))
-              }
-            >
-              {!addressState.confirmed
-                ? 'Confirm Service Address First'
-                : submitting
-                  ? 'Sending Request...'
-                  : isEmergencyMode
-                    ? '🚨 Confirm & Send Directly to Admin'
-                    : bookingMode === 'FAST'
-                      ? 'Confirm & Start Live Matching'
-                      : 'Request Scheduled Worker (ADVANCE)'}
-            </button>
+            <div className="sc-sticky-mobile-submit">
+              <button
+                type="submit"
+                className="btn btn-primary"
+                style={{
+                  width: '100%',
+                  padding: '14px',
+                  fontSize: '1rem',
+                  ...(isEmergencyMode ? { background: '#dc2626', borderColor: '#dc2626' } : {}),
+                }}
+                disabled={
+                  submitting ||
+                  (!isEmergencyMode &&
+                    (!entitlement?.canAccessService ||
+                      (bookingMode === 'FAST' ? !entitlement?.allowFast : !entitlement?.allowAdvance)))
+                }
+              >
+                {!addressState.confirmed
+                  ? 'Confirm Service Address First'
+                  : submitting
+                    ? 'Sending Request...'
+                    : isEmergencyMode
+                      ? '🚨 Confirm & Send Directly to Admin'
+                      : bookingMode === 'FAST'
+                        ? 'Confirm & Start Live Matching'
+                        : 'Request Scheduled Worker (ADVANCE)'}
+              </button>
+            </div>
           </div>
         </form>
       )}

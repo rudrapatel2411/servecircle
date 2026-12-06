@@ -16,6 +16,8 @@ import { getSmartBrowserLocation } from '../utils/geolocationHelper';
 import LocationMapPicker from './LocationMapPicker';
 
 export const EMPTY_ADDRESS_STATE = {
+  contactName: '',
+  contactPhone: '',
   houseNumber: '',
   streetArea: '',
   city: '',
@@ -36,24 +38,53 @@ export function formatStructuredAddress(addr) {
     .join(', ');
 }
 
-export default function CustomerAddressSelector({ value, onChange }) {
+export default function CustomerAddressSelector({
+  value,
+  onChange,
+  defaultContactName = '',
+  defaultContactPhone = '',
+}) {
   const [mode, setMode] = useState('gps'); // 'gps' | 'manual'
   const [detecting, setDetecting] = useState(false);
   const [searching, setSearching] = useState(false);
   const [locError, setLocError] = useState('');
+  const [confirmError, setConfirmError] = useState('');
   const [locStatus, setLocStatus] = useState('');
   const [accuracyWarning, setAccuracyWarning] = useState('');
   const [searchResults, setSearchResults] = useState([]);
+  const [quickQuery, setQuickQuery] = useState('');
   const [savedAddresses, setSavedAddresses] = useState([]);
   const [saveForFuture, setSaveForFuture] = useState(false);
   const valueRef = useRef(value);
   valueRef.current = value;
   const pinSeqRef = useRef(0);
 
+  const autoTriggeredRef = useRef(false);
+
   useEffect(() => {
     fetchSavedAddresses()
       .then(setSavedAddresses)
       .catch(() => setSavedAddresses([]));
+  }, []);
+
+  useEffect(() => {
+    if (
+      (defaultContactName && !valueRef.current?.contactName) ||
+      (defaultContactPhone && !valueRef.current?.contactPhone)
+    ) {
+      onChange({
+        ...valueRef.current,
+        contactName: valueRef.current?.contactName || defaultContactName || '',
+        contactPhone: valueRef.current?.contactPhone || defaultContactPhone || '',
+      });
+    }
+  }, [defaultContactName, defaultContactPhone]);
+
+  useEffect(() => {
+    if (autoTriggeredRef.current) return;
+    if (typeof valueRef.current?.latitude === 'number' && typeof valueRef.current?.longitude === 'number') return;
+    autoTriggeredRef.current = true;
+    handleUseCurrentLocation();
   }, []);
 
   const updateField = (key, val) => {
@@ -66,6 +97,7 @@ export default function CustomerAddressSelector({ value, onChange }) {
 
   const handleUseCurrentLocation = async () => {
     setLocError('');
+    setConfirmError('');
     setAccuracyWarning('');
     setLocStatus('');
     setDetecting(true);
@@ -76,28 +108,29 @@ export default function CustomerAddressSelector({ value, onChange }) {
 
       if (isCoarse) {
         setAccuracyWarning(
-          `Laptop/Wi-Fi location accuracy is ~${acc}m. Please verify or drag the blue map pin to your exact doorstep.`
+          `Wi-Fi/network location accuracy is ~${acc}m. Verify or drag the blue pin on Google Maps to your exact doorstep.`
         );
       }
 
-      setLocStatus('Location coordinates captured. Resolving street address...');
+      setLocStatus('Live coordinates captured on Google Map! Resolving street address...');
       try {
         const resolved = await reverseGeocodeLocation(lat, lng);
         onChange({
-          houseNumber: resolved.houseNumber || value.houseNumber || '',
+          ...valueRef.current,
+          houseNumber: resolved.houseNumber || valueRef.current.houseNumber || '',
           streetArea: resolved.streetArea || '',
           city: resolved.city || '',
           state: resolved.state || '',
           pinCode: resolved.pinCode || '',
-          landmark: resolved.landmark || value.landmark || '',
+          landmark: resolved.landmark || valueRef.current.landmark || '',
           latitude: lat,
           longitude: lng,
           accuracyM: acc,
           source: 'GPS',
           confirmed: false,
         });
-        setLocStatus('Address detected! Review or adjust fields/pin, then click "Confirm Service Address".');
-      } catch (revErr) {
+        setLocStatus('Live location detected! Review fields or drag pin, then click "Confirm Service Address".');
+      } catch {
         onChange({
           ...value,
           latitude: lat,
@@ -106,9 +139,9 @@ export default function CustomerAddressSelector({ value, onChange }) {
           source: 'GPS',
           confirmed: false,
         });
-        setLocError(
-          revErr.message ||
-            'Coordinates captured, but street lookup failed. Please fill in your address fields manually.'
+        setLocStatus('Live GPS pin locked on Google Map!');
+        setAccuracyWarning(
+          'Street name auto-lookup was unavailable — please type your Street/Area & City below, then click "Confirm Service Address".'
         );
       }
     } catch (geoErr) {
@@ -139,6 +172,7 @@ export default function CustomerAddressSelector({ value, onChange }) {
       const latest = valueRef.current;
       if (pinSeqRef.current !== seq || latest.confirmed) return;
       onChange({
+        ...latest,
         houseNumber: latest.houseNumber || resolved.houseNumber || '',
         streetArea: resolved.streetArea || latest.streetArea || '',
         city: resolved.city || latest.city || '',
@@ -155,6 +189,30 @@ export default function CustomerAddressSelector({ value, onChange }) {
     } catch {
       if (pinSeqRef.current !== seq) return;
       setLocStatus('Map pin coordinates updated. Ensure your address fields are accurate and confirm.');
+    }
+  };
+
+  const handleQuickSearch = async () => {
+    const q = quickQuery.trim();
+    if (q.length < 3) {
+      setConfirmError('Enter at least 3 characters (e.g., Bhavnagar or your street name).');
+      return;
+    }
+    setLocError('');
+    setConfirmError('');
+    setSearching(true);
+    setSearchResults([]);
+    try {
+      const list = await searchLocationAddress(q);
+      if (list.length === 0) {
+        setConfirmError('No matching location found. Try adding your city name (e.g., "Kalvibid, Bhavnagar").');
+      } else {
+        setSearchResults(list);
+      }
+    } catch (err) {
+      setConfirmError(err.message || 'Location search failed. Please enter your Street/Area and City below.');
+    } finally {
+      setSearching(false);
     }
   };
 
@@ -183,6 +241,7 @@ export default function CustomerAddressSelector({ value, onChange }) {
 
   const handleSelectSearchMatch = (match) => {
     onChange({
+      ...value,
       houseNumber: value.houseNumber || match.houseNumber || '',
       streetArea: match.streetArea || value.streetArea || '',
       city: match.city || value.city || '',
@@ -201,6 +260,7 @@ export default function CustomerAddressSelector({ value, onChange }) {
 
   const handleSelectSaved = (saved) => {
     onChange({
+      ...value,
       houseNumber: saved.houseNumber || '',
       streetArea: saved.streetArea || '',
       city: saved.city || '',
@@ -218,23 +278,65 @@ export default function CustomerAddressSelector({ value, onChange }) {
 
   const handleConfirmAddress = async () => {
     setLocError('');
-    const street = (value.streetArea || '').trim();
-    const city = (value.city || '').trim();
-    if (!street || !city) {
-      setLocError('Street/Area and City are required to confirm your service address.');
+    setConfirmError('');
+    let nextState = { ...value };
+    let resolvedLat = nextState.latitude;
+    let resolvedLng = nextState.longitude;
+
+    // If user already has a Google Map pin but Street/City wasn't filled yet, auto-resolve from the pin
+    if (
+      typeof resolvedLat === 'number' &&
+      typeof resolvedLng === 'number' &&
+      (!(nextState.streetArea || '').trim() || !(nextState.city || '').trim())
+    ) {
+      setSearching(true);
+      setLocStatus('Resolving address from your Google Map pin...');
+      try {
+        const resolved = await reverseGeocodeLocation(resolvedLat, resolvedLng);
+        nextState = {
+          ...nextState,
+          houseNumber: nextState.houseNumber || resolved.houseNumber || '',
+          streetArea: (nextState.streetArea || '').trim() || resolved.streetArea || resolved.city || '',
+          city: (nextState.city || '').trim() || resolved.city || '',
+          state: (nextState.state || '').trim() || resolved.state || '',
+          pinCode: (nextState.pinCode || '').trim() || resolved.pinCode || '',
+          landmark: (nextState.landmark || '').trim() || resolved.landmark || '',
+        };
+      } catch {
+        // Continue to field check below
+      } finally {
+        setSearching(false);
+      }
+    }
+
+    const contactName = (nextState.contactName || '').trim();
+    const contactPhone = (nextState.contactPhone || '').replace(/\s+/g, '');
+    if (contactName.length < 2) {
+      setLocStatus('');
+      setConfirmError('Contact Name is required (minimum 2 characters) so the worker knows who to reach.');
+      return;
+    }
+    if (!/^[0-9+\-]{10,15}$/.test(contactPhone)) {
+      setLocStatus('');
+      setConfirmError('A valid 10-digit Phone Number is required so the worker can call you on arrival.');
       return;
     }
 
-    let resolvedLat = value.latitude;
-    let resolvedLng = value.longitude;
-    let nextState = { ...value };
+    const house = (nextState.houseNumber || '').trim();
+    const street = (nextState.streetArea || '').trim();
+    const city = (nextState.city || '').trim();
+    if (!house || !street || !city) {
+      setLocStatus('');
+      setConfirmError('House / Flat / Building, Street / Area, and City are all required so the worker can find your exact address.');
+      return;
+    }
 
     // Auto-resolve manual address coordinates if user hasn't dropped a map pin yet
     if (typeof resolvedLat !== 'number' || typeof resolvedLng !== 'number') {
       setSearching(true);
       setLocStatus('Resolving map coordinates for your manual address...');
       try {
-        const query = formatStructuredAddress(value);
+        const query = formatStructuredAddress(nextState);
         const matches = await searchLocationAddress(query);
         if (matches.length > 0) {
           resolvedLat = matches[0].latitude;
@@ -257,8 +359,8 @@ export default function CustomerAddressSelector({ value, onChange }) {
 
     if (typeof resolvedLat !== 'number' || typeof resolvedLng !== 'number') {
       setLocStatus('');
-      setLocError(
-        'Could not auto-locate this address on the map. Please click once on the map above to drop your exact pin, then click Confirm Service Address.'
+      setConfirmError(
+        'Could not auto-locate this address on the map. Please click once on the Google Map below to drop your exact pin, then click Confirm Service Address.'
       );
       return;
     }
@@ -309,6 +411,65 @@ export default function CustomerAddressSelector({ value, onChange }) {
         )}
       </div>
 
+      {/* Quick 1-Tap Area / City Search (works even when PC has no GPS) */}
+      <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+        <div style={{ position: 'relative', flex: 1, minWidth: 0 }}>
+          <HiOutlineMagnifyingGlass
+            size={16}
+            style={{ position: 'absolute', left: '11px', top: '50%', transform: 'translateY(-50%)', color: '#64748b', pointerEvents: 'none' }}
+          />
+          <input
+            type="text"
+            className="input-field"
+            style={{ paddingLeft: '34px' }}
+            placeholder="Search your area or city (e.g. Bhavnagar, Kalvibid)"
+            value={quickQuery}
+            onChange={(e) => setQuickQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                handleQuickSearch();
+              }
+            }}
+          />
+        </div>
+        <button
+          type="button"
+          className="btn btn-outline btn-sm"
+          disabled={searching}
+          onClick={handleQuickSearch}
+          style={{ flexShrink: 0 }}
+        >
+          {searching ? 'Searching...' : 'Search'}
+        </button>
+      </div>
+
+      {searchResults.length > 0 && (
+        <div style={{ border: '1px solid #cbd5e1', borderRadius: '10px', maxHeight: '165px', overflowY: 'auto', background: '#fff' }}>
+          {searchResults.map((m, idx) => (
+            <button
+              key={idx}
+              type="button"
+              onClick={() => handleSelectSearchMatch(m)}
+              style={{
+                display: 'block',
+                width: '100%',
+                textAlign: 'left',
+                padding: '9px 12px',
+                background: '#fff',
+                border: 'none',
+                borderBottom: '1px solid #f1f5f9',
+                fontSize: '0.8rem',
+                color: '#0f172a',
+                cursor: 'pointer',
+              }}
+            >
+              {m.formattedAddress}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* Mode Switch + Option A GPS Button */}
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
         <button
@@ -320,7 +481,7 @@ export default function CustomerAddressSelector({ value, onChange }) {
             handleUseCurrentLocation();
           }}
         >
-          <HiOutlineMapPin /> {detecting ? 'Detecting GPS...' : 'Use Current Location'}
+          <HiOutlineMapPin /> {detecting ? 'Detecting Live GPS...' : 'Choose My Live Location'}
         </button>
         <button
           type="button"
@@ -372,11 +533,38 @@ export default function CustomerAddressSelector({ value, onChange }) {
         </div>
       )}
 
+      {/* Contact Name & Phone Number (Compulsory, editable if ordering for someone else) */}
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '8px', padding: '10px', borderRadius: '10px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+        <div>
+          <label style={{ fontSize: '0.76rem', fontWeight: 700, display: 'block', marginBottom: '3px' }}>
+            Contact Name *
+          </label>
+          <input
+            className="input-field"
+            placeholder="Full name for this service"
+            value={value.contactName || ''}
+            onChange={(e) => updateField('contactName', e.target.value)}
+          />
+        </div>
+        <div>
+          <label style={{ fontSize: '0.76rem', fontWeight: 700, display: 'block', marginBottom: '3px' }}>
+            Contact Phone Number *
+          </label>
+          <input
+            type="tel"
+            className="input-field"
+            placeholder="10-digit mobile number"
+            value={value.contactPhone || ''}
+            onChange={(e) => updateField('contactPhone', e.target.value)}
+          />
+        </div>
+      </div>
+
       {/* Structured Editable Address Fields */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px, 1fr))', gap: '8px' }}>
         <div>
           <label style={{ fontSize: '0.76rem', fontWeight: 700, display: 'block', marginBottom: '3px' }}>
-            House / Flat / Building
+            House / Flat / Building *
           </label>
           <input
             className="input-field"
@@ -455,31 +643,6 @@ export default function CustomerAddressSelector({ value, onChange }) {
         )}
       </div>
 
-      {searchResults.length > 0 && (
-        <div style={{ border: '1px solid #cbd5e1', borderRadius: '10px', maxHeight: '150px', overflowY: 'auto' }}>
-          {searchResults.map((m, idx) => (
-            <button
-              key={idx}
-              type="button"
-              onClick={() => handleSelectSearchMatch(m)}
-              style={{
-                display: 'block',
-                width: '100%',
-                textAlign: 'left',
-                padding: '8px 12px',
-                background: '#fff',
-                border: 'none',
-                borderBottom: '1px solid #f1f5f9',
-                fontSize: '0.8rem',
-                cursor: 'pointer',
-              }}
-            >
-              {m.formattedAddress}
-            </button>
-          ))}
-        </div>
-      )}
-
       {/* Interactive Map Pin Picker */}
       <div>
         <span style={{ fontSize: '0.75rem', color: 'var(--ink-3)', display: 'block', marginBottom: '4px' }}>
@@ -512,9 +675,9 @@ export default function CustomerAddressSelector({ value, onChange }) {
           <HiOutlineCheckCircle /> {searching ? 'Locating Address...' : value.confirmed ? 'Address Confirmed' : 'Confirm Service Address'}
         </button>
       </div>
-      {locError && (
+      {(confirmError || locError) && (
         <div style={{ fontSize: '0.78rem', color: '#b91c1c', fontWeight: 600 }}>
-          {locError}
+          {confirmError || locError}
         </div>
       )}
     </div>

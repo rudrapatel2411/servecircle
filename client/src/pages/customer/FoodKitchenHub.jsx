@@ -80,8 +80,8 @@ const FoodKitchenHub = () => {
 
  <div style={{
  display: 'grid',
- gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
- gap: '28px',
+ gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))',
+ gap: '24px',
  marginBottom: '40px'
  }}>
  
@@ -523,8 +523,8 @@ const FoodKitchenHub = () => {
 			</div>
 			<div style={{
 				display: 'grid',
-				gridTemplateColumns: 'repeat(auto-fit, minmax(320px, 1fr))',
-				gap: '24px'
+				gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))',
+				gap: '20px'
 			}}>
 				{/* BBQ & Grill Setup */}
 				<div style={{

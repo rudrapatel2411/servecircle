@@ -41,6 +41,8 @@ export function evaluateWorkerFastEligibility(params: {
     locationPermissionState?: string | null;
     presenceExpiresAt: Date | null;
     socketConnected: boolean;
+    cooldownUntil?: Date | null;
+    matchingPriorityPenalty?: number;
     user: { accountStatus: AccountStatus };
     approvedSkills: Array<{
       skillId: string;
@@ -72,6 +74,9 @@ export function evaluateWorkerFastEligibility(params: {
   }
   if (worker.isOccupied || worker.activeFastBookingId) {
     reasons.push('Worker is occupied with another active FAST booking');
+  }
+  if (worker.cooldownUntil && worker.cooldownUntil > now) {
+    reasons.push(`Worker is on cancellation cooldown until ${worker.cooldownUntil.toLocaleTimeString('en-IN')}`);
   }
 
   const freshPresence = Boolean(worker.presenceExpiresAt && worker.presenceExpiresAt > now);
@@ -146,6 +151,15 @@ export async function updateWorkerDutyStatus(params: {
 
   const config = await getMatchingConfig();
   const now = new Date();
+
+  if (params.dutyStatus === 'online' && profile.cooldownUntil && profile.cooldownUntil > now) {
+    const minsLeft = Math.max(1, Math.ceil((profile.cooldownUntil.getTime() - now.getTime()) / 60000));
+    throw new AppError(
+      403,
+      `You are on a temporary cancellation cooldown (${minsLeft} min remaining) due to post-arrival cancellation without OTP.`,
+      'WORKER_ON_COOLDOWN'
+    );
+  }
 
   if (
     params.locationPermissionState === 'denied' ||
@@ -464,6 +478,7 @@ export async function findEligibleAdvanceWorkers(
   }> = [];
 
   for (const w of candidates) {
+    if (w.cooldownUntil && w.cooldownUntil > new Date()) continue;
     if (w.leaves.length > 0) continue;
     if (w.assignedBookings.length > 0 || w.bookingRequests.length > 0) continue;
 

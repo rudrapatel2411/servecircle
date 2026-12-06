@@ -471,7 +471,7 @@ const WorkerSchedule = () => {
  Weekly Working Days & Shifts
  </h3>
  <p style={{ fontSize: '0.85rem', color: '#64748b', margin: '4px 0 0 0' }}>
- Select the days and daily hours you are available for customer visits (Saved to PostgreSQL).
+ Select the days and daily hours you are available for customer visits.
  </p>
  </div>
  <button
@@ -481,7 +481,7 @@ const WorkerSchedule = () => {
  onClick={() => saveSchedule()}
  style={{ fontSize: '0.85rem', padding: '8px 18px' }}
  >
- {savingSchedule ? 'Saving to Database...' : 'Save Shift Settings'}
+ {savingSchedule ? 'Saving...' : 'Save Shift Settings'}
  </button>
  </div>
 
