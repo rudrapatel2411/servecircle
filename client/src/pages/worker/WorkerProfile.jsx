@@ -274,7 +274,10 @@ const WorkerProfile = () => {
             <label className="form-label">Professional Bio</label>
             <textarea className="form-input" rows={3} value={form.bio} onChange={(e) => setForm({ ...form, bio: e.target.value })} placeholder="Describe your practical skills and tools..." />
           </div>
-          <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'flex-end' }}>
+          <div style={{ gridColumn: '1 / -1', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+            <Link to="/policies" className="btn btn-outline btn-sm">
+              Rules, Hygiene &amp; 5-Job Policy →
+            </Link>
             <button type="submit" disabled={saving} className="btn btn-primary">
               {saving ? 'Saving...' : 'Save Profile'}
             </button>

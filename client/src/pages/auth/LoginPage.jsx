@@ -529,6 +529,14 @@ const LoginPage = () => {
                 )}
               </div>
             </div>
+
+            <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid #e2e8f0', textAlign: 'center', fontSize: '0.76rem', color: '#64748b', lineHeight: 1.6 }}>
+              By continuing, you agree to ServeCircle&apos;s{' '}
+              <Link to="/policies" style={{ color: '#1d4ed8', fontWeight: 700, textDecoration: 'underline' }}>
+                Platform Rules, Hygiene, Safety &amp; Privacy Policy
+              </Link>
+              {' '}(including the mandatory 5-job Junior mentorship &amp; accident safety norms).
+            </div>
           </form>
         </section>
 

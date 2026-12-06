@@ -1140,6 +1140,15 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
  <span>Verify Worker</span>
  </button>
 
+ <Link
+ to="/policies"
+ className="dropdown-link"
+ onClick={() => setIsProfileOpen(false)}
+ >
+ <HiOutlineShieldCheck className="dropdown-link-icon" style={{ color: '#059669' }} />
+ <span>Rules, Hygiene &amp; Privacy</span>
+ </Link>
+
  {panel === 'customer' && (
  <>
  <Link

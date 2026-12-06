@@ -23,6 +23,7 @@ import LoginPage from './pages/auth/LoginPage';
 import RegisterPage from './pages/auth/RegisterPage';
 import WorkerRegister from './pages/auth/WorkerRegister';
 import ImpactDetail from './pages/ImpactDetail';
+import PoliciesPage from './pages/PoliciesPage';
 
 /* Customer */
 import CustomerDashboard from './pages/customer/CustomerDashboard';
@@ -235,9 +236,11 @@ function App() {
           <Route path="support" element={<B2BClientSupport />} />
         </Route>
 
-        {/* Public QR Code Verification Routes */}
+        {/* Public QR Code Verification & Platform Policies Routes */}
         <Route path="/verify-worker" element={<SecureWorkerVerification />} />
         <Route path="/verify/worker/:workerIdCode" element={<SecureWorkerVerification />} />
+        <Route path="/policies" element={<PoliciesPage />} />
+        <Route path="/privacy-policy" element={<PoliciesPage />} />
       </Routes>
       </ErrorBoundary>
     </BrowserRouter>
