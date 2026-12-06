@@ -856,7 +856,7 @@ workerRouter.post(
 const stageLocationSchema = z.object({
   latitude: z.number().min(-90).max(90).optional(),
   longitude: z.number().min(-180).max(180).optional(),
-  accuracyMeters: z.number().min(0).max(50000).optional(),
+  accuracyMeters: z.number().min(0).max(1000000).optional(),
 });
 
 workerRouter.post(
@@ -1248,7 +1248,7 @@ workerRouter.patch(
       isReadyToGo: z.boolean().optional(),
       latitude: z.number().min(-90).max(90).optional(),
       longitude: z.number().min(-180).max(180).optional(),
-      accuracyMeters: z.number().min(0).max(50000).optional(),
+      accuracyMeters: z.number().min(0).max(1000000).optional(),
       locationPermissionState: z.enum(['granted', 'denied', 'unavailable', 'prompt', 'unknown']).optional(),
     });
     const data = schema.parse(req.body);
@@ -1277,7 +1277,7 @@ workerRouter.post(
     const schema = z.object({
       latitude: z.number().min(-90).max(90).optional(),
       longitude: z.number().min(-180).max(180).optional(),
-      accuracyMeters: z.number().min(0).max(50000).optional(),
+      accuracyMeters: z.number().min(0).max(1000000).optional(),
       isReadyToGo: z.boolean().optional(),
       locationPermissionState: z.enum(['granted', 'denied', 'unavailable', 'prompt', 'unknown']).optional(),
     });
