@@ -436,14 +436,17 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
     setShowDutyMenu(false);
     try {
       let coords = {};
+      let isCoarseLocation = false;
       if (targetStatus === 'online' && panel === 'worker') {
         try {
           const loc = await getSmartBrowserLocation();
+          isCoarseLocation = typeof loc.accuracyMeters === 'number' && loc.accuracyMeters > 1000;
           coords = {
             latitude: loc.latitude,
             longitude: loc.longitude,
             accuracyMeters: loc.accuracyMeters,
             locationPermissionState: 'granted',
+            ...(isCoarseLocation ? { isReadyToGo: false } : {}),
           };
         } catch (geoErr) {
           const perm = geoErr?.permState || 'unavailable';
@@ -457,6 +460,14 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
         await updateDutyStatus(token, { dutyStatus: targetStatus, ...coords });
       }
       setDutyStatus(targetStatus);
+      if (targetStatus === 'online' && isCoarseLocation) {
+        pushLiveNotification({
+          title: 'Duty ON (ADVANCE & B2B Ready)',
+          message: 'Desktop/Wi-Fi location is coarse for instant FAST radar, so ADVANCE & B2B jobs are active.',
+          type: 'info',
+          read: false,
+        });
+      }
       const nextUser = {
         ...(workerSession?.user || session?.user || {}),
         dutyStatus: targetStatus,

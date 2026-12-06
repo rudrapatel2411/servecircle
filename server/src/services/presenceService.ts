@@ -195,20 +195,24 @@ export async function updateWorkerDutyStatus(params: {
     );
   }
 
+  const coarseAccuracy =
+    typeof params.accuracyMeters === 'number' &&
+    params.accuracyMeters > (config.maxLocationAccuracyM || 1000);
+
   if (
     params.dutyStatus === 'online' &&
-    typeof params.accuracyMeters === 'number' &&
-    params.accuracyMeters > (config.maxLocationAccuracyM || 1000)
+    coarseAccuracy &&
+    params.isReadyToGo !== false
   ) {
     throw new AppError(
       400,
-      `GPS accuracy (${Math.round(params.accuracyMeters)}m) is too coarse for FAST matching. Move to an open area or enable high-accuracy GPS.`,
+      `GPS accuracy (${Math.round(params.accuracyMeters!)}m) is too coarse for FAST matching. Move to an open area or enable high-accuracy GPS.`,
       'INACCURATE_LOCATION'
     );
   }
 
   const nextReadyToGo =
-    params.dutyStatus === 'online' ? (params.isReadyToGo ?? true) : false;
+    params.dutyStatus === 'online' ? (!coarseAccuracy && (params.isReadyToGo ?? true)) : false;
 
   const updated = await prisma.workerProfile.update({
     where: { id: profile.id },
