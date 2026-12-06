@@ -711,7 +711,7 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
             <span className="dash-duty-label" style={{
               fontSize: '0.78rem',
               fontWeight: 700,
-              color: dutyStatus === 'online' ? '#2B8663' : dutyStatus === 'paused' ? '#b45309' : 'var(--ink2)',
+              color: dutyStatus === 'online' ? '#1d4ed8' : dutyStatus === 'paused' ? '#b45309' : '#475569',
               letterSpacing: '0.01em',
               whiteSpace: 'nowrap',
             }}>
@@ -722,31 +722,42 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
               role="switch"
               aria-checked={dutyStatus === 'online'}
               aria-label={dutyStatus === 'online' ? 'Turn duty off' : 'Turn duty on'}
-              className={`sunken toggle ${dutyStatus === 'online' ? 'on' : ''}`}
+              className={`toggle ${dutyStatus === 'online' ? 'on' : ''}`}
               onClick={() => handleDutyToggle(dutyStatus === 'online' ? 'offline' : 'online')}
               disabled={dutyLoading}
               title="Click to toggle Online/Offline duty"
               style={{
-                width: '64px',
-                height: '34px',
+                position: 'relative',
+                width: '62px',
+                height: '32px',
+                borderRadius: '9999px',
+                border: dutyStatus === 'online' ? '1.5px solid #2563eb' : '1.5px solid #93c5fd',
                 opacity: dutyLoading ? 0.65 : 1,
-                background: dutyStatus === 'online' ? 'rgba(54, 160, 122, 0.16)' : 'rgba(255, 255, 255, 0.52)',
+                background: dutyStatus === 'online'
+                  ? 'linear-gradient(135deg, #3b82f6 0%, #1d4ed8 100%)'
+                  : '#eff6ff',
+                boxShadow: dutyStatus === 'online'
+                  ? '0 4px 14px rgba(37, 99, 235, 0.36), inset 0 1px 1px rgba(255,255,255,0.28)'
+                  : 'inset 0 2px 4px rgba(37, 99, 235, 0.12)',
               }}
             >
               <span
                 className="knob"
                 style={{
-                  width: '26px',
-                  height: '26px',
-                  top: '3px',
+                  position: 'absolute',
+                  display: 'block',
+                  width: '24px',
+                  height: '24px',
+                  top: '2.5px',
                   left: '3px',
-                  transform: dutyStatus === 'online' ? 'translateX(30px)' : 'translateX(0)',
+                  borderRadius: '50%',
+                  transform: dutyStatus === 'online' ? 'translateX(29px)' : 'translateX(0)',
                   background: dutyStatus === 'online'
-                    ? 'linear-gradient(135deg, #34d399, #059669)'
-                    : 'linear-gradient(135deg, #94a3b8, #64748b)',
+                    ? '#ffffff'
+                    : 'linear-gradient(135deg, #60a5fa 0%, #2563eb 100%)',
                   boxShadow: dutyStatus === 'online'
-                    ? '0 5px 12px rgba(5, 150, 105, 0.45), inset 0 1px 2px rgba(255,255,255,0.5)'
-                    : '0 4px 10px rgba(100, 116, 139, 0.35), inset 0 1px 2px rgba(255,255,255,0.5)',
+                    ? '0 3px 10px rgba(15, 23, 42, 0.25)'
+                    : '0 3px 10px rgba(37, 99, 235, 0.35)',
                 }}
               />
             </button>
