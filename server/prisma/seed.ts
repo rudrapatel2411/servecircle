@@ -824,7 +824,7 @@ async function main() {
     }
   }
 
-  // 9. Seed 2 Junior worker accounts per service in Home Repairs (6 services x 2 = 12 Juniors)
+  // 9. Seed 2 Junior worker accounts per skill across ALL 19 categories (82 skills x 2 = 164 Juniors)
   const homeRepairsJuniors = [
     { skillSlug: 'home-repairs--plumber', fullName: 'Rohan Parmar (Jr. Plumber 1)', email: 'plumber.jr1@gmail.com', phone: '9876503101', code: 'SC-W-2101', area: 'Satellite, Ahmedabad' },
     { skillSlug: 'home-repairs--plumber', fullName: 'Deepak Makwana (Jr. Plumber 2)', email: 'plumber.jr2@gmail.com', phone: '9876503102', code: 'SC-W-2102', area: 'Bopal, Ahmedabad' },
@@ -840,13 +840,67 @@ async function main() {
     { skillSlug: 'home-repairs--mason-construction', fullName: 'Jignesh Thakor (Jr. Mason 2)', email: 'mason.jr2@gmail.com', phone: '9876503112', code: 'SC-W-2112', area: 'Naroda, Ahmedabad' },
   ];
 
-  const homeRepairSkills = await prisma.serviceSkill.findMany({
-    where: { slug: { in: homeRepairsJuniors.map((j) => j.skillSlug) } },
+  const allSkills = await prisma.serviceSkill.findMany({
+    include: { category: true },
+    orderBy: [{ category: { sortOrder: 'asc' } }, { slug: 'asc' }],
   });
-  const homeRepairSkillBySlug = new Map(homeRepairSkills.map((s) => [s.slug, s]));
+  const skillBySlug = new Map(allSkills.map((s) => [s.slug, s]));
 
-  for (let i = 0; i < homeRepairsJuniors.length; i++) {
-    const jw = homeRepairsJuniors[i];
+  const firstNames = [
+    'Aarav', 'Vivaan', 'Karan', 'Darshan', 'Mehul', 'Yash', 'Parth', 'Hardik', 'Kunal', 'Manav',
+    'Sagar', 'Ankit', 'Nilesh', 'Tarun', 'Gaurav', 'Dev', 'Jay', 'Ronak', 'Hiren', 'Pratik',
+    'Amit', 'Ravi', 'Sumit', 'Pankaj', 'Neeraj', 'Vikas', 'Tushar', 'Mihir', 'Dharmesh', 'Krunal',
+  ];
+  const lastNames = [
+    'Patel', 'Shah', 'Desai', 'Mehta', 'Trivedi', 'Joshi', 'Chauhan', 'Raval', 'Modi', 'Bhatt',
+    'Zala', 'Vyas', 'Pandya', 'Soni', 'Gajjar', 'Mistry', 'Chavda', 'Dabhi', 'Bhatia',
+  ];
+  const ahmedabadAreas = [
+    'Satellite, Ahmedabad', 'Bopal, Ahmedabad', 'Vastrapur, Ahmedabad', 'Navrangpura, Ahmedabad',
+    'Prahlad Nagar, Ahmedabad', 'Thaltej, Ahmedabad', 'Gota, Ahmedabad', 'Bodakdev, Ahmedabad',
+    'Maninagar, Ahmedabad', 'Chandkheda, Ahmedabad', 'Nikol, Ahmedabad', 'Naroda, Ahmedabad',
+  ];
+
+  const usedEmailPrefixes = new Set(homeRepairsJuniors.map((j) => j.email.split('.jr')[0]));
+  const otherJuniors: Array<{ skillSlug: string; fullName: string; email: string; phone: string; code: string; area: string }> = [];
+  let seqNum = 2113;
+  let phoneSeq = 9876503113;
+
+  for (const sk of allSkills) {
+    if (sk.category.slug === 'home-repairs') continue;
+    const rawPart = (sk.slug.split('--')[1] || sk.slug).replace(/[^a-z0-9]/g, '');
+    let prefix = rawPart;
+    if (usedEmailPrefixes.has(prefix)) {
+      const catTag = sk.category.slug.replace(/[^a-z0-9]/g, '').slice(0, 6);
+      prefix = `${catTag}.${rawPart}`;
+    }
+    usedEmailPrefixes.add(prefix);
+
+    for (const num of [1, 2]) {
+      const idx = seqNum - 2113;
+      const fn = firstNames[(idx * 7 + num) % firstNames.length];
+      const ln = lastNames[(idx * 5 + num * 3) % lastNames.length];
+      const area = ahmedabadAreas[idx % ahmedabadAreas.length];
+      const code = `SC-W-${seqNum}`;
+      const phone = String(phoneSeq);
+      otherJuniors.push({
+        skillSlug: sk.slug,
+        fullName: `${fn} ${ln} (Jr. ${sk.name} ${num})`,
+        email: `${prefix}.jr${num}@gmail.com`,
+        phone,
+        code,
+        area,
+      });
+      seqNum++;
+      phoneSeq++;
+    }
+  }
+
+  const allJuniors = [...homeRepairsJuniors, ...otherJuniors];
+
+  for (let i = 0; i < allJuniors.length; i++) {
+    const jw = allJuniors[i];
+    const skill = skillBySlug.get(jw.skillSlug);
     const jrUser = await prisma.user.upsert({
       where: { email: jw.email },
       update: { fullName: jw.fullName, passwordHash: portalWorkerHash, role: UserRole.WORKER, accountStatus: AccountStatus.ACTIVE },
@@ -869,20 +923,19 @@ async function main() {
         workerCode: jw.code,
         city: 'Ahmedabad',
         address: jw.area,
-        bio: `${jw.fullName} — Junior Home Repairs Apprentice`,
+        bio: `${jw.fullName} — Junior ${skill?.category?.name || ''} Apprentice`,
         experienceBand: '1_2_years',
         yearsOfExperience: 2,
         profileCompleted: true,
         isApprovedWorker: true,
-        latitude: 23.018 + (i % 6) * 0.0045,
-        longitude: 72.525 + (i % 4) * 0.005,
+        latitude: 23.012 + (i % 9) * 0.0042,
+        longitude: 72.515 + (i % 7) * 0.0052,
         locationUpdatedAt: new Date(),
         qrToken: `SCQR-${jw.code}`,
         qrActive: true,
       },
     });
 
-    const skill = homeRepairSkillBySlug.get(jw.skillSlug);
     if (skill) {
       const jrApp = await prisma.workerSkillApplication.upsert({
         where: { workerProfileId_skillId: { workerProfileId: jrProfile.id, skillId: skill.id } },
@@ -907,7 +960,7 @@ async function main() {
           applicationId: jrApp.id,
           currentLevel: WorkerLevel.JUNIOR,
           approvalStatus: SkillApprovalStatus.ACTIVE,
-          supervisedJobsRequired: 3,
+          supervisedJobsRequired: 5,
           supervisedJobsCompleted: 0,
           trainingCompleted: true,
           approvedById: admin.id,

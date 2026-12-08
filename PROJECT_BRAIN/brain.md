@@ -133,6 +133,16 @@
 - Simplified Customer Emergency UX into a 1-step Express Emergency Dispatch modal directly inside `client/src/pages/customer/EmergencyHub.jsx` (auto-GPS + 1-click Saved Addresses + `Dial 112` + `Confirm & Send Directly to Admin Now` -> `/customer/live-tracking/:id`) and stripped long service/tier/workflow/FAST-vs-ADVANCE clutter from `ServiceBookingPage.jsx` when `isEmergencyMode === true`.
 - Added live 🚨 **Incoming Emergency Orders** banner on `client/src/pages/admin/AdminDashboard.jsx` (linking directly to `/admin/bookings?bookingId=<id>`) and auto-expanded pending emergency orders + related workers dispatch roster inside `AdminBookings.jsx` (verified with `vite build`).
 
+## Handoff Journal — 2 Junior Workers Per Skill Across All 19 Categories (164 Juniors)
+- Updated `server/prisma/seed.ts` to seed 2 approved `JUNIOR` worker accounts per skill across all **19 categories** and **82 skills** (`12` preserved Home Repairs Juniors + `152` Juniors across the other `18` categories = **164 total Juniors**, `SC-W-2101..SC-W-2264`, password `worker123`).
+- Raised `workerProfile.findMany` limit in `server/src/routes/adminRoutes.ts` (`GET /api/admin/bookings/:id`) from `150` to `500` so all Seniors and all 164 Juniors load in Admin rosters.
+- Exported `client/src/data/juniorWorkers.json` (164 accounts) and upgraded `client/src/pages/auth/LoginPage.jsx` with a **19-category Filter** inside the Worker -> Junior tab for 1-click autofill across every category.
+
+## Working Plan — B2B Service Photos & Price Engine
+1. Create `server/src/services/b2bCatalog.ts` (`35` canonical B2B SKUs across `8` categories + `calculateB2BPriceQuote` factoring Base Rate, Extra Crew, Engagement Tenure/AMC savings, Urgency, Night/Full-Day Shift, Active AMC 5% member discount, and 18% GST) and wire `/api/b2b/catalog`, `/api/b2b/price-quote`, and server-authoritative `createB2BWorkOrder` + `getCommercialConfig()` payout split in `b2bService.ts` / `b2bRoutes.ts`.
+2. Add B2B category + all 35 service photos in `client/src/utils/serviceImages.js`, add shared B2B pricing helper `client/src/utils/b2bPricing.js` + `b2bApi.js` helpers, and render service photos + live itemized Price Engine breakdowns in `B2BClientServices.jsx`, `B2BBooking.jsx`, and `B2BClientContracts.jsx`.
+3. Verify `tsc`, `vite build`, and live B2B Price Engine / Work Order API tests against PostgreSQL + Express.
+
 ## Verification — Responsive Mobile & Tablet Implementation
 - `npm --prefix client run build`: `vite build` transformed 650 modules (`207.99 kB` CSS, `2,841.49 kB` JS) and exited `0`.
 - Implemented shared `<DashboardLayout>` / `<DashboardNavbar>` / `<Sidebar>` drawer shell (`0–639px` slim 56px top bar + 5-item bottom nav with 11px labels + red Emergency accent + full-width search overlay + bottom-sheet notifications/profile + accessible off-canvas drawer with Esc/route/swipe/focus-trap/scroll-lock; `640–1023px` top nav + drawer; `1024–1279px` 240px sidebar; `>=1280px` desktop untouched), shared `CardGrid` + `ServiceCard` (2 cols phone, 3 cols tablet), `styles/responsive.css`, `100dvh`, `viewport-fit=cover`, z-index scale, `.sc-table-scroll` wrappers, and bottom-sheet modals.
@@ -321,3 +331,25 @@
 ### Handoff Journal — Platform Rules, Hygiene, Safety & Privacy Policy Page
 - Created `client/src/pages/PoliciesPage.jsx` covering Indian-market Rules, Junior 5-Job Mandatory Mentorship Rule (with Senior), Worker Hygiene & Conduct, Customer Etiquette & ₹199 Visiting Fee Policy, Accident/Injury & ₹10,000 HomeFixr Damage Cover, B2B Society Gate/GST norms, and India DPDP-aligned Privacy Policy.
 - Registered `/policies` and `/privacy-policy` in `client/src/App.jsx`, added footer link on `LoginPage.jsx`, added `Rules, Hygiene & Privacy` across all roles in `DashboardNavbar.jsx` profile menu, and linked in `WorkerProfile.jsx`.
+
+---
+
+### Handoff Journal — B2B Service Photos & Authoritative Price Engine
+- **Canonical Backend B2B Catalog & Price Engine (`server/src/services/b2bCatalog.ts`, `b2bService.ts`, `b2bRoutes.ts`)**:
+  - Added canonical catalog of all 8 B2B categories (`cleaning`, `pest`, `maintenance`, `ac`, `security`, `garden`, `common`, `waste`) and all 35 B2B rate-card SKUs (`c1..w3`) with explicit `baseRateInr`, `includedWorkers`, `perExtraWorkerInr`, `rateUnit` (`VISIT | MONTHLY | ANNUAL`), `durationLabel`, and `defaultCrewLabel`.
+  - Implemented `calculateB2BPriceQuote` accounting for base crew package, per-extra-worker increments, smaller-crew proportional floor (`>= 75%`), engagement tenure bundles (`MONTHLY_AMC` 4 visits w/ 15% savings, `QUARTERLY_AMC` 12 visits w/ 20% savings, monthly retainers w/ 10% quarterly savings), urgency surcharge (`HIGH_PRIORITY +15%`, `EMERGENCY +25%`), shift surcharge (`Night Shift +15%`, `Full Day +20%` on visit SKUs), 5% active org AMC member discount (`hasActiveAmc`), taxable floor (`>= ₹500`), and 18% GST.
+  - Added `GET /api/b2b/catalog` and `POST /api/b2b/price-quote` in `b2bRoutes.ts`; updated `createB2BWorkOrder` to ignore client-tampered `basePriceInr` and persist authoritative server-computed totals + `priceBreakdown`; updated `assignWorkersToWorkOrder` to read commission config via `getCommercialConfig()` instead of hardcoded `0.75`.
+- **Service Photos, Shared Client Utility & B2B Portal UI (`serviceImages.js`, `b2bPricing.js`, `b2bApi.js`, `B2BPages.css`, `B2BClientServices.jsx`, `B2BBooking.jsx`, `B2BClientContracts.jsx`)**:
+  - Added `B2B_CATEGORY_IMAGES` (all 8 categories) and `B2B_SERVICE_IMAGES` (all 35 `c1..w3` items) with `getB2BCategoryImage`, `getB2BServiceImage`, and `B2B_IMAGE_FALLBACK` in `client/src/utils/serviceImages.js`.
+  - Created shared `client/src/utils/b2bPricing.js` mirroring server formulas (`calculateB2BPriceQuote`, `calculateB2BContractQuote`) and added `fetchB2BCatalogApi` / `quoteB2BWorkOrderApi` in `client/src/utils/b2bApi.js`.
+  - Upgraded `B2BClientServices.jsx` with 16:9 photos + rate-unit/duration badges on all 8 category cards and 35 service cards, thumbnail header & live itemized breakdown synced with `/api/b2b/price-quote` inside the booking modal, and confirmation card photo + GST breakdown.
+  - Upgraded `B2BBooking.jsx` with grouped catalog service picker + custom scope mode (min ₹1,200 floor), live preview photo, urgency/engagement/shift selectors, and full itemized price breakdown, removing the raw editable price bypass.
+  - Upgraded `B2BClientContracts.jsx` contract request modal with live crew/category benchmark rate & monthly + GST commercial estimator.
+- **Verification**:
+  - `npm --prefix server run build` (`tsc`) exited `0`.
+  - `npm --prefix client run build` (`vite build`, 704 modules) exited `0`.
+  - Live HTTP E2E verification against `dist/app.js` + PostgreSQL (`b2b@gmail.com`) confirmed `8` categories, `35` services, `8` category photos, `35` service photos, exact client-server quote parity (`₹29,729` incl. 18% GST & 5% active AMC discount), tamper rejection when sending `basePriceInr: 1` (persisted authoritative `₹6,235` + `₹1,122` GST = `₹7,357`, cleaned up test record afterward), and live dev server on port `5000` returned `200` on `GET /api/b2b/catalog`.
+- **Dedicated Rate Card & Price Simulator Page (`B2BRateCard.jsx`, `B2BBooking.jsx`, `Sidebar.jsx`, `App.jsx`, `i18n/*`)**:
+  - Created `client/src/pages/b2b/B2BRateCard.jsx` (`/b2b/rate-card`) with interactive B2B Price Engine simulator (35 SKUs, crew stepper, engagement bundle pills, urgency/shift toggles, Active AMC `-5%` preview toggle synced with `/api/b2b/price-quote`) + searchable category-filtered 35-card photo catalog (`Simulate Price` / `Book Now`).
+  - Wired `/b2b/rate-card` and `/b2b/booking` into `Sidebar.jsx` (with `en.js`, `gu.js`, `hi.js` translations) and `App.jsx`, and upgraded `B2BBooking.jsx` to accept `route.state` pre-fills from the Rate Card Simulator.
+  - Re-verified `npm --prefix client run build` (`vite build`).

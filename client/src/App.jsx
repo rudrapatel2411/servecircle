@@ -105,6 +105,7 @@ import B2BInvoices from './pages/b2b/B2BInvoices';
 /* B2B Client Portal (Single Society/Building View) */
 import B2BClientDashboard from './pages/b2b/B2BClientDashboard';
 import B2BClientServices from './pages/b2b/B2BClientServices';
+import B2BRateCard from './pages/b2b/B2BRateCard';
 import B2BClientContracts from './pages/b2b/B2BClientContracts';
 import B2BClientLocations from './pages/b2b/B2BClientLocations';
 import B2BClientInvoices from './pages/b2b/B2BClientInvoices';
@@ -227,6 +228,7 @@ function App() {
         <Route path="/b2b" element={<DashboardLayout panel="b2b" />}>
           <Route index element={<B2BClientDashboard />} />
           <Route path="services" element={<B2BClientServices />} />
+          <Route path="rate-card" element={<B2BRateCard />} />
           <Route path="booking" element={<B2BBooking />} />
           <Route path="contracts" element={<B2BClientContracts />} />
           <Route path="locations" element={<B2BClientLocations />} />

@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { requestAuth, roleHome, saveSession } from '../../utils/authSession.js';
 import { setWorkerSession } from '../worker/workerApi.js';
 import LanguageToggle from '../../components/LanguageToggle';
+import JUNIOR_WORKER_OPTIONS from '../../data/juniorWorkers.json';
 import './AuthPages.css';
 
 // ── 5 Customer Accounts ─────────────────────────────────────────────
@@ -51,20 +52,14 @@ const WORKER_OPTIONS = [
   { num: 19, service: 'Events Hub', email: 'eventshub.worker@gmail.com', password: 'worker123' },
 ];
 
-const JUNIOR_WORKER_OPTIONS = [
-  { num: 1, name: 'Rohan Parmar', skill: 'Plumber', area: 'Satellite', email: 'plumber.jr1@gmail.com', password: 'worker123' },
-  { num: 2, name: 'Deepak Makwana', skill: 'Plumber', area: 'Bopal', email: 'plumber.jr2@gmail.com', password: 'worker123' },
-  { num: 3, name: 'Kishan Prajapati', skill: 'Electrician', area: 'Vastrapur', email: 'electrician.jr1@gmail.com', password: 'worker123' },
-  { num: 4, name: 'Harshil Rathod', skill: 'Electrician', area: 'Navrangpura', email: 'electrician.jr2@gmail.com', password: 'worker123' },
-  { num: 5, name: 'Nikhil Gohil', skill: 'AC Technician', area: 'Prahlad Nagar', email: 'ac.jr1@gmail.com', password: 'worker123' },
-  { num: 6, name: 'Chirag Jadeja', skill: 'AC Technician', area: 'Thaltej', email: 'ac.jr2@gmail.com', password: 'worker123' },
-  { num: 7, name: 'Mahesh Panchal', skill: 'Carpenter', area: 'Gota', email: 'carpenter.jr1@gmail.com', password: 'worker123' },
-  { num: 8, name: 'Prakash Suthar', skill: 'Carpenter', area: 'Bodakdev', email: 'carpenter.jr2@gmail.com', password: 'worker123' },
-  { num: 9, name: 'Sanjay Vaghela', skill: 'Painter', area: 'Maninagar', email: 'painter.jr1@gmail.com', password: 'worker123' },
-  { num: 10, name: 'Rakesh Baria', skill: 'Painter', area: 'Chandkheda', email: 'painter.jr2@gmail.com', password: 'worker123' },
-  { num: 11, name: 'Bhavesh Solanki', skill: 'Mason Construction', area: 'Nikol', email: 'mason.jr1@gmail.com', password: 'worker123' },
-  { num: 12, name: 'Jignesh Thakor', skill: 'Mason Construction', area: 'Naroda', email: 'mason.jr2@gmail.com', password: 'worker123' },
-];
+const JUNIOR_CATEGORIES = Array.from(
+  JUNIOR_WORKER_OPTIONS.reduce((map, j) => {
+    const prev = map.get(j.categorySlug) || { slug: j.categorySlug, name: j.categoryName, count: 0 };
+    prev.count += 1;
+    map.set(j.categorySlug, prev);
+    return map;
+  }, new Map()).values()
+);
 
 const ADMIN_OPTION = { name: 'Admin System', email: 'admin2@gmail.com', password: 'Admin@123' };
 const B2B_OPTION = { name: 'Green Valley Manager', email: 'b2b@gmail.com', password: 'B2B@123' };
@@ -83,9 +78,15 @@ const LoginPage = () => {
   const [password, setPassword] = useState(CUSTOMER_OPTIONS[0].password);
   const [showPassword, setShowPassword] = useState(false);
   const [workerTier, setWorkerTier] = useState('senior');
+  const [juniorCategoryFilter, setJuniorCategoryFilter] = useState('ALL');
   const [selectedWorkerId, setSelectedWorkerId] = useState(WORKER_OPTIONS[0].email);
   const [selectedJuniorWorkerId, setSelectedJuniorWorkerId] = useState(JUNIOR_WORKER_OPTIONS[0].email);
   const [selectedCustomerId, setSelectedCustomerId] = useState(CUSTOMER_OPTIONS[0].email);
+
+  const filteredJuniorWorkers =
+    juniorCategoryFilter === 'ALL'
+      ? JUNIOR_WORKER_OPTIONS
+      : JUNIOR_WORKER_OPTIONS.filter((j) => j.categorySlug === juniorCategoryFilter);
 
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -139,6 +140,22 @@ const LoginPage = () => {
     const item = list.find((w) => w.email === targetEmail) || list[0];
     setEmail(item.email);
     setPassword(item.password);
+  };
+
+  const handleJuniorCategoryChange = (catSlug) => {
+    setJuniorCategoryFilter(catSlug);
+    setWorkerTier('junior');
+    setError('');
+    const list =
+      catSlug === 'ALL'
+        ? JUNIOR_WORKER_OPTIONS
+        : JUNIOR_WORKER_OPTIONS.filter((j) => j.categorySlug === catSlug);
+    const first = list[0];
+    if (first) {
+      setSelectedJuniorWorkerId(first.email);
+      setEmail(first.email);
+      setPassword(first.password);
+    }
   };
 
   const handleWorkerOptionChange = (selectedEmail, tier = workerTier) => {
@@ -335,7 +352,9 @@ const LoginPage = () => {
                 <>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
                     <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--sc-dark-accent, #1E40AF)' }}>
-                      {workerTier === 'junior' ? 'Select Junior Worker (12 Home Repairs):' : 'Select Senior Worker (19 Services):'}
+                      {workerTier === 'junior'
+                        ? `Select Junior Worker (${JUNIOR_WORKER_OPTIONS.length} Across All 19 Categories):`
+                        : 'Select Senior Worker (19 Services):'}
                     </span>
                     <span style={{ fontSize: '0.72rem', color: 'var(--sc-text-secondary, #6B665C)', fontWeight: 600 }}>
                       Pass: <code style={{ color: 'var(--sc-primary-accent, #536D57)', fontWeight: 700 }}>worker123</code>
@@ -343,8 +362,8 @@ const LoginPage = () => {
                   </div>
                   <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', marginBottom: '8px' }}>
                     {[
-                      { id: 'senior', label: 'Senior Workers (19)' },
-                      { id: 'junior', label: 'Junior Workers (12)' },
+                      { id: 'senior', label: `Senior Workers (${WORKER_OPTIONS.length})` },
+                      { id: 'junior', label: `Junior Workers (${JUNIOR_WORKER_OPTIONS.length})` },
                     ].map((tierOption) => {
                       const active = workerTier === tierOption.id;
                       return (
@@ -369,13 +388,28 @@ const LoginPage = () => {
                       );
                     })}
                   </div>
+                  {workerTier === 'junior' && (
+                    <select
+                      className="input-field"
+                      value={juniorCategoryFilter}
+                      onChange={(e) => handleJuniorCategoryChange(e.target.value)}
+                      style={{ background: '#FFFFFF', fontWeight: 600, fontSize: '0.8rem', borderColor: 'var(--sc-surface-secondary, #E2E8F0)', borderRadius: '10px', marginBottom: '8px' }}
+                    >
+                      <option value="ALL">All Categories ({JUNIOR_WORKER_OPTIONS.length} Juniors)</option>
+                      {JUNIOR_CATEGORIES.map((c) => (
+                        <option key={c.slug} value={c.slug}>
+                          {c.name} ({c.count} Juniors)
+                        </option>
+                      ))}
+                    </select>
+                  )}
                   <select
                     className="input-field"
                     value={email}
                     onChange={(e) => handleWorkerOptionChange(e.target.value, workerTier)}
                     style={{ background: '#FFFFFF', fontWeight: 600, fontSize: '0.82rem', borderColor: 'var(--sc-surface-secondary, #E2E8F0)', borderRadius: '10px' }}
                   >
-                    {(workerTier === 'junior' ? JUNIOR_WORKER_OPTIONS : WORKER_OPTIONS).map((w) => (
+                    {(workerTier === 'junior' ? filteredJuniorWorkers : WORKER_OPTIONS).map((w) => (
                       <option key={w.email} value={w.email}>
                         {workerTier === 'junior'
                           ? `${w.num}. ${w.name} (${w.skill} · ${w.area}) — ${w.email}`
@@ -595,18 +629,20 @@ const LoginPage = () => {
           {role === 'worker' && (
             <div>
               <h2 className="auth-side-title">
-                {workerTier === 'junior' ? '12 Home Repairs Junior Workers' : '19 Senior Worker Services Network'}
+                {workerTier === 'junior'
+                  ? `${JUNIOR_WORKER_OPTIONS.length} Junior Workers (All 19 Categories)`
+                  : '19 Senior Worker Services Network'}
               </h2>
               <p style={{ fontSize: '0.82rem', color: 'var(--sc-text-secondary, #6B665C)', marginBottom: '10px' }}>
                 {workerTier === 'junior'
-                  ? 'Direct access for 12 Junior apprentice accounts (Password: '
+                  ? `Direct access for ${JUNIOR_WORKER_OPTIONS.length} Junior apprentice accounts across 82 skills (Password: `
                   : 'Direct access for all 19 Senior service domains (Password: '}
                 <code style={{ color: 'var(--sc-primary-accent, #536D57)', fontWeight: 800 }}>worker123</code>):
               </p>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '6px', marginBottom: '10px' }}>
                 {[
-                  { id: 'senior', label: 'Senior (19)' },
-                  { id: 'junior', label: 'Junior (12)' },
+                  { id: 'senior', label: `Senior (${WORKER_OPTIONS.length})` },
+                  { id: 'junior', label: `Junior (${JUNIOR_WORKER_OPTIONS.length})` },
                 ].map((tierOption) => {
                   const active = workerTier === tierOption.id;
                   return (
@@ -631,8 +667,23 @@ const LoginPage = () => {
                   );
                 })}
               </div>
-              <div style={{ maxHeight: '320px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px', paddingRight: '4px' }}>
-                {(workerTier === 'junior' ? JUNIOR_WORKER_OPTIONS : WORKER_OPTIONS).map((w) => {
+              {workerTier === 'junior' && (
+                <select
+                  className="input-field"
+                  value={juniorCategoryFilter}
+                  onChange={(e) => handleJuniorCategoryChange(e.target.value)}
+                  style={{ background: '#FFFFFF', fontWeight: 600, fontSize: '0.78rem', borderColor: 'var(--sc-surface-secondary, #E2E8F0)', borderRadius: '10px', marginBottom: '8px' }}
+                >
+                  <option value="ALL">All Categories ({JUNIOR_WORKER_OPTIONS.length})</option>
+                  {JUNIOR_CATEGORIES.map((c) => (
+                    <option key={c.slug} value={c.slug}>
+                      {c.name} ({c.count})
+                    </option>
+                  ))}
+                </select>
+              )}
+              <div style={{ maxHeight: '300px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px', paddingRight: '4px' }}>
+                {(workerTier === 'junior' ? filteredJuniorWorkers : WORKER_OPTIONS).map((w) => {
                   const active = email === w.email;
                   return (
                     <div

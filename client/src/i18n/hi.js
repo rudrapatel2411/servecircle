@@ -208,6 +208,8 @@ const hi = {
  teamMembers: 'टीम सदस्य',
  pendingInvoices: 'लंबित इनवॉइस',
  bookServices: 'सेवाएं बुक करें',
+ bulkBooking: 'बल्क वर्क ऑर्डर',
+ rateCard: 'रेट कार्ड और मूल्य',
  myContracts: 'मेरे कॉन्ट्रैक्ट',
  myBlocks: 'मेरे टावर/ब्लॉक',
  serviceHistory: 'सेवा इतिहास',

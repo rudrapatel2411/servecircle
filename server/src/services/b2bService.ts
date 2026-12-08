@@ -2,6 +2,15 @@ import { UserRole } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { emitToRoom } from './realtime.js';
+import {
+  B2B_CATEGORIES,
+  B2B_SERVICES,
+  calculateB2BPriceQuote,
+  findB2BCatalogService,
+  type B2BEngagementType,
+  type B2BUrgency,
+} from './b2bCatalog.js';
+import { getCommercialConfig } from './configService.js';
 
 function genCode(prefix: string): string {
   const rand = Math.floor(100000 + Math.random() * 900000);
@@ -320,10 +329,43 @@ export async function createB2BContractRequest(
   return contract;
 }
 
+export function getB2BCatalog() {
+  return {
+    categories: B2B_CATEGORIES,
+    services: B2B_SERVICES,
+  };
+}
+
+export async function quoteB2BWorkOrder(
+  userId: string,
+  input: {
+    serviceId?: string | null;
+    serviceName?: string | null;
+    categoryId?: string | null;
+    workersRequired: number;
+    engagementType: B2BEngagementType;
+    urgency: B2BUrgency;
+    timeSlot: string;
+    customBaseRateInr?: number;
+  }
+) {
+  const org = await ensureOrgForUser(userId);
+  const activeContracts = await prisma.b2BContract.count({
+    where: { organizationId: org.id, status: 'ACTIVE' },
+  });
+  const hasActiveAmc = activeContracts > 0;
+  const quote = calculateB2BPriceQuote({
+    ...input,
+    hasActiveAmc,
+  });
+  return { hasActiveAmc, quote };
+}
+
 export async function createB2BWorkOrder(
   userId: string,
   input: {
     locationId?: string | null;
+    serviceId?: string | null;
     serviceName: string;
     categoryId: string;
     categoryName: string;
@@ -340,14 +382,37 @@ export async function createB2BWorkOrder(
     timeSlot: string;
     urgency: 'ROUTINE' | 'HIGH_PRIORITY' | 'EMERGENCY';
     workersRequired: number;
-    basePriceInr: number;
+    basePriceInr?: number;
     accessInstructions?: string | null;
   }
 ) {
   const org = await ensureOrgForUser(userId);
-  const basePriceInr = Math.max(0, Math.round(input.basePriceInr));
-  const gstAmountInr = Math.round(basePriceInr * 0.18);
-  const totalAmountInr = basePriceInr + gstAmountInr;
+  const activeContracts = await prisma.b2BContract.count({
+    where: { organizationId: org.id, status: 'ACTIVE' },
+  });
+  const matchedService = findB2BCatalogService(input.serviceId, input.serviceName);
+  const matchedCat = B2B_CATEGORIES.find(
+    (c) => c.id === (matchedService?.categoryId || input.categoryId)
+  );
+
+  const quote = calculateB2BPriceQuote({
+    serviceId: matchedService?.id ?? input.serviceId ?? null,
+    serviceName: matchedService?.name ?? input.serviceName,
+    categoryId: matchedCat?.id ?? input.categoryId,
+    workersRequired: input.workersRequired,
+    engagementType: input.engagementType,
+    urgency: input.urgency,
+    timeSlot: input.timeSlot,
+    hasActiveAmc: activeContracts > 0,
+    customBaseRateInr: input.basePriceInr,
+  });
+
+  const resolvedServiceName = matchedService?.name ?? input.serviceName;
+  const resolvedCategoryId = matchedCat?.id ?? input.categoryId;
+  const resolvedCategoryName = matchedCat?.title ?? input.categoryName;
+  const basePriceInr = quote.taxableSubtotalInr;
+  const gstAmountInr = quote.gstAmountInr;
+  const totalAmountInr = quote.totalAmountInr;
 
   let contractId: string | null = null;
   let linkedContract = null;
@@ -356,11 +421,11 @@ export async function createB2BWorkOrder(
       data: {
         contractCode: genCode('AMC'),
         organizationId: org.id,
-        title: `${input.serviceName} (${input.engagementType.replace('_', ' ')})`,
-        categoryName: input.categoryName,
+        title: `${resolvedServiceName} (${input.engagementType.replace('_', ' ')})`,
+        categoryName: resolvedCategoryName,
         engagementType: input.engagementType,
         frequency: input.engagementType === 'QUARTERLY_AMC' ? 'Quarterly' : 'Monthly',
-        workersAllocated: input.workersRequired,
+        workersAllocated: quote.workersRequested,
         monthlyValueInr: totalAmountInr,
         startDate: input.executionDate,
         contactName: input.contactName,
@@ -378,9 +443,9 @@ export async function createB2BWorkOrder(
       organizationId: org.id,
       locationId: input.locationId || null,
       contractId,
-      serviceName: input.serviceName,
-      categoryId: input.categoryId,
-      categoryName: input.categoryName,
+      serviceName: resolvedServiceName,
+      categoryId: resolvedCategoryId,
+      categoryName: resolvedCategoryName,
       engagementType: input.engagementType,
       locationLabel: input.locationLabel,
       fullSiteAddress: input.fullSiteAddress,
@@ -393,7 +458,7 @@ export async function createB2BWorkOrder(
       executionDate: input.executionDate,
       timeSlot: input.timeSlot,
       urgency: input.urgency,
-      workersRequired: input.workersRequired,
+      workersRequired: quote.workersRequested,
       basePriceInr,
       gstAmountInr,
       totalAmountInr,
@@ -431,7 +496,7 @@ export async function createB2BWorkOrder(
     },
   });
 
-  return { workOrder, contract: linkedContract };
+  return { workOrder, contract: linkedContract, priceBreakdown: quote };
 }
 
 export async function payB2BInvoice(userId: string, invoiceId: string, paymentMethod: string) {
@@ -628,9 +693,11 @@ export async function assignWorkersToWorkOrder(
     throw new AppError(404, 'NO_VALID_WORKERS', 'No approved workers matched selection.');
   }
 
+  const commercialCfg = await getCommercialConfig();
+  const workerShareFactor = Math.max(0.5, 1 - (commercialCfg.defaultCommissionPct ?? 25) / 100);
   const perWorkerPayout = Math.max(
     199,
-    Math.round(((wo.basePriceInr || 1500) * 0.75) / workers.length)
+    Math.round(((wo.basePriceInr || 1500) * workerShareFactor) / workers.length)
   );
 
   await prisma.$transaction(async (tx) => {

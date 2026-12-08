@@ -8,6 +8,7 @@ import {
   HiOutlineUserGroup,
 } from 'react-icons/hi2';
 import { createB2BContractApi, fetchB2BClientOverview } from '../../utils/b2bApi';
+import { calculateB2BContractQuote } from '../../utils/b2bPricing';
 import { subscribeRealtimeEvent } from '../../utils/realtimeClient';
 import { SkeletonCardGrid } from '../../components/ui';
 import '../Dashboard.css';
@@ -27,19 +28,45 @@ const B2BClientContracts = () => {
   const [filter, setFilter] = useState('ALL');
   const [showModal, setShowModal] = useState(false);
   const [submitting, setSubmitting] = useState(false);
+  const [contractError, setContractError] = useState('');
+  const [customBudget, setCustomBudget] = useState(false);
   const [form, setForm] = useState({
     title: '',
     categoryName: 'Cleaning & Hygiene',
     engagementType: 'MONTHLY_AMC',
     frequency: 'Daily / Monthly',
     workersAllocated: 4,
-    monthlyValueInr: 25000,
+    monthlyValueInr: 27500,
     startDate: new Date().toISOString().split('T')[0],
     contactName: '',
     contactPhone: '',
     locationSummary: 'All Towers & Common Campus',
     slaTerms: '4-hour response SLA, daily attendance log',
   });
+
+  const contractQuote = calculateB2BContractQuote({
+    categoryName: form.categoryName,
+    workersAllocated: form.workersAllocated,
+    frequency: form.frequency,
+    engagementType: form.engagementType,
+    customMonthlyValueInr: customBudget ? form.monthlyValueInr : 0,
+  });
+
+  const updateContractScope = (patch) => {
+    setForm((prev) => {
+      const next = { ...prev, ...patch };
+      if (!customBudget) {
+        const q = calculateB2BContractQuote({
+          categoryName: next.categoryName,
+          workersAllocated: next.workersAllocated,
+          frequency: next.frequency,
+          engagementType: next.engagementType,
+        });
+        next.monthlyValueInr = q.netMonthlyInr;
+      }
+      return next;
+    });
+  };
 
   const loadContracts = useCallback(async () => {
     try {
@@ -67,12 +94,19 @@ const B2BClientContracts = () => {
 
   const handleCreate = async (e) => {
     e.preventDefault();
+    setContractError('');
     setSubmitting(true);
     try {
-      await createB2BContractApi(form);
+      await createB2BContractApi({
+        ...form,
+        monthlyValueInr: contractQuote.netMonthlyInr,
+      });
       setShowModal(false);
+      setCustomBudget(false);
       setForm((prev) => ({ ...prev, title: '' }));
       await loadContracts();
+    } catch (err) {
+      setContractError(err.message || 'Could not submit contract proposal.');
     } finally {
       setSubmitting(false);
     }
@@ -161,6 +195,11 @@ const B2BClientContracts = () => {
               <button type="button" className="b2b-modal-close" onClick={() => setShowModal(false)}><HiOutlineXMark /></button>
             </div>
             <form id="b2b-contract-form" onSubmit={handleCreate} className="b2b-modal-body">
+              {contractError && (
+                <div style={{ background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', borderRadius: '10px', padding: '10px 12px', fontSize: '0.84rem', fontWeight: 600, marginBottom: '12px' }}>
+                  {contractError}
+                </div>
+              )}
               <div className="b2b-form-grid">
                 <div className="input-group" style={{ gridColumn: '1 / -1' }}>
                   <label>Contract Title *</label>
@@ -168,29 +207,58 @@ const B2BClientContracts = () => {
                 </div>
                 <div className="input-group">
                   <label>Category *</label>
-                  <select value={form.categoryName} onChange={(e) => setForm({ ...form, categoryName: e.target.value })}>
+                  <select value={form.categoryName} onChange={(e) => updateContractScope({ categoryName: e.target.value })}>
                     <option value="Cleaning & Hygiene">Cleaning & Hygiene</option>
                     <option value="Pest & Vector Control">Pest & Vector Control</option>
                     <option value="Repairs & Maintenance">Repairs & Maintenance</option>
+                    <option value="AC & Chiller Plants">AC & Chiller Plants</option>
                     <option value="Garden & Landscaping">Garden & Landscaping</option>
                     <option value="Security & Automation">Security & Automation</option>
                   </select>
                 </div>
                 <div className="input-group">
                   <label>Contract Cycle</label>
-                  <select value={form.engagementType} onChange={(e) => setForm({ ...form, engagementType: e.target.value })}>
-                    <option value="MONTHLY_AMC">Monthly AMC</option>
-                    <option value="QUARTERLY_AMC">Quarterly AMC</option>
-                    <option value="ANNUAL_AMC">Annual AMC</option>
+                  <select value={form.engagementType} onChange={(e) => updateContractScope({ engagementType: e.target.value })}>
+                    <option value="MONTHLY_AMC">Monthly AMC (Standard)</option>
+                    <option value="QUARTERLY_AMC">Quarterly AMC (6% Off)</option>
+                    <option value="ANNUAL_AMC">Annual AMC (12% Off)</option>
                   </select>
                 </div>
                 <div className="input-group">
                   <label>Workers Required</label>
-                  <input type="number" min={1} max={100} value={form.workersAllocated} onChange={(e) => setForm({ ...form, workersAllocated: Number(e.target.value) || 1 })} />
+                  <input
+                    type="number"
+                    min={1}
+                    max={100}
+                    value={form.workersAllocated}
+                    onChange={(e) => updateContractScope({ workersAllocated: Math.max(1, Math.min(100, Number(e.target.value) || 1)) })}
+                  />
                 </div>
                 <div className="input-group">
-                  <label>Proposed Monthly Budget (₹)</label>
-                  <input type="number" min={0} value={form.monthlyValueInr} onChange={(e) => setForm({ ...form, monthlyValueInr: Number(e.target.value) || 0 })} />
+                  <label style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                    <span>Monthly Retainer (₹ excl. GST)</span>
+                    {customBudget && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setCustomBudget(false);
+                          updateContractScope({});
+                        }}
+                        style={{ background: 'none', border: 'none', color: '#2563eb', fontWeight: 700, fontSize: '0.72rem', cursor: 'pointer', padding: 0 }}
+                      >
+                        Reset to Benchmark
+                      </button>
+                    )}
+                  </label>
+                  <input
+                    type="number"
+                    min={3500}
+                    value={customBudget ? form.monthlyValueInr : contractQuote.netMonthlyInr}
+                    onChange={(e) => {
+                      setCustomBudget(true);
+                      setForm({ ...form, monthlyValueInr: Math.max(0, Number(e.target.value) || 0) });
+                    }}
+                  />
                 </div>
                 <div className="input-group">
                   <label>Contact Person *</label>
@@ -203,6 +271,26 @@ const B2BClientContracts = () => {
                 <div className="input-group" style={{ gridColumn: '1 / -1' }}>
                   <label>Towers / Coverage Scope *</label>
                   <input type="text" required value={form.locationSummary} onChange={(e) => setForm({ ...form, locationSummary: e.target.value })} />
+                </div>
+                <div className="b2b-price-breakdown">
+                  <div className="b2b-price-row">
+                    <span>Benchmark ({form.workersAllocated} crew · {form.categoryName})</span>
+                    <strong className="sc-tnum">₹{contractQuote.recommendedMonthlyExclGst.toLocaleString('en-IN')}/mo</strong>
+                  </div>
+                  {contractQuote.termDiscountInr > 0 && (
+                    <div className="b2b-price-row discount">
+                      <span>Long-Term AMC Rebate (-{contractQuote.termDiscountPct}%)</span>
+                      <span className="sc-tnum">-₹{contractQuote.termDiscountInr.toLocaleString('en-IN')}</span>
+                    </div>
+                  )}
+                  <div className="b2b-price-row">
+                    <span>Net Monthly Value + 18% GST</span>
+                    <span className="sc-tnum">₹{contractQuote.netMonthlyInr.toLocaleString('en-IN')} + ₹{contractQuote.gstInr.toLocaleString('en-IN')}</span>
+                  </div>
+                  <div className="b2b-price-total">
+                    <span>Est. Monthly Billing (incl. GST)</span>
+                    <span className="sc-tnum">₹{contractQuote.totalMonthlyWithGstInr.toLocaleString('en-IN')}/mo</span>
+                  </div>
                 </div>
               </div>
             </form>

@@ -9,8 +9,10 @@ import {
   createB2BWorkOrder,
   deleteB2BLocation,
   deleteB2BTeamMember,
+  getB2BCatalog,
   getB2BClientOverview,
   payB2BInvoice,
+  quoteB2BWorkOrder,
   updateB2BOrganizationProfile,
   upsertB2BLocation,
   upsertB2BTeamMember,
@@ -123,11 +125,35 @@ b2bRouter.post(
   })
 );
 
+b2bRouter.get('/catalog', (_req, res) => {
+  res.json(getB2BCatalog());
+});
+
+b2bRouter.post(
+  '/price-quote',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      serviceId: z.string().trim().max(40).optional().nullable(),
+      serviceName: z.string().trim().max(180).optional().nullable(),
+      categoryId: z.string().trim().max(80).optional().nullable(),
+      workersRequired: z.coerce.number().int().min(1).max(50).default(2),
+      engagementType: z.enum(['ONE_TIME', 'MONTHLY_AMC', 'QUARTERLY_AMC']).default('ONE_TIME'),
+      urgency: z.enum(['ROUTINE', 'HIGH_PRIORITY', 'EMERGENCY']).default('ROUTINE'),
+      timeSlot: z.string().trim().min(1).max(100).default('Morning (09:00 AM - 01:00 PM)'),
+      customBaseRateInr: z.coerce.number().min(0).max(10000000).optional(),
+    });
+    const data = schema.parse(req.body);
+    const result = await quoteB2BWorkOrder(req.auth!.userId, data);
+    res.json(result);
+  })
+);
+
 b2bRouter.post(
   '/work-orders',
   asyncHandler(async (req, res) => {
     const schema = z.object({
       locationId: z.string().optional().nullable(),
+      serviceId: z.string().trim().max(40).optional().nullable(),
       serviceName: z.string().trim().min(2).max(180),
       categoryId: z.string().trim().max(80).default('general'),
       categoryName: z.string().trim().max(120).default('Facility Operations'),
@@ -144,7 +170,7 @@ b2bRouter.post(
       timeSlot: z.string().trim().min(2).max(100),
       urgency: z.enum(['ROUTINE', 'HIGH_PRIORITY', 'EMERGENCY']).default('ROUTINE'),
       workersRequired: z.coerce.number().int().min(1).max(50).default(2),
-      basePriceInr: z.coerce.number().int().min(0).max(10000000).default(0),
+      basePriceInr: z.coerce.number().int().min(0).max(10000000).optional(),
       accessInstructions: z.string().trim().max(600).optional().nullable(),
     });
     const data = schema.parse(req.body);

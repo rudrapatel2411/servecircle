@@ -16,7 +16,17 @@ import {
   HiOutlinePhone,
 } from 'react-icons/hi2';
 import { MdOutlinePestControl, MdOutlineAcUnit, MdOutlinePark, MdOutlineRecycling } from 'react-icons/md';
-import { createB2BWorkOrderApi, fetchB2BClientOverview } from '../../utils/b2bApi';
+import { createB2BWorkOrderApi, fetchB2BCatalogApi, fetchB2BClientOverview, quoteB2BWorkOrderApi } from '../../utils/b2bApi';
+import {
+  B2B_SERVICES,
+  calculateB2BPriceQuote,
+  formatRateUnitSuffix,
+} from '../../utils/b2bPricing';
+import {
+  B2B_IMAGE_FALLBACK,
+  getB2BCategoryImage,
+  getB2BServiceImage,
+} from '../../utils/serviceImages';
 import '../Dashboard.css';
 import './B2BPages.css';
 
@@ -30,6 +40,9 @@ const B2BClientServices = () => {
   const [formError, setFormError] = useState('');
   const [locations, setLocations] = useState([]);
   const [orgProfile, setOrgProfile] = useState(null);
+  const [catalogServices, setCatalogServices] = useState(B2B_SERVICES);
+  const [hasActiveAmc, setHasActiveAmc] = useState(false);
+  const [serverQuote, setServerQuote] = useState(null);
 
   const [form, setForm] = useState({
     orgName: 'Green Valley Cooperative Housing Society',
@@ -51,12 +64,21 @@ const B2BClientServices = () => {
 
   useEffect(() => {
     let cancelled = false;
+    fetchB2BCatalogApi()
+      .then((res) => {
+        if (!cancelled && Array.isArray(res?.services) && res.services.length > 0) {
+          setCatalogServices(res.services);
+        }
+      })
+      .catch(() => {});
+
     fetchB2BClientOverview()
       .then((res) => {
         if (cancelled) return;
         const org = res.organization;
         setOrgProfile(org || null);
         setLocations(res.locations || []);
+        setHasActiveAmc((res.contracts || []).some((c) => c.status === 'ACTIVE'));
         if (org) {
           setForm((prev) => ({
             ...prev,
@@ -75,6 +97,38 @@ const B2BClientServices = () => {
     };
   }, []);
 
+  useEffect(() => {
+    if (!bookingModal) {
+      setServerQuote(null);
+      return undefined;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      quoteB2BWorkOrderApi({
+        serviceId: bookingModal.id,
+        serviceName: bookingModal.name,
+        categoryId: activeCategory || bookingModal.categoryId,
+        workersRequired: Number(form.workersRequired) || bookingModal.includedWorkers || 2,
+        engagementType: form.engagementType,
+        urgency: form.urgency,
+        timeSlot: form.timeSlot,
+      })
+        .then((res) => {
+          if (!cancelled && res?.quote) {
+            setServerQuote(res.quote);
+            if (typeof res.hasActiveAmc === 'boolean') {
+              setHasActiveAmc(res.hasActiveAmc);
+            }
+          }
+        })
+        .catch(() => {});
+    }, 150);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [bookingModal, activeCategory, form.workersRequired, form.engagementType, form.urgency, form.timeSlot]);
+
   const categories = [
     { id: 'cleaning', title: t('b2bClient.services.categories.cleaning', 'Cleaning & Hygiene'), desc: t('b2bClient.services.categories.cleaningDesc', 'Staircase, water tanks, basement parking & deep cleaning.'), icon: HiOutlineSparkles, color: '#3b82f6', mappedCategory: 'cleaning' },
     { id: 'pest', title: t('b2bClient.services.categories.pestControl', 'Pest & Vector Control'), desc: t('b2bClient.services.categories.pestControlDesc', 'Basement fogging, termite barriers & drain treatment.'), icon: MdOutlinePestControl, color: '#ef4444', mappedCategory: 'cleaning' },
@@ -86,80 +140,44 @@ const B2BClientServices = () => {
     { id: 'waste', title: t('b2bClient.services.categories.waste', 'Waste & E-Waste'), desc: t('b2bClient.services.categories.wasteDesc', 'Garbage chute descaling, compost pit & bulk hauling.'), icon: MdOutlineRecycling, color: '#14b8a6', mappedCategory: 'cleaning' },
   ];
 
-  const servicesData = {
-    cleaning: [
-      { id: 'c1', name: 'Lobby & Staircase High-Pressure Wash', price: 4500, time: '3-4 hrs', defaultCrew: '4 Workers' },
-      { id: 'c2', name: 'Basement Parking Machine Scrubbing', price: 6500, time: '4 hrs', defaultCrew: '4 Workers' },
-      { id: 'c3', name: 'Overhead & Underground Water Tank Disinfection', price: 8000, time: '1 day', defaultCrew: '5 Workers' },
-      { id: 'c4', name: 'Monthly Campus Hygiene AMC (All Towers)', price: 18000, time: 'Monthly AMC', defaultCrew: 'Dedicated Crew' },
-      { id: 'c5', name: 'Clubhouse & Multipurpose Hall Deep Clean', price: 5500, time: '5 hrs', defaultCrew: '4 Workers' },
-      { id: 'c6', name: 'Society Glass Facade & Window Wash', price: 7000, time: '6 hrs', defaultCrew: '3 Workers' },
-    ],
-    pest: [
-      { id: 'p1', name: 'Basement & Drain Fogging (Mosquito Larvicide)', price: 1800, time: '2 hrs', defaultCrew: '2 Workers' },
-      { id: 'p2', name: 'Cockroach & Rodent Control (Pillars & Shafts)', price: 2500, time: '3 hrs', defaultCrew: '3 Workers' },
-      { id: 'p3', name: 'Subterranean Termite Barrier Injections', price: 5500, time: '4 hrs', defaultCrew: '3 Workers' },
-      { id: 'p4', name: 'Garden Bed Pest & Ant Shield Treatment', price: 1500, time: '1 hr', defaultCrew: '2 Workers' },
-      { id: 'p5', name: 'Quarterly Full-Campus Disinfestation AMC', price: 12000, time: 'Annual AMC', defaultCrew: 'Specialist Crew' },
-    ],
-    maintenance: [
-      { id: 'm1', name: 'Plumbing Common Risers & Borewell Pump Check', price: 1200, time: '2 hrs', defaultCrew: '2 Technicians' },
-      { id: 'm2', name: 'Main Electrical Panel & Transformer Audit', price: 1800, time: '2 hrs', defaultCrew: '2 Technicians' },
-      { id: 'm3', name: 'Diesel Generator (DG Set) Load Test & Service', price: 2800, time: '3 hrs', defaultCrew: '2 Technicians' },
-      { id: 'm4', name: 'Fire Hydrant & Sprinkler Pump Pressure Test', price: 3500, time: '3 hrs', defaultCrew: '3 Technicians' },
-      { id: 'm5', name: 'Lift Mechanical & Safety Governor Audit', price: 4500, time: '4 hrs', defaultCrew: '2 Engineers' },
-    ],
-    ac: [
-      { id: 'a1', name: 'Clubhouse Central AC Plant Servicing', price: 4500, time: '4 hrs', defaultCrew: '2 HVAC Pros' },
-      { id: 'a2', name: 'Cassette & Split AC Preventive Maintenance', price: 1200, time: '1.5 hrs', defaultCrew: '2 Technicians' },
-      { id: 'a3', name: 'Air Duct Fogging & Odor Sanitization', price: 3500, time: '3 hrs', defaultCrew: '2 Technicians' },
-      { id: 'a4', name: 'Gym & Clubhouse Chiller Annual AMC', price: 45000, time: 'Annual AMC', defaultCrew: 'HVAC Team' },
-    ],
-    security: [
-      { id: 's1', name: 'CCTV Surveillance 32-Ch Wire & DVR Tuneup', price: 2200, time: '3 hrs', defaultCrew: '2 Techs' },
-      { id: 's2', name: 'Automatic Boom Barrier & RFID Sensor Repair', price: 1800, time: '2 hrs', defaultCrew: '2 Techs' },
-      { id: 's3', name: 'Society Intercom & EPABX Line Diagnosis', price: 1200, time: '2 hrs', defaultCrew: '2 Techs' },
-      { id: 's4', name: 'Trained Security Guard Deployment (Day/Night)', price: 18500, time: 'Monthly/Guard', defaultCrew: '1 Security Guard' },
-    ],
-    garden: [
-      { id: 'g1', name: 'Lawn Mowing & Turf De-Weeding (Central Garden)', price: 2500, time: '3 hrs', defaultCrew: '3 Malis' },
-      { id: 'g2', name: 'Boundary Tree Trimming & Hazard Branch Cut', price: 3500, time: '4 hrs', defaultCrew: '3 Workers' },
-      { id: 'g3', name: 'Drip Irrigation & Automated Sprinkler Setup', price: 4000, time: '5 hrs', defaultCrew: '2 Techs' },
-      { id: 'g4', name: 'Seasonal Flowering Bed Plantation & Manure', price: 4500, time: 'Full Day', defaultCrew: '4 Malis' },
-    ],
-    common: [
-      { id: 'ca1', name: 'Swimming Pool Vacuuming & Chemical Balancing', price: 3500, time: '3 hrs', defaultCrew: '2 Workers' },
-      { id: 'ca2', name: 'Rooftop Solar Panel Dust Wash & Output Check', price: 2500, time: '2.5 hrs', defaultCrew: '2 Workers' },
-      { id: 'ca3', name: 'Children Play Area Swing & Turf Safety Audit', price: 1500, time: '2 hrs', defaultCrew: '2 Techs' },
-      { id: 'ca4', name: 'Rainwater Harvesting Pit Desilting & Filter Wash', price: 5500, time: '4 hrs', defaultCrew: '3 Workers' },
-    ],
-    waste: [
-      { id: 'w1', name: 'Garbage Chute Steam Scrub & Enzyme Deodorizer', price: 4500, time: '3 hrs', defaultCrew: '3 Cleaners' },
-      { id: 'w2', name: 'Organic Waste Composter Bacterial Culture Refresh', price: 2800, time: '2 hrs', defaultCrew: '2 Workers' },
-      { id: 'w3', name: 'Bulk Society E-Waste & Scrap Disposal Haul', price: 1500, time: '2 hrs', defaultCrew: 'Truck + 2 Lifters' },
-    ],
-  };
+  const servicesByCategory = catalogServices.reduce((acc, svc) => {
+    if (!acc[svc.categoryId]) acc[svc.categoryId] = [];
+    acc[svc.categoryId].push(svc);
+    return acc;
+  }, {});
 
   const openModalForService = (svc) => {
-    const parsedWorkers = parseInt(String(svc.defaultCrew || '').match(/\d+/)?.[0] || '2', 10);
-    const isAmc = /AMC|Monthly/i.test(svc.time || svc.name);
+    const isAmc = svc.rateUnit === 'MONTHLY' || svc.rateUnit === 'ANNUAL';
     setFormError('');
+    setServerQuote(null);
     setForm((prev) => ({
       ...prev,
-      workersRequired: Math.max(1, Math.min(25, parsedWorkers)),
+      workersRequired: Math.max(1, Math.min(25, svc.includedWorkers || 2)),
       engagementType: isAmc ? 'MONTHLY_AMC' : 'ONE_TIME',
       locationLabel: prev.locationLabel || locations[0]?.name || 'All Towers & Common Campus',
     }));
     setBookingModal(svc);
   };
 
-  const computeSubtotal = () => {
-    if (!bookingModal) return 0;
-    const base = bookingModal.price || 2500;
-    const defaultNum = parseInt(String(bookingModal.defaultCrew || '').match(/\d+/)?.[0] || '2', 10) || 2;
-    const workers = Math.max(1, Number(form.workersRequired) || defaultNum);
-    return Math.round(base * (workers / defaultNum));
-  };
+  const clientQuote = bookingModal
+    ? calculateB2BPriceQuote({
+        serviceId: bookingModal.id,
+        serviceName: bookingModal.name,
+        workersRequired: form.workersRequired,
+        engagementType: form.engagementType,
+        urgency: form.urgency,
+        timeSlot: form.timeSlot,
+        hasActiveAmc,
+      })
+    : null;
+
+  const activeQuote =
+    serverQuote &&
+    serverQuote.serviceId === bookingModal?.id &&
+    serverQuote.workersRequested === Number(form.workersRequired) &&
+    serverQuote.engagementType === form.engagementType
+      ? serverQuote
+      : clientQuote;
 
   const handleBook = async (e) => {
     e.preventDefault();
@@ -177,13 +195,13 @@ const B2BClientServices = () => {
     setIsSubmitting(true);
     try {
       const activeCat = categories.find((c) => c.id === activeCategory);
-      const basePriceInr = computeSubtotal();
       const matchedLoc = locations.find((l) => l.name === form.locationLabel);
 
       const res = await createB2BWorkOrderApi({
         locationId: matchedLoc?.id || null,
+        serviceId: bookingModal.id,
         serviceName: bookingModal.name,
-        categoryId: activeCategory || 'general',
+        categoryId: activeCategory || bookingModal.categoryId || 'general',
         categoryName: activeCat?.title || 'Facility Operations',
         engagementType: form.engagementType,
         locationLabel: form.locationLabel,
@@ -197,12 +215,15 @@ const B2BClientServices = () => {
         executionDate: form.date,
         timeSlot: form.timeSlot,
         urgency: form.urgency,
-        workersRequired: Number(form.workersRequired) || 2,
-        basePriceInr,
+        workersRequired: Number(form.workersRequired) || bookingModal.includedWorkers || 2,
         accessInstructions: form.notes.trim() || null,
       });
 
-      setConfirmedModal(res.workOrder);
+      setConfirmedModal({
+        ...res.workOrder,
+        serviceId: bookingModal.id,
+        priceBreakdown: res.priceBreakdown || activeQuote,
+      });
       setBookingModal(null);
     } catch (err) {
       setFormError(err.message || 'Could not dispatch work order. Please check details and try again.');
@@ -211,10 +232,6 @@ const B2BClientServices = () => {
     }
   };
 
-  const subtotal = computeSubtotal();
-  const gstAmount = Math.round(subtotal * 0.18);
-  const grandTotal = subtotal + gstAmount;
-
   return (
     <div className="page-content">
       <div className="page-header">
@@ -222,36 +239,61 @@ const B2BClientServices = () => {
           <h1 className="page-title">{t('b2bClient.services.title', 'Society Work Orders & Services')}</h1>
           <p className="page-subtitle">{t('b2bClient.services.subtitle', 'Book campus-wide maintenance, facility operations & verified technician teams.')}</p>
         </div>
+        {hasActiveAmc && (
+          <span
+            style={{
+              background: '#dcfce7',
+              color: '#166534',
+              border: '1px solid #86efac',
+              borderRadius: '999px',
+              padding: '6px 14px',
+              fontSize: '0.78rem',
+              fontWeight: 800,
+              whiteSpace: 'nowrap',
+            }}
+          >
+            Active AMC Member · 5% Off Work Orders
+          </span>
+        )}
       </div>
 
       {!activeCategory ? (
         <div className="sc-auto-grid" style={{ marginTop: '16px' }}>
-          {categories.map((cat) => (
-            <div
-              key={cat.id}
-              className="b2b-card sc-smooth-zoom"
-              style={{
-                cursor: 'pointer',
-                textAlign: 'center',
-                borderTop: `4px solid ${cat.color}`,
-                display: 'flex',
-                flexDirection: 'column',
-                justifyContent: 'space-between',
-                padding: '26px 22px',
-              }}
-              onClick={() => setActiveCategory(cat.id)}
-            >
-              <div>
-                <cat.icon style={{ fontSize: '2.8rem', color: cat.color, margin: '0 auto 14px' }} />
-                <h3 style={{ fontSize: '1.12rem', color: '#0f172a', marginBottom: '8px' }}>{cat.title}</h3>
-                <p style={{ fontSize: '0.85rem', color: '#64748b', lineHeight: '1.5', margin: 0 }}>{cat.desc}</p>
+          {categories.map((cat) => {
+            const count = (servicesByCategory[cat.id] || []).length;
+            return (
+              <div
+                key={cat.id}
+                className="b2b-card b2b-cat-card sc-smooth-zoom"
+                style={{ borderTop: `4px solid ${cat.color}` }}
+                onClick={() => setActiveCategory(cat.id)}
+              >
+                <div className="b2b-cat-media">
+                  <img
+                    src={getB2BCategoryImage(cat.id)}
+                    alt={cat.title}
+                    loading="lazy"
+                    onError={(e) => { e.currentTarget.src = B2B_IMAGE_FALLBACK; }}
+                  />
+                  <div className="b2b-media-scrim" />
+                  <span className="b2b-media-badge-right">{count} Rate Cards</span>
+                  <div className="b2b-cat-icon-float" style={{ color: cat.color }}>
+                    <cat.icon />
+                  </div>
+                </div>
+                <div className="b2b-cat-body">
+                  <div>
+                    <h3 style={{ fontSize: '1.08rem', color: '#0f172a', margin: '0 0 6px' }}>{cat.title}</h3>
+                    <p style={{ fontSize: '0.84rem', color: '#64748b', lineHeight: '1.5', margin: 0 }}>{cat.desc}</p>
+                  </div>
+                  <div style={{ marginTop: '14px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', color: cat.color, fontWeight: 700, fontSize: '0.84rem' }}>
+                    <span>View Rate Card & Book</span>
+                    <HiOutlineArrowRight />
+                  </div>
+                </div>
               </div>
-              <div style={{ marginTop: '18px', display: 'flex', alignItems: 'center', justifyContent: 'center', gap: '6px', color: cat.color, fontWeight: 700, fontSize: '0.85rem' }}>
-                <span>View Rate Card & Book</span>
-                <HiOutlineArrowRight />
-              </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       ) : (
         <div>
@@ -265,32 +307,58 @@ const B2BClientServices = () => {
           </div>
 
           <div className="sc-auto-grid-wide">
-            {servicesData[activeCategory]?.map((svc) => (
-              <div key={svc.id} className="b2b-card" style={{ display: 'flex', flexDirection: 'column', justifyContent: 'space-between' }}>
-                <div>
-                  <h3 style={{ fontSize: '1.08rem', color: '#0f172a', marginBottom: '10px', lineHeight: 1.4 }}>{svc.name}</h3>
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px', marginBottom: '12px' }}>
-                    <span className="sc-tnum" style={{ fontSize: '1.45rem', fontWeight: 800, color: '#1e40af' }}>
-                      {svc.price > 0 ? `₹${svc.price.toLocaleString('en-IN')}` : 'Custom Quote'}
-                    </span>
-                    <span style={{ fontSize: '0.78rem', color: '#64748b', fontWeight: 600 }}>+ 18% GST</span>
-                  </div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '18px', fontSize: '0.78rem', color: '#475569' }}>
-                    <span style={{ background: '#f1f5f9', padding: '4px 10px', borderRadius: '999px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                      <HiOutlineClock /> {svc.time}
-                    </span>
-                    <span style={{ background: '#f1f5f9', padding: '4px 10px', borderRadius: '999px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                      <HiOutlineUserGroup /> {svc.defaultCrew}
-                    </span>
-                  </div>
+            {(servicesByCategory[activeCategory] || []).map((svc) => (
+              <div key={svc.id} className="b2b-card b2b-svc-card">
+                <div className="b2b-svc-media">
+                  <img
+                    src={getB2BServiceImage(svc, activeCategory)}
+                    alt={svc.name}
+                    loading="lazy"
+                    onError={(e) => { e.currentTarget.src = B2B_IMAGE_FALLBACK; }}
+                  />
+                  <div className="b2b-media-scrim" />
+                  <span className="b2b-media-badge">
+                    {svc.rateUnit === 'MONTHLY' ? 'Monthly Retainer' : svc.rateUnit === 'ANNUAL' ? 'Annual AMC' : 'Per Visit'}
+                  </span>
+                  <span className="b2b-media-badge-right">
+                    <HiOutlineClock style={{ verticalAlign: 'middle', marginRight: '4px' }} />
+                    {svc.durationLabel}
+                  </span>
                 </div>
-                <button
-                  className="btn btn-primary"
-                  style={{ width: '100%', padding: '11px', fontSize: '0.92rem', fontWeight: 700 }}
-                  onClick={() => openModalForService(svc)}
-                >
-                  Book & Send to Admin Dispatch
-                </button>
+                <div className="b2b-svc-body">
+                  <div>
+                    <h3 style={{ fontSize: '1.04rem', color: '#0f172a', margin: '0 0 8px', lineHeight: 1.38 }}>{svc.name}</h3>
+                    <div style={{ display: 'flex', alignItems: 'baseline', gap: '6px', marginBottom: '4px', flexWrap: 'wrap' }}>
+                      <span className="sc-tnum" style={{ fontSize: '1.42rem', fontWeight: 800, color: '#1e40af' }}>
+                        ₹{svc.baseRateInr.toLocaleString('en-IN')}
+                      </span>
+                      <span style={{ fontSize: '0.82rem', fontWeight: 700, color: '#475569' }}>
+                        {formatRateUnitSuffix(svc.rateUnit)}
+                      </span>
+                      <span style={{ fontSize: '0.74rem', color: '#64748b', fontWeight: 600 }}>+ 18% GST</span>
+                    </div>
+                    <div style={{ fontSize: '0.76rem', color: '#64748b', marginBottom: '12px' }}>
+                      Includes {svc.includedWorkers} crew · +₹{svc.perExtraWorkerInr.toLocaleString('en-IN')}/extra worker
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginBottom: '16px', fontSize: '0.78rem', color: '#475569' }}>
+                      <span style={{ background: '#f1f5f9', padding: '4px 10px', borderRadius: '999px', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
+                        <HiOutlineUserGroup /> {svc.defaultCrewLabel}
+                      </span>
+                      {hasActiveAmc && (
+                        <span style={{ background: '#dcfce7', color: '#166534', padding: '4px 10px', borderRadius: '999px', fontWeight: 700 }}>
+                          -5% AMC Rate
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    className="btn btn-primary"
+                    style={{ width: '100%', padding: '11px', fontSize: '0.92rem', fontWeight: 700 }}
+                    onClick={() => openModalForService(svc)}
+                  >
+                    Book & Send to Admin Dispatch
+                  </button>
+                </div>
               </div>
             ))}
           </div>
@@ -310,13 +378,21 @@ const B2BClientServices = () => {
         >
           <div className="b2b-modal-content">
             <div className="b2b-modal-header">
-              <div style={{ minWidth: 0 }}>
-                <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#2563eb', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                  B2B Work Order Dispatch
-                </span>
-                <h2 style={{ fontSize: '1.2rem', fontWeight: 800, color: '#0f172a', margin: '4px 0 0', lineHeight: 1.25 }}>
-                  {bookingModal.name}
-                </h2>
+              <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0 }}>
+                <img
+                  src={getB2BServiceImage(bookingModal, activeCategory)}
+                  alt={bookingModal.name}
+                  onError={(e) => { e.currentTarget.src = B2B_IMAGE_FALLBACK; }}
+                  style={{ width: '54px', height: '54px', borderRadius: '10px', objectFit: 'cover', flexShrink: 0, border: '1px solid #e2e8f0' }}
+                />
+                <div style={{ minWidth: 0 }}>
+                  <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#2563eb', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                    B2B Work Order Dispatch · {bookingModal.durationLabel}
+                  </span>
+                  <h2 style={{ fontSize: '1.15rem', fontWeight: 800, color: '#0f172a', margin: '3px 0 0', lineHeight: 1.25 }}>
+                    {bookingModal.name}
+                  </h2>
+                </div>
               </div>
               <button type="button" className="b2b-modal-close" onClick={() => setBookingModal(null)} aria-label="Close booking dialog">
                 <HiOutlineXMark />
@@ -442,13 +518,13 @@ const B2BClientServices = () => {
                     onChange={(e) => setForm({ ...form, engagementType: e.target.value })}
                   >
                     <option value="ONE_TIME">One-Time Work Order</option>
-                    <option value="MONTHLY_AMC">Monthly AMC Request</option>
-                    <option value="QUARTERLY_AMC">Quarterly AMC Request</option>
+                    <option value="MONTHLY_AMC">Monthly AMC (Save 15% on visits)</option>
+                    <option value="QUARTERLY_AMC">Quarterly AMC (Save 20% on visits)</option>
                   </select>
                 </div>
 
                 <div className="input-group">
-                  <label>Required Workers (Headcount) *</label>
+                  <label>Required Workers ({bookingModal.includedWorkers} included) *</label>
                   <input
                     type="number"
                     min={1}
@@ -478,8 +554,8 @@ const B2BClientServices = () => {
                     <option value="Morning (08:00 AM - 12:00 PM)">Morning (08:00 AM - 12:00 PM)</option>
                     <option value="Afternoon (01:00 PM - 05:00 PM)">Afternoon (01:00 PM - 05:00 PM)</option>
                     <option value="Evening (05:00 PM - 08:00 PM)">Evening (05:00 PM - 08:00 PM)</option>
-                    <option value="Full Day (09:00 AM - 06:00 PM)">Full Day (09:00 AM - 06:00 PM)</option>
-                    <option value="Night Shift (10:00 PM - 05:00 AM)">Night Shift (10:00 PM - 05:00 AM)</option>
+                    <option value="Full Day (09:00 AM - 06:00 PM)">Full Day (09:00 AM - 06:00 PM) +20%</option>
+                    <option value="Night Shift (10:00 PM - 05:00 AM)">Night Shift (10:00 PM - 05:00 AM) +15%</option>
                   </select>
                 </div>
 
@@ -490,8 +566,8 @@ const B2BClientServices = () => {
                     onChange={(e) => setForm({ ...form, urgency: e.target.value })}
                   >
                     <option value="ROUTINE">Scheduled Routine</option>
-                    <option value="HIGH_PRIORITY">High Priority (Within 4 hrs)</option>
-                    <option value="EMERGENCY">Emergency Breakdown</option>
+                    <option value="HIGH_PRIORITY">High Priority (Within 4 hrs · +15%)</option>
+                    <option value="EMERGENCY">Emergency Breakdown (+25%)</option>
                   </select>
                 </div>
 
@@ -505,32 +581,62 @@ const B2BClientServices = () => {
                   />
                 </div>
 
-                <div
-                  style={{
-                    gridColumn: '1 / -1',
-                    display: 'flex',
-                    flexWrap: 'wrap',
-                    justifyContent: 'space-between',
-                    alignItems: 'center',
-                    gap: '10px',
-                    padding: '12px 14px',
-                    background: '#eff6ff',
-                    border: '1px solid #bfdbfe',
-                    borderRadius: '12px',
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: '0.76rem', color: '#475569', fontWeight: 600 }}>
-                      Base: ₹{subtotal.toLocaleString('en-IN')} + 18% GST: ₹{gstAmount.toLocaleString('en-IN')}
+                {activeQuote && (
+                  <div className="b2b-price-breakdown">
+                    <div className="b2b-price-row">
+                      <span>Base Package ({activeQuote.includedWorkers} crew included)</span>
+                      <span className="sc-tnum">₹{activeQuote.basePackageInr.toLocaleString('en-IN')}</span>
                     </div>
-                    <div className="sc-tnum" style={{ fontSize: '1.25rem', fontWeight: 900, color: '#1e40af' }}>
-                      Total Payable: ₹{grandTotal.toLocaleString('en-IN')}
+                    {activeQuote.extraCrewInr > 0 && (
+                      <div className="b2b-price-row">
+                        <span>Extra Crew (+{activeQuote.extraWorkersCount} × ₹{activeQuote.perExtraWorkerInr.toLocaleString('en-IN')})</span>
+                        <span className="sc-tnum">+₹{activeQuote.extraCrewInr.toLocaleString('en-IN')}</span>
+                      </div>
+                    )}
+                    {activeQuote.workersRequested < activeQuote.includedWorkers && (
+                      <div className="b2b-price-row">
+                        <span>Reduced Crew Floor ({activeQuote.workersRequested}/{activeQuote.includedWorkers} crew · 75% min)</span>
+                        <span className="sc-tnum">₹{activeQuote.singleExecutionCostInr.toLocaleString('en-IN')}</span>
+                      </div>
+                    )}
+                    {activeQuote.engagementMultiplier !== 1 && (
+                      <div className="b2b-price-row discount">
+                        <span>{activeQuote.engagementNote}</span>
+                        <span className="sc-tnum">
+                          {activeQuote.tenureDiscountInr > 0 ? `Saved ₹${activeQuote.tenureDiscountInr.toLocaleString('en-IN')}` : `${activeQuote.engagementMultiplier}x`}
+                        </span>
+                      </div>
+                    )}
+                    {activeQuote.urgencySurchargeInr > 0 && (
+                      <div className="b2b-price-row surcharge">
+                        <span>Urgency Dispatch (+{activeQuote.urgencySurchargePct}%)</span>
+                        <span className="sc-tnum">+₹{activeQuote.urgencySurchargeInr.toLocaleString('en-IN')}</span>
+                      </div>
+                    )}
+                    {activeQuote.shiftSurchargeInr > 0 && (
+                      <div className="b2b-price-row surcharge">
+                        <span>Shift Surcharge (+{activeQuote.shiftSurchargePct}%)</span>
+                        <span className="sc-tnum">+₹{activeQuote.shiftSurchargeInr.toLocaleString('en-IN')}</span>
+                      </div>
+                    )}
+                    {activeQuote.amcMemberDiscountInr > 0 && (
+                      <div className="b2b-price-row discount">
+                        <span>Active AMC Org Discount (-{activeQuote.amcMemberDiscountPct}%)</span>
+                        <span className="sc-tnum">-₹{activeQuote.amcMemberDiscountInr.toLocaleString('en-IN')}</span>
+                      </div>
+                    )}
+                    <div className="b2b-price-row" style={{ borderTop: '1px solid #e2e8f0', paddingTop: '6px' }}>
+                      <span>Taxable Subtotal + {activeQuote.gstPct}% GST</span>
+                      <span className="sc-tnum">
+                        ₹{activeQuote.taxableSubtotalInr.toLocaleString('en-IN')} + ₹{activeQuote.gstAmountInr.toLocaleString('en-IN')}
+                      </span>
+                    </div>
+                    <div className="b2b-price-total">
+                      <span>Total Payable (Authoritative Quote)</span>
+                      <span className="sc-tnum">₹{activeQuote.totalAmountInr.toLocaleString('en-IN')}</span>
                     </div>
                   </div>
-                  <span style={{ fontSize: '0.74rem', fontWeight: 700, background: '#dcfce7', color: '#15803d', padding: '5px 10px', borderRadius: '999px' }}>
-                    Sent Directly to Admin Dispatch
-                  </span>
-                </div>
+                )}
               </div>
             </form>
 
@@ -562,18 +668,24 @@ const B2BClientServices = () => {
         <div className="b2b-modal-overlay" role="dialog" aria-modal="true" aria-label="Work order confirmation">
           <div className="b2b-modal-content" style={{ maxWidth: '480px', textAlign: 'center' }}>
             <div className="b2b-modal-body" style={{ padding: '26px 22px' }}>
+              <img
+                src={getB2BServiceImage(confirmedModal.serviceId || confirmedModal.categoryId, confirmedModal.categoryId)}
+                alt={confirmedModal.serviceName}
+                onError={(e) => { e.currentTarget.src = B2B_IMAGE_FALLBACK; }}
+                style={{ width: '100%', height: '132px', objectFit: 'cover', borderRadius: '12px', marginBottom: '14px' }}
+              />
               <div
                 style={{
-                  width: '62px',
-                  height: '62px',
+                  width: '54px',
+                  height: '54px',
                   borderRadius: '50%',
                   background: '#dcfce7',
                   color: '#16a34a',
                   display: 'flex',
                   alignItems: 'center',
                   justifyContent: 'center',
-                  fontSize: '2.2rem',
-                  margin: '0 auto 14px',
+                  fontSize: '2rem',
+                  margin: '0 auto 12px',
                 }}
               >
                 <HiOutlineCheckCircle />
@@ -602,6 +714,12 @@ const B2BClientServices = () => {
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
                   <span style={{ color: '#64748b' }}><HiOutlinePhone style={{ verticalAlign: 'middle' }} /> Site POC:</span>
                   <span>{confirmedModal.contactName} ({confirmedModal.contactPhone})</span>
+                </div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px' }}>
+                  <span style={{ color: '#64748b' }}>Subtotal + 18% GST:</span>
+                  <span className="sc-tnum">
+                    ₹{(confirmedModal.basePriceInr || 0).toLocaleString('en-IN')} + ₹{(confirmedModal.gstAmountInr || 0).toLocaleString('en-IN')}
+                  </span>
                 </div>
                 <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', paddingTop: '8px', borderTop: '1px dashed #cbd5e1' }}>
                   <span style={{ color: '#64748b' }}>Total (incl. 18% GST):</span>

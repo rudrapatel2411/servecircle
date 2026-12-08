@@ -208,6 +208,8 @@ const gu = {
  teamMembers: 'ટીમ સભ્યો',
  pendingInvoices: 'બાકી ઇન્વૉઇસ',
  bookServices: 'સેવાઓ બુક કરો',
+ bulkBooking: 'બલ્ક વર્ક ઓર્ડર',
+ rateCard: 'રેટ કાર્ડ અને કિંમત',
  myContracts: 'મારા કોન્ટ્રાક્ટ્સ',
  myBlocks: 'મારા ટાવર/બ્લોક',
  serviceHistory: 'સેવા ઇતિહાસ',

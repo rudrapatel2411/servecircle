@@ -1261,7 +1261,7 @@ adminRouter.get(
           include: { skill: { include: { category: { select: { id: true, name: true } } } } },
         },
       },
-      take: 150,
+      take: 500,
     });
 
     const requestByWorkerId = new Map(booking.workerRequests.map((r) => [r.workerProfileId, r]));

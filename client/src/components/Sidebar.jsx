@@ -91,6 +91,8 @@ const sidebarConfig = {
   b2b: [
     { path: '/b2b', icon: <HiOutlineHome />, labelKey: 'b2b.dashboard', end: true },
     { path: '/b2b/services', icon: <HiOutlineMagnifyingGlass />, labelKey: 'b2b.bookServices' },
+    { path: '/b2b/rate-card', icon: <HiOutlineBanknotes />, labelKey: 'b2b.rateCard', fallbackLabel: 'Rate Card & Pricing' },
+    { path: '/b2b/booking', icon: <HiOutlineClipboardDocumentList />, labelKey: 'b2b.bulkBooking', fallbackLabel: 'Bulk Work Order' },
     { path: '/b2b/contracts', icon: <HiOutlineDocumentText />, labelKey: 'b2b.myContracts' },
     { path: '/b2b/locations', icon: <HiOutlineMapPin />, labelKey: 'b2b.myBlocks' },
     { path: '/b2b/team', icon: <HiOutlineUserGroup />, labelKey: 'b2b.teamAccounts' },

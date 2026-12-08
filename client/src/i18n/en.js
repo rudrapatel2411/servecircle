@@ -209,6 +209,8 @@ const en = {
  teamMembers: 'Team Members',
  pendingInvoices: 'Pending Invoices',
  bookServices: 'Book Services',
+ bulkBooking: 'Bulk Work Order',
+ rateCard: 'Rate Card & Pricing',
  myContracts: 'My Contracts',
  myBlocks: 'My Towers & Blocks',
  serviceHistory: 'Service History',

@@ -1,6 +1,11 @@
 import { requestApi } from './authSession.js';
 
 // ── B2B Client Portal API ───────────────────────────────────────────────────
+export const fetchB2BCatalogApi = () => requestApi('/api/b2b/catalog');
+
+export const quoteB2BWorkOrderApi = (payload) =>
+  requestApi('/api/b2b/price-quote', { method: 'POST', body: payload });
+
 export const fetchB2BClientOverview = () => requestApi('/api/b2b/overview');
 
 export const updateB2BOrgProfile = (payload) =>
