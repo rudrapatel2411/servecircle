@@ -353,3 +353,55 @@
   - Created `client/src/pages/b2b/B2BRateCard.jsx` (`/b2b/rate-card`) with interactive B2B Price Engine simulator (35 SKUs, crew stepper, engagement bundle pills, urgency/shift toggles, Active AMC `-5%` preview toggle synced with `/api/b2b/price-quote`) + searchable category-filtered 35-card photo catalog (`Simulate Price` / `Book Now`).
   - Wired `/b2b/rate-card` and `/b2b/booking` into `Sidebar.jsx` (with `en.js`, `gu.js`, `hi.js` translations) and `App.jsx`, and upgraded `B2BBooking.jsx` to accept `route.state` pre-fills from the Rate Card Simulator.
   - Re-verified `npm --prefix client run build` (`vite build`).
+
+---
+
+### Working Plan — Interactive All-Buttons Overhaul for 7 Specialized Worker Operation Pages
+1. **Shared Hook & Toolbar (`client/src/pages/worker/useSpecializedJobs.js`, `SpecializedJobToolbar.jsx`)**:
+   - Fix `advanceStage` off-by-one bug (Stage 1 -> Stage 2 -> Stage 3 active -> Complete), wire live backend stage lifecycle (`EN_ROUTE -> ARRIVED -> verify-otp -> IN_PROGRESS -> COMPLETED`) + `PATCH /api/worker/bookings/:id/workflow` persistence, add `localStorage` persistence for preview jobs + checklists + `resetDemoJobs` + clickable stage stepper pills.
+   - Fix `toggleChecklist` so boolean `sent` flags (Pet daily video logs) and arrays (`students`, `passengers`, `timeline`, `transitWaypoints`, `menuItems`, `inventoryList`, `vehicleRoster`) update cleanly.
+   - Add `SpecializedJobToolbar.jsx` for live Start OTP entry/verification, proof upload (`BEFORE_SERVICE`/`AFTER_SERVICE`), and Demo Reset/Reopen controls.
+2. **Fix Checklist Double-Fire & Upgrade All 7 Pages**:
+   - Remove duplicate `onClick` on `<label>` wrapping `<input type="checkbox">` across all 7 files (`WorkerTravel.jsx`, `WorkerFood.jsx`, `WorkerPetServices.jsx`, `WorkerHealthWellness.jsx`, `WorkerSocietyManagement.jsx`, `WorkerRelocation.jsx`, `WorkerEvents.jsx`) so every checkbox toggles reliably in 1 click.
+   - Make every domain panel interactive (`School Commute` batch/individual student boarding, `Airport` placard highlight, `Outstation` editable odometer + halts, `Carpool` passenger boarding, `Food` menu batch ready + cake confirmation, `Pet` daily WhatsApp video log upload + care notes, `Health` editable BP/Pulse/SpO2/Temp vitals logger, `Society` MyGate Check-In + Parking bay wash batch toggle, `Relocation` clickable highway waypoints + editable scrap weights + UPI salvage confirmation, `Events` clickable Run-of-Show cue timeline progression).
+3. **Verification**:
+   - Verify `npm --prefix client run build`, `npm --prefix server run build`, live interactive DOM verification across all 7 routes, and update Handoff Journal.
+
+### Handoff Journal — All 7 Specialized Worker Operation Pages Interactive
+- **Core Hook & Live Sync (`client/src/pages/worker/useSpecializedJobs.js`, `SpecializedJobToolbar.jsx`)**:
+  - Fixed `advanceStage` Stage 2 -> Stage 3 premature completion bug, wired live backend progression (`EN_ROUTE -> ARRIVED -> verify-otp -> COMPLETED`) and `PATCH /api/worker/bookings/:id/workflow` state sync, stabilized `categoryAliases` / `defaultJobs` / `normalizeIncomingBooking` refs so `syncJobs` never loops on state changes, and added `localStorage` persistence + `jumpToStage` + `reopenJob` + `resetDemoJobs`.
+  - Fixed `toggleChecklist` so boolean `sent` flags (`dailyLogs`), `done` (`menuItems`), `packed` (`inventoryList`), `washed` (`vehicleRoster`), and status cycles (`students`, `passengers`, `transitWaypoints`, `timeline`) toggle properly.
+  - Added `<SpecializedJobToolbar />` providing Start OTP input/verify, Before/After proof photo upload, and `Reopen Job` / `Reset Preview` actions.
+- **All 7 Domain Pages (`WorkerTravel.jsx`, `WorkerFood.jsx`, `WorkerPetServices.jsx`, `WorkerHealthWellness.jsx`, `WorkerSocietyManagement.jsx`, `WorkerRelocation.jsx`, `WorkerEvents.jsx`)**:
+  - Removed double-fire `onClick` on `<label>` wrapping checkboxes across all 7 pages, wired `onChange` directly on `<input type="checkbox">`, made all 3-stage stepper pills clickable, fixed empty-tab reset buttons, and added domain controls (`Advance All Students`, clickable airport placard/gate standby, editable odometer & clickable halts, luxury walk-around confirmation, clickable carpool riders, `Mark All Ready` menu dishes, cake cold-box seal, chimney airflow signoff, `Send Video` / `Send All Pending` + custom care log input, editable BP/Pulse/SpO2/Temp vitals & `Save Vitals Reading`, `Verify Gate Check-In` & `Mark All Cleaned`, `Mark All Packed`, clickable highway waypoints, +/- scrap weights, `Advance Next Cue` & clickable cues).
+- **Verification**:
+  - `npm --prefix client run build` (`vite build`) passed cleanly.
+  - Headless Chrome CDP E2E interactive audit against `http://localhost:5173` + live API passed **7/7 pages** (`/worker/travel-commute`, `/worker/food-kitchen`, `/worker/pet-services`, `/worker/health-wellness`, `/worker/society-management`, `/worker/relocation`, `/worker/events`) verifying 1-click checkbox toggling, full 3-stage progression + completion + reopen, domain-specific button actions (`Send Video` -> `Sent ✓`, `Verify Gate Check-In`, `Save Vitals Reading`, etc.), `0px` horizontal overflow, and `0` runtime console exceptions.
+
+---
+
+### Working Plan — Senior-to-Junior Live Companion Selection & Dispatch Workflow
+1. **Backend Discovery, Assignment & Junior Ack (`server/src/services/executionService.ts`, `server/src/routes/workerRoutes.ts`)**:
+   - Add `listAvailableJuniorsForBooking(seniorUserId, bookingId)`: returns Juniors holding an `ACTIVE` `JUNIOR` approval for the booking's `requiredSkillId` (sorted: `ONLINE & Free` first, then `Busy`, then `OFFLINE`), including live distance, supervised job progress, phone, and current paired state.
+   - Add `seniorPairJuniorToBooking({ seniorUserId, bookingId, juniorWorkerProfileId, mentorNote })` & `seniorUnpairJuniorFromBooking`: validates Senior ownership & booking status (`ACCEPTED..IN_PROGRESS`), verifies Junior holds `ACTIVE JUNIOR` for exact skill + is `ONLINE` and free (`!isOccupied` and no other active supervised booking), updates `Booking.supervisedJuniorId` & `workflowState.juniorCompanion`, and emits `booking:junior_assigned` Socket.IO + DB Notification with Senior details, address, work scope, schedule, and mentor note.
+   - Add `acknowledgeSupervisedBooking({ juniorUserId, bookingId, ackStatus })`: lets assigned Junior mark `ACKNOWLEDGED` / `WITH_SENIOR` and notifies the Senior via Socket.IO (`booking:junior_acknowledged`) + DB Notification.
+   - Enrich `GET /api/worker/jobs` so Seniors see `supervisedJunior` details on active bookings and Juniors see full Mentor Senior details, address/area, problem description, requirements, schedule, and mentor briefing in `supervisedJobs`.
+2. **Frontend API, Alerts & Worker UI (`workerApi.js`, `realtimeClient.js`, `WorkerFastPopupOverlay.jsx`, `WorkerJobs.jsx`, `WorkerDashboard.jsx`)**:
+   - Add Junior pairing/ack API helpers + Socket.IO notification triggers for `booking:junior_assigned` & `booking:junior_acknowledged`.
+   - Senior `WorkerJobs.jsx`: On active bookings, add **"Junior Companion Pairing"** panel displaying **On-Duty & Free Juniors** (plus Busy/Offline status), editable Meetup/Scope Instructions (`mentorNote`), 1-click **"Assign & Send Briefing to Junior"**, and live acknowledgement badge + call link; also preview available free Juniors count on Incoming Requests.
+   - Junior `WorkerJobs.jsx` (`supervised` default tab for Junior accounts) & `WorkerDashboard.jsx`: Display full Dispatch Briefing Card (Senior Mentor name & Call CTA, Service, Work Description & Requirements, Site Location/Area, Schedule, Mentor Instructions) + interactive `"Confirm & Ready to Accompany"` / `"Joined Senior on Site"` buttons.
+3. **Verification**:
+   - Run `npm --prefix server run build` (`tsc`), `npm --prefix client run build` (`vite build`), and a live Express + PostgreSQL + Socket.IO E2E verification script (Senior checks available On-Duty Juniors -> selects Online Free Junior with mentor note -> Junior receives `supervisedJobs` briefing & acknowledges -> Job completes -> Junior `supervisedJobsCompleted` increments cleanly -> restore seeded DB state).
+
+### Handoff Journal — Senior-to-Junior Live Companion Selection & Dispatch Workflow
+- **Backend Discovery, Assignment & Acknowledgment (`server/src/services/executionService.ts`, `server/src/routes/workerRoutes.ts`)**:
+  - Added `listAvailableJuniorsForBooking`, `seniorPairJuniorToBooking`, `seniorRemoveJuniorFromBooking`, and `acknowledgeSupervisedBooking` wired to `GET /api/worker/bookings/:id/available-juniors`, `POST/DELETE /api/worker/bookings/:id/pair-junior`, and `POST /api/worker/supervised-jobs/:id/acknowledge`.
+  - Sorted Juniors holding an `ACTIVE JUNIOR` approval for the job's exact skill by `ONLINE_FREE` (`dutyStatus === 'online'` & `!isOccupied` & no conflicting active supervised booking), then `ONLINE_BUSY`, then `OFFLINE`, enforcing `409 JUNIOR_OFFLINE` / `409 JUNIOR_BUSY` on stale selection.
+  - Enriched `GET /api/worker/jobs` with `supervisedJunior` on Senior's active bookings and complete dispatch briefing (`assignedWorker`, phone, address/area, schedule, work scope, `workflowState.juniorCompanion.mentorNote` & `juniorAckStatus`) in Junior's `supervisedJobs`, plus real-time `booking:junior_assigned` and `booking:junior_acknowledged` Socket.IO + DB notifications.
+- **Frontend API, Real-Time Alerts & Senior/Junior UI (`workerApi.js`, `realtimeClient.js`, `WorkerFastPopupOverlay.jsx`, `SeniorJuniorCompanionPanel.jsx`, `WorkerJobs.jsx`, `WorkerDashboard.jsx`)**:
+  - Created `client/src/components/SeniorJuniorCompanionPanel.jsx` embedded on Senior's active bookings in `WorkerJobs.jsx` displaying On-Duty & Free Juniors, Busy/Off-Duty status transparency, editable meetup/work instructions (`mentorNote`), Assign/Remove controls, live Ack pill, and Junior Call link.
+  - Updated Junior's default tab in `WorkerJobs.jsx` (`supervised` for Junior accounts) + `WorkerDashboard.jsx` quick shortcut (`Open Supervised Jobs`) and upgraded `Supervised Jobs` cards with Senior Mentor contact, site address, schedule, work scope, Senior instructions box, and `Confirm & Ready to Accompany` / `Mark Joined with Senior` buttons.
+- **Verification**:
+  - `npm --prefix server run build` (`tsc`) passed (`exit code 0`).
+  - `npm --prefix client run build` (`vite build`, 707 modules) passed (`exit code 0`).
+  - Live E2E test against `server/dist/app.js` + PostgreSQL (`homerepairs.worker@gmail.com` + seeded `AC Technician` Juniors) verified: `available-juniors` returned `ONLINE_FREE` + `OFFLINE`, pairing offline Junior rejected (`409`), pairing `SC-W-2106` stored `supervisedJuniorId` + `mentorNote`, Junior received full briefing in `/api/worker/jobs`, and `acknowledge` set `juniorAckStatus: 'ACKNOWLEDGED'` (synthetic booking & worker states restored cleanly).

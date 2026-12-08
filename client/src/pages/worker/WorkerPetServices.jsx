@@ -15,6 +15,7 @@ import {
   HiOutlineXMark
 } from 'react-icons/hi2';
 import WorkerDutySwitch from '../../components/WorkerDutySwitch';
+import SpecializedJobToolbar from './SpecializedJobToolbar';
 import { useWorkerAuth } from './useWorkerAuth';
 import { useSpecializedJobs } from './useSpecializedJobs';
 import '../Dashboard.css';
@@ -234,15 +235,21 @@ const FILTER_TABS = [
 const WorkerPetServices = () => {
   const { dutyStatus, updateDuty } = useWorkerAuth();
   const [selectedTab, setSelectedTab] = useState('all');
+  const [activityNote, setActivityNote] = useState('');
 
   const {
     jobs,
     selectedJobId,
     setSelectedJobId,
-    currentJob: activeSpecializedJob,
+    busyJobId,
+    mutateJob,
     handleJobAction,
     advanceStage,
+    jumpToStage,
+    verifyOtpAndStart,
+    uploadQuickProof,
     toggleChecklist,
+    resetDemoJobs,
     toastMsg,
   } = useSpecializedJobs({
     category: 'Pet Services',
@@ -256,6 +263,35 @@ const WorkerPetServices = () => {
 
   const toggleCheck = (jobId, key) => toggleChecklist(jobId, 'serviceChecklist', key);
   const toggleVideoLog = (jobId, idx) => toggleChecklist(jobId, 'dailyLogs', idx);
+
+  const sendAllPendingVideos = (jobId) => {
+    mutateJob(
+      jobId,
+      (j) => ({
+        ...j,
+        dailyLogs: (j.dailyLogs || []).map((l) => ({ ...l, sent: true, status: 'Sent to Parent ✓' })),
+      }),
+      'All pending WhatsApp video updates sent!'
+    );
+  };
+
+  const addCustomActivityLog = (jobId) => {
+    const clean = activityNote.trim();
+    if (!clean) return;
+    const nowTime = new Date().toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' });
+    mutateJob(
+      jobId,
+      (j) => ({
+        ...j,
+        dailyLogs: [
+          ...(j.dailyLogs || []),
+          { time: nowTime, task: clean, status: 'Sent to Parent ✓', sent: true },
+        ],
+      }),
+      'Care update logged & shared with Pet Parent!'
+    );
+    setActivityNote('');
+  };
 
   return (
     <div className="worker-page">
@@ -478,11 +514,13 @@ const WorkerPetServices = () => {
                   </button>
                 ) : (
                   <button
+                    disabled={busyJobId === currentJob.id}
                     onClick={() => advanceStage(currentJob.id)}
                     style={{
                       display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 18px',
                       borderRadius: '10px', background: currentJob.currentStage === 3 ? '#16a34a' : '#db2777',
-                      color: '#fff', border: 'none', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer'
+                      color: '#fff', border: 'none', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer',
+                      opacity: busyJobId === currentJob.id ? 0.65 : 1
                     }}
                   >
                     <span>{currentJob.currentStage === 3 ? 'Finish & Complete Order' : 'Next Stage'}</span>
@@ -492,18 +530,30 @@ const WorkerPetServices = () => {
               </div>
             </div>
 
+            <SpecializedJobToolbar
+              job={currentJob}
+              accentColor="#db2777"
+              busy={busyJobId === currentJob.id}
+              onVerifyOtp={verifyOtpAndStart}
+              onUploadProof={uploadQuickProof}
+              onReopenJob={(id) => handleJobAction(id, 'accepted')}
+              onResetAllDemo={resetDemoJobs}
+            />
+
             {/* Stage Stepper */}
             <div style={{ background: '#f8fafc', borderRadius: '12px', padding: '14px', marginBottom: '20px', border: '1px solid #e2e8f0' }}>
               <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', marginBottom: '10px' }}>
-                Pet Care Operational Pipeline
+                Pet Care Operational Pipeline (Click Stage to Jump)
               </div>
               <div className="sc-responsive-3col">
                 {currentJob.stages.map((stg) => {
                   const isPassed = currentJob.status === 'completed' || currentJob.currentStage > stg.num;
                   const isCurrent = currentJob.status !== 'completed' && currentJob.currentStage === stg.num;
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={stg.num}
+                      onClick={() => jumpToStage(currentJob.id, stg.num)}
                       style={{
                         background: isCurrent ? '#db2777' : isPassed ? '#16a34a' : '#fff',
                         color: isCurrent || isPassed ? '#fff' : '#64748b',
@@ -512,7 +562,9 @@ const WorkerPetServices = () => {
                         border: isCurrent || isPassed ? 'none' : '1px solid #cbd5e1',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '8px'
+                        gap: '8px',
+                        cursor: 'pointer',
+                        textAlign: 'left',
                       }}
                     >
                       <span style={{
@@ -526,7 +578,7 @@ const WorkerPetServices = () => {
                       <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>
                         {stg.label}
                       </span>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -558,19 +610,33 @@ const WorkerPetServices = () => {
                   </div>
                 )}
 
-                {/* 3x Daily WhatsApp Video Proof Center */}
-                {currentJob.dailyLogs && (
-                  <div>
-                    <h4 style={{ margin: '0 0 10px', fontSize: '0.88rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                {/* 3x Daily WhatsApp Video Proof Center & Parent Care Log */}
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' }}>
+                    <h4 style={{ margin: 0, fontSize: '0.88rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
                       <HiOutlineVideoCamera style={{ color: '#db2777' }} />
-                      3x Daily WhatsApp Video Updates
+                      Parent Care &amp; Video Updates ({(currentJob.dailyLogs || []).length})
                     </h4>
-                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                    {(currentJob.dailyLogs || []).some((l) => !l.sent) && (
+                      <button
+                        type="button"
+                        onClick={() => sendAllPendingVideos(currentJob.id)}
+                        style={{
+                          padding: '4px 9px', borderRadius: '6px', background: '#fdf2f8',
+                          color: '#be185d', border: '1px solid #fbcfe8', fontWeight: 700, fontSize: '0.72rem', cursor: 'pointer'
+                        }}
+                      >
+                        Send All Pending
+                      </button>
+                    )}
+                  </div>
+                  {(currentJob.dailyLogs || []).length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', marginBottom: '10px' }}>
                       {currentJob.dailyLogs.map((log, idx) => (
                         <div
                           key={idx}
                           style={{
-                            display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                            display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px',
                             padding: '8px 10px', borderRadius: '6px', background: log.sent ? '#f0fdf4' : '#f8fafc',
                             border: '1px solid #e2e8f0', fontSize: '0.78rem'
                           }}
@@ -579,24 +645,48 @@ const WorkerPetServices = () => {
                             <span style={{ fontWeight: 700, color: '#0f172a' }}>{log.time}: </span>
                             <span style={{ color: '#475569' }}>{log.task}</span>
                           </div>
-                          {log.sent ? (
-                            <span style={{ color: '#16a34a', fontWeight: 700, fontSize: '0.72rem' }}>Sent ✓</span>
-                          ) : (
-                            <button
-                              onClick={() => toggleVideoLog(currentJob.id, idx)}
-                              style={{
-                                padding: '3px 8px', borderRadius: '6px', background: '#db2777',
-                                color: '#fff', border: 'none', fontWeight: 700, fontSize: '0.72rem', cursor: 'pointer'
-                              }}
-                            >
-                              Send Video
-                            </button>
-                          )}
+                          <button
+                            type="button"
+                            onClick={() => toggleVideoLog(currentJob.id, idx)}
+                            style={{
+                              padding: '4px 9px', borderRadius: '6px',
+                              background: log.sent ? '#dcfce7' : '#db2777',
+                              color: log.sent ? '#166534' : '#fff',
+                              border: 'none', fontWeight: 700, fontSize: '0.72rem', cursor: 'pointer', whiteSpace: 'nowrap'
+                            }}
+                          >
+                            {log.sent ? 'Sent ✓' : 'Send Video'}
+                          </button>
                         </div>
                       ))}
                     </div>
+                  )}
+                  <div style={{ display: 'flex', gap: '6px' }}>
+                    <input
+                      type="text"
+                      placeholder="Log feeding, walk, vitals or photo update..."
+                      value={activityNote}
+                      onChange={(e) => setActivityNote(e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          addCustomActivityLog(currentJob.id);
+                        }
+                      }}
+                      style={{ flex: 1, padding: '7px 10px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '0.78rem' }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => addCustomActivityLog(currentJob.id)}
+                      style={{
+                        padding: '7px 12px', borderRadius: '8px', border: 'none',
+                        background: '#db2777', color: '#fff', fontWeight: 700, fontSize: '0.76rem', cursor: 'pointer'
+                      }}
+                    >
+                      Log Update
+                    </button>
                   </div>
-                )}
+                </div>
 
               </div>
 
@@ -611,7 +701,6 @@ const WorkerPetServices = () => {
                   {Object.entries(currentJob.serviceChecklist || {}).map(([key, val]) => (
                     <label
                       key={key}
-                      onClick={() => toggleCheck(currentJob.id, key)}
                       style={{
                         display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer',
                         fontSize: '0.82rem', color: val ? '#0f172a' : '#64748b'
@@ -619,8 +708,8 @@ const WorkerPetServices = () => {
                     >
                       <input
                         type="checkbox"
-                        checked={val}
-                        onChange={() => {}}
+                        checked={Boolean(val)}
+                        onChange={() => toggleCheck(currentJob.id, key)}
                         style={{ accentColor: '#db2777', width: '16px', height: '16px' }}
                       />
                       <span style={{ fontWeight: val ? 700 : 400 }}>
@@ -685,7 +774,7 @@ const WorkerPetServices = () => {
             <h3 style={{ margin: '0 0 8px', fontSize: '1.1rem', color: '#0f172a' }}>No pet care orders in this category</h3>
             <p style={{ margin: '0 0 16px', color: '#64748b', fontSize: '0.85rem' }}>Switch tabs or reset filters to view all active pet requests.</p>
             <button
-              onClick={() => setSelectedTab('all')}
+              onClick={() => { setSelectedTab('all'); if (jobs.length > 0) setSelectedJobId(jobs[0].id); }}
               style={{
                 padding: '8px 16px', borderRadius: '8px', background: '#db2777', color: '#fff',
                 border: 'none', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer'

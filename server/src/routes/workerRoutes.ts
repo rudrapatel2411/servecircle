@@ -30,7 +30,11 @@ import {
   respondAdvanceBookingRequest,
 } from '../services/bookingService.js';
 import {
+  acknowledgeSupervisedBooking,
   completeBookingExecution,
+  listAvailableJuniorsForBooking,
+  seniorPairJuniorToBooking,
+  seniorRemoveJuniorFromBooking,
   startBookingExecution,
   submitExtraWorkQuotation,
   submitWorkerCustomerRating,
@@ -726,6 +730,11 @@ workerRouter.get(
           category: true,
           requiredSkill: true,
           customer: { select: { id: true, fullName: true, phone: true } },
+          supervisedJunior: {
+            include: {
+              user: { select: { id: true, fullName: true, phone: true, city: true } },
+            },
+          },
           proofs: { orderBy: { createdAt: 'asc' } },
           quotations: { orderBy: { version: 'desc' } },
           payments: { orderBy: { createdAt: 'desc' } },
@@ -740,7 +749,13 @@ workerRouter.get(
         include: {
           service: true,
           category: true,
-          assignedWorker: { include: { user: { select: { fullName: true } } } },
+          requiredSkill: true,
+          customer: { select: { id: true, fullName: true } },
+          assignedWorker: {
+            include: {
+              user: { select: { id: true, fullName: true, phone: true, city: true } },
+            },
+          },
         },
         orderBy: { createdAt: 'desc' },
       }),
@@ -794,10 +809,26 @@ workerRouter.get(
       };
     });
 
+    const sanitizedSupervised = supervisedBookings.map((b) => ({
+      ...b,
+      address: b.customerContactUnlocked ? b.address : maskCustomerArea(b.city, b.address, b.landmark),
+      addressComponents: b.customerContactUnlocked ? b.addressComponents : null,
+      customer: b.customer
+        ? {
+            id: b.customer.id,
+            fullName:
+              (b.customerContactUnlocked &&
+                typeof (b.addressComponents as any)?.contactName === 'string' &&
+                (b.addressComponents as any).contactName.trim()) ||
+              b.customer.fullName,
+          }
+        : null,
+    }));
+
     res.json({
       pendingRequests: sanitizedPending,
       jobs: sanitizedAssigned,
-      supervisedJobs: supervisedBookings,
+      supervisedJobs: sanitizedSupervised,
       access: req.workerAccess,
       presence: {
         dutyStatus: profile.dutyStatus,
@@ -1028,6 +1059,60 @@ workerRouter.post(
       note: data.note,
     });
     res.json({ review });
+  })
+);
+
+workerRouter.get(
+  '/bookings/:id/available-juniors',
+  requireWorkerCapability('canAccessIndependentJobs'),
+  asyncHandler(async (req, res) => {
+    const result = await listAvailableJuniorsForBooking(req.auth!.userId, String(req.params.id));
+    res.json(result);
+  })
+);
+
+workerRouter.post(
+  '/bookings/:id/pair-junior',
+  requireWorkerCapability('canAccessIndependentJobs'),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      juniorWorkerProfileId: z.string().uuid(),
+      mentorNote: z.string().trim().max(500).optional(),
+    });
+    const data = schema.parse(req.body);
+    const booking = await seniorPairJuniorToBooking({
+      seniorUserId: req.auth!.userId,
+      bookingId: String(req.params.id),
+      juniorWorkerProfileId: data.juniorWorkerProfileId,
+      mentorNote: data.mentorNote,
+    });
+    res.json({ booking });
+  })
+);
+
+workerRouter.delete(
+  '/bookings/:id/pair-junior',
+  requireWorkerCapability('canAccessIndependentJobs'),
+  asyncHandler(async (req, res) => {
+    const booking = await seniorRemoveJuniorFromBooking(req.auth!.userId, String(req.params.id));
+    res.json({ booking });
+  })
+);
+
+workerRouter.post(
+  '/supervised-jobs/:id/acknowledge',
+  requireWorkerCapability('canAccessJobRequests'),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      ackStatus: z.enum(['ACKNOWLEDGED', 'WITH_SENIOR']).default('ACKNOWLEDGED'),
+    });
+    const data = schema.parse(req.body || {});
+    const booking = await acknowledgeSupervisedBooking({
+      juniorUserId: req.auth!.userId,
+      bookingId: String(req.params.id),
+      ackStatus: data.ackStatus,
+    });
+    res.json({ booking });
   })
 );
 

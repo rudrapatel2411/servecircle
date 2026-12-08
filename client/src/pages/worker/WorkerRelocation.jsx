@@ -17,6 +17,7 @@ import {
   HiOutlineBuildingOffice2
 } from 'react-icons/hi2';
 import WorkerDutySwitch from '../../components/WorkerDutySwitch';
+import SpecializedJobToolbar from './SpecializedJobToolbar';
 import { useWorkerAuth } from './useWorkerAuth';
 import { useSpecializedJobs } from './useSpecializedJobs';
 import '../Dashboard.css';
@@ -237,10 +238,15 @@ const WorkerRelocation = () => {
     jobs,
     selectedJobId,
     setSelectedJobId,
-    currentJob: activeSpecializedJob,
+    busyJobId,
+    mutateJob,
     handleJobAction,
     advanceStage,
+    jumpToStage,
+    verifyOtpAndStart,
+    uploadQuickProof,
     toggleChecklist,
+    resetDemoJobs,
     toastMsg,
   } = useSpecializedJobs({
     category: 'Packers & Movers',
@@ -254,6 +260,28 @@ const WorkerRelocation = () => {
 
   const toggleCheck = (jobId, key) => toggleChecklist(jobId, 'inspectionChecks', key);
   const toggleInventoryItem = (jobId, idx) => toggleChecklist(jobId, 'inventoryList', idx);
+  const toggleWaypoint = (jobId, idx) => toggleChecklist(jobId, 'transitWaypoints', idx);
+
+  const packAllInventory = (jobId) => {
+    mutateJob(
+      jobId,
+      (j) => ({
+        ...j,
+        inventoryList: (j.inventoryList || []).map((item) => ({ ...item, packed: true })),
+      }),
+      'All inventory items marked Packed & Loaded ✓'
+    );
+  };
+
+  const adjustScrapWeight = (jobId, idx, delta) => {
+    mutateJob(jobId, (j) => {
+      const next = [...(j.scrapInventory || [])];
+      if (!next[idx]) return j;
+      const curWeight = Number(next[idx].weightKg) || 0;
+      next[idx] = { ...next[idx], weightKg: Math.max(0, curWeight + delta) };
+      return { ...j, scrapInventory: next };
+    });
+  };
 
   return (
     <div className="worker-page">
@@ -476,11 +504,13 @@ const WorkerRelocation = () => {
                   </button>
                 ) : (
                   <button
+                    disabled={busyJobId === currentJob.id}
                     onClick={() => advanceStage(currentJob.id)}
                     style={{
                       display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 18px',
                       borderRadius: '10px', background: currentJob.currentStage === 3 ? '#16a34a' : '#2563eb',
-                      color: '#fff', border: 'none', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer'
+                      color: '#fff', border: 'none', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer',
+                      opacity: busyJobId === currentJob.id ? 0.65 : 1
                     }}
                   >
                     <span>{currentJob.currentStage === 3 ? 'Finish & Complete Move' : 'Next Stage'}</span>
@@ -490,18 +520,30 @@ const WorkerRelocation = () => {
               </div>
             </div>
 
+            <SpecializedJobToolbar
+              job={currentJob}
+              accentColor="#2563eb"
+              busy={busyJobId === currentJob.id}
+              onVerifyOtp={verifyOtpAndStart}
+              onUploadProof={uploadQuickProof}
+              onReopenJob={(id) => handleJobAction(id, 'accepted')}
+              onResetAllDemo={resetDemoJobs}
+            />
+
             {/* Stage Stepper */}
             <div style={{ background: '#f8fafc', borderRadius: '12px', padding: '14px', marginBottom: '20px', border: '1px solid #e2e8f0' }}>
               <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', marginBottom: '10px' }}>
-                Relocation Operational Pipeline
+                Relocation Operational Pipeline (Click Stage to Jump)
               </div>
               <div className="sc-responsive-3col">
                 {currentJob.stages.map((stg) => {
                   const isPassed = currentJob.status === 'completed' || currentJob.currentStage > stg.num;
                   const isCurrent = currentJob.status !== 'completed' && currentJob.currentStage === stg.num;
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={stg.num}
+                      onClick={() => jumpToStage(currentJob.id, stg.num)}
                       style={{
                         background: isCurrent ? '#2563eb' : isPassed ? '#16a34a' : '#fff',
                         color: isCurrent || isPassed ? '#fff' : '#64748b',
@@ -510,7 +552,9 @@ const WorkerRelocation = () => {
                         border: isCurrent || isPassed ? 'none' : '1px solid #cbd5e1',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '8px'
+                        gap: '8px',
+                        cursor: 'pointer',
+                        textAlign: 'left',
                       }}
                     >
                       <span style={{
@@ -524,7 +568,7 @@ const WorkerRelocation = () => {
                       <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>
                         {stg.label}
                       </span>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -539,18 +583,31 @@ const WorkerRelocation = () => {
                 {/* 1. Inventory Checklist */}
                 {currentJob.inventoryList && (
                   <div>
-                    <h4 style={{ margin: '0 0 12px', fontSize: '0.9rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <HiOutlineClipboardDocumentCheck style={{ color: '#2563eb', fontSize: '1.2rem' }} />
-                      Inventory Packing & Loading List ({currentJob.inventoryList.length})
-                    </h4>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '12px', flexWrap: 'wrap' }}>
+                      <h4 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <HiOutlineClipboardDocumentCheck style={{ color: '#2563eb', fontSize: '1.2rem' }} />
+                        Inventory Packing List ({currentJob.inventoryList.length})
+                      </h4>
+                      <button
+                        type="button"
+                        onClick={() => packAllInventory(currentJob.id)}
+                        style={{
+                          padding: '5px 10px', borderRadius: '8px', border: '1px solid #2563eb',
+                          background: '#eff6ff', color: '#1d4ed8', fontWeight: 700, fontSize: '0.72rem', cursor: 'pointer'
+                        }}
+                      >
+                        Mark All Packed
+                      </button>
+                    </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                       {currentJob.inventoryList.map((item, idx) => (
-                        <div
+                        <button
+                          type="button"
                           key={idx}
                           onClick={() => toggleInventoryItem(currentJob.id, idx)}
                           style={{
                             display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                            padding: '10px', borderRadius: '8px', cursor: 'pointer',
+                            padding: '10px', borderRadius: '8px', cursor: 'pointer', textAlign: 'left', width: '100%',
                             background: item.packed ? '#f0fdf4' : '#fff',
                             border: '1px solid #e2e8f0', fontSize: '0.8rem'
                           }}
@@ -572,7 +629,7 @@ const WorkerRelocation = () => {
                           }}>
                             {item.packed ? 'Packed & Loaded ✓' : 'Unpacked'}
                           </span>
-                        </div>
+                        </button>
                       ))}
                     </div>
                   </div>
@@ -582,7 +639,7 @@ const WorkerRelocation = () => {
                 {currentJob.type === 'vehicle-relocation' && (
                   <div>
                     <h4 style={{ margin: '0 0 12px', fontSize: '0.9rem', fontWeight: 800, color: '#0f172a' }}>
-                      🚗 Carrier Vehicle Specs & Live Transit
+                      🚗 Carrier Vehicle Specs &amp; Live Transit
                     </h4>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.82rem' }}>
                       <div style={{ background: '#eff6ff', padding: '10px', borderRadius: '8px', border: '1px solid #bfdbfe' }}>
@@ -592,18 +649,27 @@ const WorkerRelocation = () => {
                         </div>
                       </div>
                       <div style={{ color: '#475569' }}>
-                        <strong>Highway Checkpoints:</strong>
+                        <strong>Highway Checkpoints (Tap to update status):</strong>
                         <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '6px' }}>
                           {currentJob.transitWaypoints?.map((wp, i) => (
-                            <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '6px 8px', background: '#f8fafc', borderRadius: '6px', border: '1px solid #e2e8f0', fontSize: '0.75rem' }}>
-                              <span>{wp.point} ({wp.time})</span>
+                            <button
+                              type="button"
+                              key={i}
+                              onClick={() => toggleWaypoint(currentJob.id, i)}
+                              style={{
+                                display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                                padding: '7px 10px', background: '#f8fafc', borderRadius: '6px',
+                                border: '1px solid #cbd5e1', fontSize: '0.75rem', cursor: 'pointer', textAlign: 'left', width: '100%'
+                              }}
+                            >
+                              <span style={{ color: '#0f172a', fontWeight: 600 }}>{wp.point} ({wp.time})</span>
                               <span style={{
                                 fontWeight: 700,
-                                color: wp.status === 'Departed' || wp.status === 'Passed' ? '#16a34a' : wp.status === 'Active' ? '#2563eb' : '#94a3b8'
+                                color: wp.status === 'Departed' || wp.status === 'Passed' || wp.status === 'Completed' ? '#16a34a' : wp.status === 'Active' ? '#2563eb' : '#64748b'
                               }}>
                                 {wp.status}
                               </span>
-                            </div>
+                            </button>
                           ))}
                         </div>
                       </div>
@@ -615,14 +681,18 @@ const WorkerRelocation = () => {
                 {currentJob.scrapInventory && (
                   <div>
                     <h4 style={{ margin: '0 0 12px', fontSize: '0.9rem', fontWeight: 800, color: '#0f172a' }}>
-                      ⚖️ Digital Scrap Weight & Cash Value
+                      ⚖️ Digital Scrap Weight &amp; Cash Value
                     </h4>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                       {currentJob.scrapInventory.map((item, idx) => (
-                        <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', background: '#f8fafc', borderRadius: '6px', border: '1px solid #e2e8f0', fontSize: '0.78rem' }}>
+                        <div key={idx} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', padding: '8px 10px', background: '#f8fafc', borderRadius: '6px', border: '1px solid #e2e8f0', fontSize: '0.78rem' }}>
                           <div>
                             <div style={{ fontWeight: 700 }}>{item.item}</div>
-                            <div style={{ fontSize: '0.7rem', color: '#64748b' }}>Weight: {item.weightKg} kg</div>
+                            <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginTop: '4px', fontSize: '0.72rem', color: '#64748b' }}>
+                              <button type="button" onClick={() => adjustScrapWeight(currentJob.id, idx, -5)} style={{ padding: '1px 6px', borderRadius: '4px', border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer' }}>-</button>
+                              <strong>{item.weightKg} kg</strong>
+                              <button type="button" onClick={() => adjustScrapWeight(currentJob.id, idx, 5)} style={{ padding: '1px 6px', borderRadius: '4px', border: '1px solid #cbd5e1', background: '#fff', cursor: 'pointer' }}>+</button>
+                            </div>
                           </div>
                           <span style={{ fontWeight: 800, color: '#16a34a' }}>
                             {item.salvageRate > 0 ? `+ ₹${item.weightKg * item.salvageRate}` : 'Free Salvage'}
@@ -646,7 +716,6 @@ const WorkerRelocation = () => {
                   {Object.entries(currentJob.inspectionChecks || {}).map(([key, val]) => (
                     <label
                       key={key}
-                      onClick={() => toggleCheck(currentJob.id, key)}
                       style={{
                         display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer',
                         fontSize: '0.82rem', color: val ? '#0f172a' : '#64748b'
@@ -654,8 +723,8 @@ const WorkerRelocation = () => {
                     >
                       <input
                         type="checkbox"
-                        checked={val}
-                        onChange={() => {}}
+                        checked={Boolean(val)}
+                        onChange={() => toggleCheck(currentJob.id, key)}
                         style={{ accentColor: '#2563eb', width: '16px', height: '16px' }}
                       />
                       <span style={{ fontWeight: val ? 700 : 400 }}>
@@ -718,7 +787,7 @@ const WorkerRelocation = () => {
             <h3 style={{ margin: '0 0 8px', fontSize: '1.1rem', color: '#0f172a' }}>No relocation orders in this category</h3>
             <p style={{ margin: '0 0 16px', color: '#64748b', fontSize: '0.85rem' }}>Switch tabs or reset filters to view all active moves.</p>
             <button
-              onClick={() => setSelectedTab('all')}
+              onClick={() => { setSelectedTab('all'); if (jobs.length > 0) setSelectedJobId(jobs[0].id); }}
               style={{
                 padding: '8px 16px', borderRadius: '8px', background: '#2563eb', color: '#fff',
                 border: 'none', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer'

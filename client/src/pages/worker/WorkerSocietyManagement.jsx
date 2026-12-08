@@ -14,6 +14,7 @@ import {
   HiOutlineKey
 } from 'react-icons/hi2';
 import WorkerDutySwitch from '../../components/WorkerDutySwitch';
+import SpecializedJobToolbar from './SpecializedJobToolbar';
 import { useWorkerAuth } from './useWorkerAuth';
 import { useSpecializedJobs } from './useSpecializedJobs';
 import '../Dashboard.css';
@@ -236,10 +237,15 @@ const WorkerSocietyManagement = () => {
     jobs,
     selectedJobId,
     setSelectedJobId,
-    currentJob: activeSpecializedJob,
+    busyJobId,
+    mutateJob,
     handleJobAction,
     advanceStage,
+    jumpToStage,
+    verifyOtpAndStart,
+    uploadQuickProof,
     toggleChecklist,
+    resetDemoJobs,
     toastMsg,
   } = useSpecializedJobs({
     category: 'Society Management',
@@ -253,6 +259,17 @@ const WorkerSocietyManagement = () => {
 
   const toggleVehicle = (jobId, idx) => toggleChecklist(jobId, 'vehicleRoster', idx);
   const toggleCheck = (jobId, key) => toggleChecklist(jobId, 'technicalChecks', key);
+
+  const markAllBaysCleaned = (jobId) => {
+    mutateJob(
+      jobId,
+      (j) => ({
+        ...j,
+        vehicleRoster: (j.vehicleRoster || []).map((v) => ({ ...v, washed: true })),
+      }),
+      'All society parking bays marked Cleaned ✓'
+    );
+  };
 
   return (
     <div className="worker-page">
@@ -475,11 +492,13 @@ const WorkerSocietyManagement = () => {
                   </button>
                 ) : (
                   <button
+                    disabled={busyJobId === currentJob.id}
                     onClick={() => advanceStage(currentJob.id)}
                     style={{
                       display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 18px',
                       borderRadius: '10px', background: currentJob.currentStage === 3 ? '#16a34a' : '#059669',
-                      color: '#fff', border: 'none', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer'
+                      color: '#fff', border: 'none', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer',
+                      opacity: busyJobId === currentJob.id ? 0.65 : 1
                     }}
                   >
                     <span>{currentJob.currentStage === 3 ? 'Finish & Complete Shift' : 'Next Stage'}</span>
@@ -489,18 +508,30 @@ const WorkerSocietyManagement = () => {
               </div>
             </div>
 
+            <SpecializedJobToolbar
+              job={currentJob}
+              accentColor="#059669"
+              busy={busyJobId === currentJob.id}
+              onVerifyOtp={verifyOtpAndStart}
+              onUploadProof={uploadQuickProof}
+              onReopenJob={(id) => handleJobAction(id, 'accepted')}
+              onResetAllDemo={resetDemoJobs}
+            />
+
             {/* Stage Stepper */}
             <div style={{ background: '#f8fafc', borderRadius: '12px', padding: '14px', marginBottom: '20px', border: '1px solid #e2e8f0' }}>
               <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', marginBottom: '10px' }}>
-                Society Operational Stepper
+                Society Operational Stepper (Click Stage to Jump)
               </div>
               <div className="sc-responsive-3col">
                 {currentJob.stages.map((stg) => {
                   const isPassed = currentJob.status === 'completed' || currentJob.currentStage > stg.num;
                   const isCurrent = currentJob.status !== 'completed' && currentJob.currentStage === stg.num;
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={stg.num}
+                      onClick={() => jumpToStage(currentJob.id, stg.num)}
                       style={{
                         background: isCurrent ? '#059669' : isPassed ? '#16a34a' : '#fff',
                         color: isCurrent || isPassed ? '#fff' : '#64748b',
@@ -509,7 +540,9 @@ const WorkerSocietyManagement = () => {
                         border: isCurrent || isPassed ? 'none' : '1px solid #cbd5e1',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '8px'
+                        gap: '8px',
+                        cursor: 'pointer',
+                        textAlign: 'left',
                       }}
                     >
                       <span style={{
@@ -523,7 +556,7 @@ const WorkerSocietyManagement = () => {
                       <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>
                         {stg.label}
                       </span>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -538,13 +571,32 @@ const WorkerSocietyManagement = () => {
                 {/* Gate Pass Card */}
                 {currentJob.gatePass && (
                   <div style={{ background: '#ecfdf5', padding: '14px', borderRadius: '10px', border: '1px solid #a7f3d0', marginBottom: '16px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', gap: '8px', flexWrap: 'wrap' }}>
                       <span style={{ fontSize: '0.72rem', textTransform: 'uppercase', fontWeight: 800, color: '#065f46' }}>
                         Security Gate PIN Pass
                       </span>
-                      <span style={{ fontSize: '0.72rem', background: '#d1fae5', color: '#047857', padding: '2px 8px', borderRadius: '6px', fontWeight: 700 }}>
-                        Verified by MyGate
-                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          mutateJob(
+                            currentJob.id,
+                            (j) => ({ ...j, gatePass: { ...j.gatePass, checkedIn: !j.gatePass?.checkedIn } }),
+                            currentJob.gatePass.checkedIn ? 'Gate check-in reset' : 'Gate Entry Verified & RWA Notified ✓'
+                          )
+                        }
+                        style={{
+                          fontSize: '0.72rem',
+                          background: currentJob.gatePass.checkedIn ? '#16a34a' : '#059669',
+                          color: '#fff',
+                          border: 'none',
+                          padding: '4px 10px',
+                          borderRadius: '6px',
+                          fontWeight: 700,
+                          cursor: 'pointer'
+                        }}
+                      >
+                        {currentJob.gatePass.checkedIn ? 'Gate Checked In ✓' : 'Verify Gate Check-In'}
+                      </button>
                     </div>
                     <div style={{ fontSize: '1.6rem', fontWeight: 900, color: '#065f46', letterSpacing: '0.1em' }}>
                       {currentJob.gatePass.pin}
@@ -558,17 +610,30 @@ const WorkerSocietyManagement = () => {
                 {/* Car Wash Roster */}
                 {currentJob.vehicleRoster && (
                   <div>
-                    <h4 style={{ margin: '0 0 10px', fontSize: '0.88rem', fontWeight: 800, color: '#0f172a' }}>
-                      🚗 Parking Bay Vehicle Wash Matrix ({currentJob.vehicleRoster.length})
-                    </h4>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '10px', flexWrap: 'wrap' }}>
+                      <h4 style={{ margin: 0, fontSize: '0.88rem', fontWeight: 800, color: '#0f172a' }}>
+                        🚗 Parking Bay Wash Matrix ({currentJob.vehicleRoster.length})
+                      </h4>
+                      <button
+                        type="button"
+                        onClick={() => markAllBaysCleaned(currentJob.id)}
+                        style={{
+                          padding: '4px 10px', borderRadius: '8px', border: '1px solid #059669',
+                          background: '#ecfdf5', color: '#065f46', fontWeight: 700, fontSize: '0.72rem', cursor: 'pointer'
+                        }}
+                      >
+                        Mark All Cleaned
+                      </button>
+                    </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                       {currentJob.vehicleRoster.map((v, idx) => (
-                        <div
+                        <button
+                          type="button"
                           key={idx}
                           onClick={() => toggleVehicle(currentJob.id, idx)}
                           style={{
                             display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                            padding: '8px 10px', borderRadius: '6px', cursor: 'pointer',
+                            padding: '8px 10px', borderRadius: '6px', cursor: 'pointer', textAlign: 'left', width: '100%',
                             background: v.washed ? '#f0fdf4' : '#fff',
                             border: '1px solid #e2e8f0', fontSize: '0.78rem'
                           }}
@@ -584,7 +649,7 @@ const WorkerSocietyManagement = () => {
                           }}>
                             {v.washed ? 'Cleaned ✓' : 'Pending'}
                           </span>
-                        </div>
+                        </button>
                       ))}
                     </div>
                   </div>
@@ -603,7 +668,6 @@ const WorkerSocietyManagement = () => {
                   {Object.entries(currentJob.technicalChecks || {}).map(([key, val]) => (
                     <label
                       key={key}
-                      onClick={() => toggleCheck(currentJob.id, key)}
                       style={{
                         display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer',
                         fontSize: '0.82rem', color: val ? '#0f172a' : '#64748b'
@@ -611,8 +675,8 @@ const WorkerSocietyManagement = () => {
                     >
                       <input
                         type="checkbox"
-                        checked={val}
-                        onChange={() => {}}
+                        checked={Boolean(val)}
+                        onChange={() => toggleCheck(currentJob.id, key)}
                         style={{ accentColor: '#059669', width: '16px', height: '16px' }}
                       />
                       <span style={{ fontWeight: val ? 700 : 400 }}>
@@ -680,7 +744,7 @@ const WorkerSocietyManagement = () => {
             <h3 style={{ margin: '0 0 8px', fontSize: '1.1rem', color: '#0f172a' }}>No society operations in this category</h3>
             <p style={{ margin: '0 0 16px', color: '#64748b', fontSize: '0.85rem' }}>Switch tabs or reset filters to view all active society shifts.</p>
             <button
-              onClick={() => setSelectedTab('all')}
+              onClick={() => { setSelectedTab('all'); if (jobs.length > 0) setSelectedJobId(jobs[0].id); }}
               style={{
                 padding: '8px 16px', borderRadius: '8px', background: '#059669', color: '#fff',
                 border: 'none', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer'

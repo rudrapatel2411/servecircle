@@ -184,6 +184,36 @@ export default function WorkerFastPopupOverlay() {
       window.dispatchEvent(new CustomEvent('servecircle:worker-job-updated'));
     });
 
+    const unsubJuniorAssigned = subscribeRealtimeEvent('booking:junior_assigned', (payload) => {
+      if (!payload?.bookingId) return;
+      if (!payload.removed) {
+        playAlertSound('URGENT');
+        triggerAlertVibration('URGENT');
+        showBrowserNotification(
+          `Supervised Job Assigned by ${payload.seniorName || 'Senior Mentor'}`,
+          `${payload.serviceName || 'Field Job'} · ${payload.siteSummary || ''}`,
+          () => navigate('/worker/jobs?tab=supervised')
+        );
+        showNotice(
+          `🤝 Senior ${payload.seniorName || ''} assigned you to ${payload.serviceName || 'a supervised job'} (${payload.bookingCode || ''}) — Open Supervised Jobs!`
+        );
+      } else {
+        showNotice(`Supervised companion assignment updated for ${payload.bookingCode || 'booking'}.`);
+      }
+      syncBundle();
+      window.dispatchEvent(new CustomEvent('servecircle:worker-job-updated'));
+    });
+
+    const unsubJuniorAck = subscribeRealtimeEvent('booking:junior_acknowledged', (payload) => {
+      if (!payload?.bookingId) return;
+      playAlertSound('NORMAL');
+      showNotice(
+        `✅ ${payload.juniorName || 'Junior'} confirmed (${payload.ackStatus === 'WITH_SENIOR' ? 'Joined on Site' : 'Ready to Accompany'}) for ${payload.bookingCode || ''}.`
+      );
+      syncBundle();
+      window.dispatchEvent(new CustomEvent('servecircle:worker-job-updated'));
+    });
+
     return () => {
       window.removeEventListener('servecircle:duty-changed', onDutyEvt);
       window.removeEventListener('servecircle:worker-job-updated', syncBundle);
@@ -191,6 +221,8 @@ export default function WorkerFastPopupOverlay() {
       unsubNew();
       unsubRemoved();
       unsubEmergency();
+      unsubJuniorAssigned();
+      unsubJuniorAck();
     };
   }, [token, canOperate]);
 

@@ -13,6 +13,7 @@ import {
   HiOutlineHeart
 } from 'react-icons/hi2';
 import WorkerDutySwitch from '../../components/WorkerDutySwitch';
+import SpecializedJobToolbar from './SpecializedJobToolbar';
 import { useWorkerAuth } from './useWorkerAuth';
 import { useSpecializedJobs } from './useSpecializedJobs';
 import '../Dashboard.css';
@@ -225,11 +226,17 @@ const WorkerHealthWellness = () => {
     jobs,
     selectedJobId,
     setSelectedJobId,
-    currentJob: activeSpecializedJob,
+    busyJobId,
+    mutateJob,
     handleJobAction,
     advanceStage,
+    jumpToStage,
+    verifyOtpAndStart,
+    uploadQuickProof,
     toggleChecklist,
+    resetDemoJobs,
     toastMsg,
+    showToast,
   } = useSpecializedJobs({
     category: 'Health & Wellness',
     categoryAliases: ['Health', 'Wellness'],
@@ -241,6 +248,13 @@ const WorkerHealthWellness = () => {
   const currentJob = filteredJobs.find(j => j.id === selectedJobId) || filteredJobs[0] || null;
 
   const toggleCheck = (jobId, key) => toggleChecklist(jobId, 'sterileChecks', key);
+
+  const updateVital = (jobId, field, value) => {
+    mutateJob(jobId, (j) => ({
+      ...j,
+      vitals: { ...(j.vitals || {}), [field]: value },
+    }));
+  };
 
   return (
     <div className="worker-page">
@@ -463,11 +477,13 @@ const WorkerHealthWellness = () => {
                   </button>
                 ) : (
                   <button
+                    disabled={busyJobId === currentJob.id}
                     onClick={() => advanceStage(currentJob.id)}
                     style={{
                       display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 18px',
                       borderRadius: '10px', background: currentJob.currentStage === 3 ? '#16a34a' : '#0284c7',
-                      color: '#fff', border: 'none', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer'
+                      color: '#fff', border: 'none', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer',
+                      opacity: busyJobId === currentJob.id ? 0.65 : 1
                     }}
                   >
                     <span>{currentJob.currentStage === 3 ? 'Finish & Complete Session' : 'Next Stage'}</span>
@@ -477,18 +493,30 @@ const WorkerHealthWellness = () => {
               </div>
             </div>
 
+            <SpecializedJobToolbar
+              job={currentJob}
+              accentColor="#0284c7"
+              busy={busyJobId === currentJob.id}
+              onVerifyOtp={verifyOtpAndStart}
+              onUploadProof={uploadQuickProof}
+              onReopenJob={(id) => handleJobAction(id, 'accepted')}
+              onResetAllDemo={resetDemoJobs}
+            />
+
             {/* Stage Stepper */}
             <div style={{ background: '#f8fafc', borderRadius: '12px', padding: '14px', marginBottom: '20px', border: '1px solid #e2e8f0' }}>
               <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', marginBottom: '10px' }}>
-                Clinical Operational Pipeline
+                Clinical Operational Pipeline (Click Stage to Jump)
               </div>
               <div className="sc-responsive-3col">
                 {currentJob.stages.map((stg) => {
                   const isPassed = currentJob.status === 'completed' || currentJob.currentStage > stg.num;
                   const isCurrent = currentJob.status !== 'completed' && currentJob.currentStage === stg.num;
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={stg.num}
+                      onClick={() => jumpToStage(currentJob.id, stg.num)}
                       style={{
                         background: isCurrent ? '#0284c7' : isPassed ? '#16a34a' : '#fff',
                         color: isCurrent || isPassed ? '#fff' : '#64748b',
@@ -497,7 +525,9 @@ const WorkerHealthWellness = () => {
                         border: isCurrent || isPassed ? 'none' : '1px solid #cbd5e1',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '8px'
+                        gap: '8px',
+                        cursor: 'pointer',
+                        textAlign: 'left',
                       }}
                     >
                       <span style={{
@@ -511,7 +541,7 @@ const WorkerHealthWellness = () => {
                       <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>
                         {stg.label}
                       </span>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -522,27 +552,59 @@ const WorkerHealthWellness = () => {
               
               {/* Left Box: Patient Pre-Vitals Intake Form */}
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
-                <h4 style={{ margin: '0 0 12px', fontSize: '0.9rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <HiOutlineHeart style={{ color: '#0284c7', fontSize: '1.2rem' }} />
-                  Patient Intake & Vital Signs Log
-                </h4>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '12px', flexWrap: 'wrap' }}>
+                  <h4 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <HiOutlineHeart style={{ color: '#0284c7', fontSize: '1.2rem' }} />
+                    Patient Intake &amp; Vital Signs Log
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => showToast('Clinical vitals chart saved ✓')}
+                    style={{
+                      padding: '5px 10px', borderRadius: '8px', border: 'none',
+                      background: '#0284c7', color: '#fff', fontWeight: 700, fontSize: '0.74rem', cursor: 'pointer'
+                    }}
+                  >
+                    Save Vitals Reading
+                  </button>
+                </div>
 
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', fontSize: '0.82rem' }}>
                   <div style={{ background: '#f8fafc', padding: '10px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                    <div style={{ color: '#64748b', fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase' }}>Blood Pressure</div>
-                    <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '1rem', marginTop: '2px' }}>{currentJob.vitals?.preBp || '120/80 mmHg'}</div>
+                    <div style={{ color: '#64748b', fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', marginBottom: '4px' }}>Blood Pressure</div>
+                    <input
+                      type="text"
+                      value={currentJob.vitals?.preBp ?? '120/80 mmHg'}
+                      onChange={(e) => updateVital(currentJob.id, 'preBp', e.target.value)}
+                      style={{ width: '100%', fontWeight: 800, color: '#0f172a', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '4px 6px', fontSize: '0.84rem' }}
+                    />
                   </div>
                   <div style={{ background: '#f8fafc', padding: '10px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                    <div style={{ color: '#64748b', fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase' }}>Pulse Rate</div>
-                    <div style={{ fontWeight: 800, color: '#0f172a', fontSize: '1rem', marginTop: '2px' }}>{currentJob.vitals?.pulse || '72 bpm'}</div>
+                    <div style={{ color: '#64748b', fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', marginBottom: '4px' }}>Pulse Rate</div>
+                    <input
+                      type="text"
+                      value={currentJob.vitals?.pulse ?? '72 bpm'}
+                      onChange={(e) => updateVital(currentJob.id, 'pulse', e.target.value)}
+                      style={{ width: '100%', fontWeight: 800, color: '#0f172a', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '4px 6px', fontSize: '0.84rem' }}
+                    />
                   </div>
                   <div style={{ background: '#f8fafc', padding: '10px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                    <div style={{ color: '#64748b', fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase' }}>Oxygen SpO2</div>
-                    <div style={{ fontWeight: 800, color: '#16a34a', fontSize: '1rem', marginTop: '2px' }}>{currentJob.vitals?.spO2 || '99%'}</div>
+                    <div style={{ color: '#64748b', fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', marginBottom: '4px' }}>Oxygen SpO2</div>
+                    <input
+                      type="text"
+                      value={currentJob.vitals?.spO2 ?? '99%'}
+                      onChange={(e) => updateVital(currentJob.id, 'spO2', e.target.value)}
+                      style={{ width: '100%', fontWeight: 800, color: '#16a34a', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '4px 6px', fontSize: '0.84rem' }}
+                    />
                   </div>
                   <div style={{ background: '#f8fafc', padding: '10px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                    <div style={{ color: '#64748b', fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase' }}>Session Mode</div>
-                    <div style={{ fontWeight: 800, color: '#0284c7', fontSize: '0.85rem', marginTop: '2px' }}>Home Visit</div>
+                    <div style={{ color: '#64748b', fontSize: '0.7rem', fontWeight: 700, textTransform: 'uppercase', marginBottom: '4px' }}>Body Temp</div>
+                    <input
+                      type="text"
+                      value={currentJob.vitals?.temperature ?? '98.4°F'}
+                      onChange={(e) => updateVital(currentJob.id, 'temperature', e.target.value)}
+                      style={{ width: '100%', fontWeight: 800, color: '#0284c7', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '4px 6px', fontSize: '0.84rem' }}
+                    />
                   </div>
                 </div>
 
@@ -574,7 +636,6 @@ const WorkerHealthWellness = () => {
                   {Object.entries(currentJob.sterileChecks || {}).map(([key, val]) => (
                     <label
                       key={key}
-                      onClick={() => toggleCheck(currentJob.id, key)}
                       style={{
                         display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer',
                         fontSize: '0.82rem', color: val ? '#0f172a' : '#64748b'
@@ -582,8 +643,8 @@ const WorkerHealthWellness = () => {
                     >
                       <input
                         type="checkbox"
-                        checked={val}
-                        onChange={() => {}}
+                        checked={Boolean(val)}
+                        onChange={() => toggleCheck(currentJob.id, key)}
                         style={{ accentColor: '#0284c7', width: '16px', height: '16px' }}
                       />
                       <span style={{ fontWeight: val ? 700 : 400 }}>
@@ -648,7 +709,7 @@ const WorkerHealthWellness = () => {
             <h3 style={{ margin: '0 0 8px', fontSize: '1.1rem', color: '#0f172a' }}>No clinical consults in this category</h3>
             <p style={{ margin: '0 0 16px', color: '#64748b', fontSize: '0.85rem' }}>Switch tabs or reset filters to view all active health consults.</p>
             <button
-              onClick={() => setSelectedTab('all')}
+              onClick={() => { setSelectedTab('all'); if (jobs.length > 0) setSelectedJobId(jobs[0].id); }}
               style={{
                 padding: '8px 16px', borderRadius: '8px', background: '#0284c7', color: '#fff',
                 border: 'none', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer'

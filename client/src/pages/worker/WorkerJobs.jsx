@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import {
   HiOutlineMapPin,
   HiOutlineCalendarDays,
@@ -18,7 +18,9 @@ import WorkerAccessGuard from './WorkerAccessGuard';
 import { useWorkerAuth } from './useWorkerAuth';
 import WorkerDutySwitch from '../../components/WorkerDutySwitch';
 import WorkerJobRouteMap from '../../components/WorkerJobRouteMap';
+import SeniorJuniorCompanionPanel from '../../components/SeniorJuniorCompanionPanel';
 import {
+  acknowledgeSupervisedJob,
   collectCodPayment,
   fetchWorkerJobsBundle,
   rateCustomer,
@@ -78,7 +80,20 @@ const WorkerJobs = () => {
   const workerCategory = getWorkerCategory(user);
   const specializedShortcut = SPECIALIZED_JOB_SHORTCUTS[workerCategory];
 
-  const [activeTab, setActiveTab] = useState('active');
+  const [searchParams] = useSearchParams();
+  const isJuniorOnly = Boolean(workerAccess?.canAccessSupervisedJobs && !workerAccess?.canAccessIndependentJobs);
+  const [activeTab, setActiveTab] = useState(() => {
+    const qTab = searchParams.get('tab');
+    if (qTab && TABS.some((tb) => tb.key === qTab)) return qTab;
+    return isJuniorOnly ? 'supervised' : 'active';
+  });
+
+  useEffect(() => {
+    const qTab = searchParams.get('tab');
+    if (qTab && TABS.some((tb) => tb.key === qTab)) {
+      setActiveTab(qTab);
+    }
+  }, [searchParams]);
   const [bundle, setBundle] = useState({ pendingRequests: [], jobs: [], supervisedJobs: [], presence: null });
   const [b2bAssignments, setB2bAssignments] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -194,6 +209,8 @@ const WorkerJobs = () => {
       'booking:fast_request',
       'booking:advance_request',
       'booking:emergency_assigned',
+      'booking:junior_assigned',
+      'booking:junior_acknowledged',
       'booking:request_removed',
       'booking:status_updated',
       'booking:quote_decided',
@@ -628,6 +645,16 @@ const WorkerJobs = () => {
                       gpsBusy={gpsRefreshing}
                     />
                   )}
+
+                  {workerAccess?.canAccessIndependentJobs &&
+                    ['ACCEPTED', 'CONFIRMED', 'ASSIGNED', 'EN_ROUTE', 'ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS'].includes(job.status) && (
+                      <SeniorJuniorCompanionPanel
+                        token={token}
+                        job={job}
+                        onUpdated={loadJobs}
+                        onNotify={showToast}
+                      />
+                    )}
 
                   {/* Step 1: Travel / Arrival Actions */}
                   {['ACCEPTED', 'CONFIRMED', 'ASSIGNED'].includes(job.status) && (
@@ -1133,26 +1160,122 @@ const WorkerJobs = () => {
         </div>
       )}
 
-      {/* TAB 4: Supervised Jobs (Junior progression) */}
+      {/* TAB 4: Supervised Jobs (Junior progression + Senior companion briefing) */}
       {!loading && activeTab === 'supervised' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(320px, 100%), 1fr))', gap: '16px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(360px, 100%), 1fr))', gap: '16px' }}>
           {bundle.supervisedJobs.length === 0 ? (
             <div className="glass" style={{ padding: '32px', borderRadius: '20px', textAlign: 'center', gridColumn: '1 / -1' }}>
-              No supervised field jobs assigned yet.
+              <HiOutlineBriefcase size={34} style={{ color: 'var(--blue)', marginBottom: '8px' }} />
+              <h3 style={{ margin: '0 0 6px' }}>No supervised field jobs assigned yet</h3>
+              <p style={{ margin: 0, color: 'var(--ink2)', fontSize: '0.88rem' }}>
+                Keep your Duty switch <strong>ON DUTY</strong> so Senior workers on active jobs can select you as their companion and send site details.
+              </p>
             </div>
           ) : (
-            bundle.supervisedJobs.map((sj) => (
-              <div key={sj.id} className="glass" style={{ padding: '18px', borderRadius: '18px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-                  <span className="pill s-info">{sj.status}</span>
-                  <strong>{sj.bookingCode}</strong>
+            bundle.supervisedJobs.map((sj) => {
+              const companion = sj.workflowState?.juniorCompanion || {};
+              const ackStatus = companion.juniorAckStatus || 'NOTIFIED';
+              const isActiveStage = ['ACCEPTED', 'CONFIRMED', 'ASSIGNED', 'EN_ROUTE', 'ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS'].includes(sj.status);
+              const isCompleted = ['COMPLETED', 'CLOSED'].includes(sj.status);
+              return (
+                <div key={sj.id} className="glass" style={{ padding: '20px', borderRadius: '20px', border: isActiveStage ? '1.5px solid #2563eb' : '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
+                      <span className={`pill ${isCompleted ? 's-ok' : 's-info'}`}>{sj.status}</span>
+                      <span className="pill" style={{ background: '#f1f5f9', color: '#334155' }}>{sj.bookingMode}</span>
+                    </div>
+                    <strong>{sj.bookingCode}</strong>
+                  </div>
+
+                  <div>
+                    <h3 style={{ margin: '0 0 4px', fontSize: '1.08rem' }}>{sj.service?.name}</h3>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--ink-3)' }}>
+                      {sj.category?.name} · Skill: <strong>{sj.requiredSkill?.name || sj.service?.name}</strong>
+                    </div>
+                  </div>
+
+                  <div style={{ background: 'rgba(255,255,255,0.72)', padding: '12px', borderRadius: '12px', border: '1px solid #e2e8f0', fontSize: '0.84rem', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                      <span>
+                        Senior Mentor: <strong>{sj.assignedWorker?.user?.fullName || companion.seniorName || 'Assigned Senior'}</strong>
+                        {sj.assignedWorker?.workerCode ? ` (${sj.assignedWorker.workerCode})` : ''}
+                      </span>
+                      {(sj.assignedWorker?.user?.phone || companion.seniorPhone) && (
+                        <a
+                          href={`tel:${sj.assignedWorker?.user?.phone || companion.seniorPhone}`}
+                          style={{ color: '#047857', fontWeight: 700, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
+                        >
+                          <HiOutlinePhone /> Call Senior ({sj.assignedWorker?.user?.phone || companion.seniorPhone})
+                        </a>
+                      )}
+                    </div>
+                    <div>
+                      <HiOutlineMapPin style={{ verticalAlign: 'middle', color: '#2563eb' }} />{' '}
+                      <strong>Location:</strong> {sj.address}
+                      {sj.addressComponents?.landmark ? ` · Landmark: ${sj.addressComponents.landmark}` : ''}
+                    </div>
+                    <div>
+                      <HiOutlineCalendarDays style={{ verticalAlign: 'middle', color: '#2563eb' }} />{' '}
+                      <strong>Timing:</strong>{' '}
+                      {sj.scheduledStartAt ? new Date(sj.scheduledStartAt).toLocaleString('en-IN') : 'Immediate Dispatch (FAST)'}
+                    </div>
+                    <div>
+                      <strong>Work Scope:</strong> {sj.problemDescription || 'Customer service execution with Senior Mentor'}
+                    </div>
+                  </div>
+
+                  {companion.mentorNote && (
+                    <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '12px', padding: '12px', fontSize: '0.83rem', color: '#1e3a8a' }}>
+                      <strong style={{ display: 'block', marginBottom: '4px', fontSize: '0.76rem', textTransform: 'uppercase' }}>
+                        Senior Mentor Instructions
+                      </strong>
+                      {companion.mentorNote}
+                    </div>
+                  )}
+
+                  {isActiveStage && (
+                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${ackStatus === 'ACKNOWLEDGED' ? 'btn-outline' : 'btn-primary'}`}
+                        disabled={busyId === sj.id || ackStatus === 'ACKNOWLEDGED' || ackStatus === 'WITH_SENIOR'}
+                        onClick={() =>
+                          runAction(
+                            sj.id,
+                            () => acknowledgeSupervisedJob(token, sj.id, 'ACKNOWLEDGED'),
+                            'Confirmed to Senior Mentor: Ready to Accompany!'
+                          )
+                        }
+                      >
+                        {ackStatus === 'ACKNOWLEDGED' || ackStatus === 'WITH_SENIOR'
+                          ? 'Ready Confirmed ✓'
+                          : 'Confirm & Ready to Accompany'}
+                      </button>
+                      <button
+                        type="button"
+                        className={`btn btn-sm ${ackStatus === 'WITH_SENIOR' ? 'btn-primary' : 'btn-outline'}`}
+                        disabled={busyId === sj.id || ackStatus === 'WITH_SENIOR'}
+                        onClick={() =>
+                          runAction(
+                            sj.id,
+                            () => acknowledgeSupervisedJob(token, sj.id, 'WITH_SENIOR'),
+                            'Senior notified: Joined on Site!'
+                          )
+                        }
+                      >
+                        {ackStatus === 'WITH_SENIOR' ? 'Joined Senior on Site ✓' : 'Mark Joined with Senior'}
+                      </button>
+                    </div>
+                  )}
+
+                  {isCompleted && (
+                    <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#15803d', background: '#dcfce7', padding: '8px 12px', borderRadius: '10px' }}>
+                      ✓ Completed with Senior Mentor — Supervised job credit recorded toward Senior level promotion.
+                    </div>
+                  )}
                 </div>
-                <h4 style={{ margin: '0 0 4px' }}>{sj.service?.name}</h4>
-                <div style={{ fontSize: '0.82rem', color: 'var(--ink-2)' }}>
-                  Mentor Senior: <strong>{sj.assignedWorker?.user?.fullName || 'Assigned Senior'}</strong>
-                </div>
-              </div>
-            ))
+              );
+            })
           )}
         </div>
       )}

@@ -17,6 +17,7 @@ import {
   HiOutlineXMark
 } from 'react-icons/hi2';
 import WorkerDutySwitch from '../../components/WorkerDutySwitch';
+import SpecializedJobToolbar from './SpecializedJobToolbar';
 import { useWorkerAuth } from './useWorkerAuth';
 import { useSpecializedJobs } from './useSpecializedJobs';
 import '../Dashboard.css';
@@ -243,15 +244,21 @@ const FILTER_TABS = [
 const WorkerTravel = () => {
   const { dutyStatus, updateDuty } = useWorkerAuth();
   const [selectedTab, setSelectedTab] = useState('all');
+  const [placardZoom, setPlacardZoom] = useState(false);
 
   const {
     jobs,
     selectedJobId,
     setSelectedJobId,
-    currentJob: activeSpecializedJob,
+    busyJobId,
+    mutateJob,
     handleJobAction,
     advanceStage,
+    jumpToStage,
+    verifyOtpAndStart,
+    uploadQuickProof,
     toggleChecklist,
+    resetDemoJobs,
     toastMsg,
   } = useSpecializedJobs({
     category: 'Travel & Commute',
@@ -265,6 +272,33 @@ const WorkerTravel = () => {
 
   const toggleAudit = (jobId, key) => toggleChecklist(jobId, 'vehicleAudit', key);
   const toggleStudent = (jobId, idx) => toggleChecklist(jobId, 'students', idx);
+  const togglePassenger = (jobId, idx) => toggleChecklist(jobId, 'passengers', idx);
+
+  const markAllStudentsBoarded = (jobId) => {
+    mutateJob(
+      jobId,
+      (j) => ({
+        ...j,
+        students: (j.students || []).map((s) => ({
+          ...s,
+          status: s.status === 'Pending' ? 'Boarded' : 'Dropped / Safe',
+        })),
+      }),
+      'All students updated in manifest!'
+    );
+  };
+
+  const toggleHaltCompleted = (jobId, idx) => {
+    mutateJob(
+      jobId,
+      (j) => {
+        const done = [...(j.itinerary?.completedHalts || [])];
+        done[idx] = !done[idx];
+        return { ...j, itinerary: { ...j.itinerary, completedHalts: done } };
+      },
+      'Outstation halt checkpoint logged!'
+    );
+  };
 
   return (
     <div className="worker-page">
@@ -487,11 +521,13 @@ const WorkerTravel = () => {
                   </button>
                 ) : (
                   <button
+                    disabled={busyJobId === currentJob.id}
                     onClick={() => advanceStage(currentJob.id)}
                     style={{
                       display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 18px',
                       borderRadius: '10px', background: currentJob.currentStage === 3 ? '#16a34a' : '#0d9488',
-                      color: '#fff', border: 'none', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer'
+                      color: '#fff', border: 'none', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer',
+                      opacity: busyJobId === currentJob.id ? 0.65 : 1
                     }}
                   >
                     <span>{currentJob.currentStage === 3 ? 'Finish & Complete Trip' : 'Next Stage'}</span>
@@ -501,18 +537,30 @@ const WorkerTravel = () => {
               </div>
             </div>
 
+            <SpecializedJobToolbar
+              job={currentJob}
+              accentColor="#0d9488"
+              busy={busyJobId === currentJob.id}
+              onVerifyOtp={verifyOtpAndStart}
+              onUploadProof={uploadQuickProof}
+              onReopenJob={(id) => handleJobAction(id, 'accepted')}
+              onResetAllDemo={resetDemoJobs}
+            />
+
             {/* Stage Stepper */}
             <div style={{ background: '#f8fafc', borderRadius: '12px', padding: '14px', marginBottom: '20px', border: '1px solid #e2e8f0' }}>
               <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', marginBottom: '10px' }}>
-                Operational Transit Pipeline
+                Operational Transit Pipeline (Click Stage to Jump)
               </div>
               <div className="sc-responsive-3col">
                 {currentJob.stages.map((stg) => {
                   const isPassed = currentJob.status === 'completed' || currentJob.currentStage > stg.num;
                   const isCurrent = currentJob.status !== 'completed' && currentJob.currentStage === stg.num;
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={stg.num}
+                      onClick={() => jumpToStage(currentJob.id, stg.num)}
                       style={{
                         background: isCurrent ? '#0d9488' : isPassed ? '#16a34a' : '#fff',
                         color: isCurrent || isPassed ? '#fff' : '#64748b',
@@ -521,7 +569,9 @@ const WorkerTravel = () => {
                         border: isCurrent || isPassed ? 'none' : '1px solid #cbd5e1',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '8px'
+                        gap: '8px',
+                        cursor: 'pointer',
+                        textAlign: 'left',
                       }}
                     >
                       <span style={{
@@ -535,7 +585,7 @@ const WorkerTravel = () => {
                       <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>
                         {stg.label}
                       </span>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -550,10 +600,22 @@ const WorkerTravel = () => {
                 {/* 1. School Commute Students */}
                 {currentJob.type === 'school-commute' && (
                   <div>
-                    <h4 style={{ margin: '0 0 12px', fontSize: '0.9rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                      <HiOutlineAcademicCap style={{ color: '#0d9488', fontSize: '1.2rem' }} />
-                      Student Attendance & Guardian Manifest ({currentJob.students?.length})
-                    </h4>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '12px', flexWrap: 'wrap' }}>
+                      <h4 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                        <HiOutlineAcademicCap style={{ color: '#0d9488', fontSize: '1.2rem' }} />
+                        Student Attendance Manifest ({currentJob.students?.length || 0})
+                      </h4>
+                      <button
+                        type="button"
+                        onClick={() => markAllStudentsBoarded(currentJob.id)}
+                        style={{
+                          padding: '5px 10px', borderRadius: '8px', border: '1px solid #0d9488',
+                          background: '#f0fdfa', color: '#0f766e', fontWeight: 700, fontSize: '0.74rem', cursor: 'pointer'
+                        }}
+                      >
+                        Advance All Students
+                      </button>
+                    </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                       {currentJob.students?.map((std, idx) => (
                         <div
@@ -571,6 +633,7 @@ const WorkerTravel = () => {
                           </div>
                           <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
                             <button
+                              type="button"
                               onClick={() => toggleStudent(currentJob.id, idx)}
                               style={{
                                 padding: '4px 10px', borderRadius: '6px', border: 'none',
@@ -594,21 +657,60 @@ const WorkerTravel = () => {
                 {/* 2. Airport Transfer Flight Specs */}
                 {currentJob.type === 'airport-transfer' && currentJob.flightMeta && (
                   <div>
-                    <h4 style={{ margin: '0 0 12px', fontSize: '0.9rem', fontWeight: 800, color: '#0f172a' }}>
-                      ✈️ Live Flight Details & Placard
-                    </h4>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', gap: '8px', flexWrap: 'wrap' }}>
+                      <h4 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 800, color: '#0f172a' }}>
+                        ✈️ Live Flight Details &amp; Placard
+                      </h4>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          mutateJob(
+                            currentJob.id,
+                            (j) => ({
+                              ...j,
+                              flightMeta: {
+                                ...j.flightMeta,
+                                standbyConfirmed: !j.flightMeta?.standbyConfirmed,
+                              },
+                            }),
+                            currentJob.flightMeta.standbyConfirmed ? 'Standby cleared' : 'Arrival Gate Standby Logged!'
+                          )
+                        }
+                        style={{
+                          padding: '5px 10px', borderRadius: '8px', border: 'none',
+                          background: currentJob.flightMeta.standbyConfirmed ? '#16a34a' : '#0d9488',
+                          color: '#fff', fontWeight: 700, fontSize: '0.74rem', cursor: 'pointer'
+                        }}
+                      >
+                        {currentJob.flightMeta.standbyConfirmed ? 'At Arrival Gate ✓' : 'Confirm Gate Standby'}
+                      </button>
+                    </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.82rem' }}>
                       <div style={{ background: '#f8fafc', padding: '10px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
-                        <div style={{ color: '#64748b', fontSize: '0.72rem', textTransform: 'uppercase', fontWeight: 700 }}>Flight Number & Status</div>
+                        <div style={{ color: '#64748b', fontSize: '0.72rem', textTransform: 'uppercase', fontWeight: 700 }}>Flight Number &amp; Status</div>
                         <div style={{ fontWeight: 800, color: '#0f172a' }}>{currentJob.flightMeta.airline}</div>
                         <div style={{ color: '#16a34a', fontWeight: 700, fontSize: '0.75rem' }}>ETA: {currentJob.flightMeta.eta}</div>
                       </div>
-                      <div style={{ background: '#eff6ff', padding: '12px', borderRadius: '8px', border: '1px solid #bfdbfe', textAlign: 'center' }}>
-                        <div style={{ fontSize: '0.7rem', color: '#1d4ed8', fontWeight: 700, textTransform: 'uppercase' }}>Digital Pickup Placard</div>
-                        <div style={{ fontSize: '1.1rem', fontWeight: 900, color: '#1e3a8a', letterSpacing: '0.04em', margin: '4px 0' }}>
+                      <div
+                        onClick={() => setPlacardZoom((z) => !z)}
+                        style={{
+                          background: placardZoom ? '#1e3a8a' : '#eff6ff',
+                          padding: placardZoom ? '22px 14px' : '12px',
+                          borderRadius: '8px',
+                          border: '1px solid #bfdbfe',
+                          textAlign: 'center',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <div style={{ fontSize: '0.7rem', color: placardZoom ? '#bfdbfe' : '#1d4ed8', fontWeight: 700, textTransform: 'uppercase' }}>
+                          Digital Pickup Placard (Tap to {placardZoom ? 'Shrink' : 'Expand'})
+                        </div>
+                        <div style={{ fontSize: placardZoom ? '1.65rem' : '1.1rem', fontWeight: 900, color: placardZoom ? '#ffffff' : '#1e3a8a', letterSpacing: '0.04em', margin: '4px 0' }}>
                           {currentJob.flightMeta.placardName}
                         </div>
-                        <div style={{ fontSize: '0.74rem', color: '#3b82f6' }}>Hold tablet or paper placard at Arrival Gate 3</div>
+                        <div style={{ fontSize: '0.74rem', color: placardZoom ? '#dbeafe' : '#3b82f6' }}>
+                          Hold tablet or paper placard at Arrival Gate 3
+                        </div>
                       </div>
                       <div style={{ fontSize: '0.78rem', color: '#475569' }}>
                         📦 <strong>Baggage:</strong> {currentJob.flightMeta.luggagePieces}
@@ -621,29 +723,68 @@ const WorkerTravel = () => {
                 {currentJob.type === 'outstation-chauffeur' && currentJob.itinerary && (
                   <div>
                     <h4 style={{ margin: '0 0 12px', fontSize: '0.9rem', fontWeight: 800, color: '#0f172a' }}>
-                      🛣️ Outstation Trip Milestones & Fuel/Toll
+                      🛣️ Outstation Trip Milestones &amp; Odometer Log
                     </h4>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.82rem' }}>
                       <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
                         <div style={{ background: '#f8fafc', padding: '8px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
-                          <span style={{ fontSize: '0.7rem', color: '#64748b' }}>Start Odometer:</span>
-                          <div style={{ fontWeight: 800, color: '#0f172a' }}>{currentJob.itinerary.startOdometer}</div>
+                          <span style={{ fontSize: '0.7rem', color: '#64748b', display: 'block', marginBottom: '4px' }}>Start Odometer:</span>
+                          <input
+                            type="text"
+                            value={currentJob.itinerary.startOdometer || ''}
+                            onChange={(e) =>
+                              mutateJob(currentJob.id, (j) => ({
+                                ...j,
+                                itinerary: { ...j.itinerary, startOdometer: e.target.value },
+                              }))
+                            }
+                            style={{ width: '100%', fontWeight: 800, color: '#0f172a', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '4px 6px', fontSize: '0.8rem' }}
+                          />
                         </div>
                         <div style={{ background: '#f8fafc', padding: '8px', borderRadius: '6px', border: '1px solid #e2e8f0' }}>
-                          <span style={{ fontSize: '0.7rem', color: '#64748b' }}>Est. Total Run:</span>
-                          <div style={{ fontWeight: 800, color: '#0f172a' }}>{currentJob.itinerary.expectedKm}</div>
+                          <span style={{ fontSize: '0.7rem', color: '#64748b', display: 'block', marginBottom: '4px' }}>End Odometer / Run:</span>
+                          <input
+                            type="text"
+                            placeholder={currentJob.itinerary.expectedKm}
+                            value={currentJob.itinerary.endOdometer || currentJob.itinerary.expectedKm || ''}
+                            onChange={(e) =>
+                              mutateJob(currentJob.id, (j) => ({
+                                ...j,
+                                itinerary: { ...j.itinerary, endOdometer: e.target.value },
+                              }))
+                            }
+                            style={{ width: '100%', fontWeight: 800, color: '#0f172a', border: '1px solid #cbd5e1', borderRadius: '6px', padding: '4px 6px', fontSize: '0.8rem' }}
+                          />
                         </div>
                       </div>
                       <div style={{ background: '#f0fdf4', padding: '10px', borderRadius: '8px', border: '1px solid #bbf7d0', color: '#166534', fontWeight: 600 }}>
                         {currentJob.itinerary.driverAllowancePerNight}
                       </div>
                       <div style={{ color: '#475569' }}>
-                        <strong>Planned Halts:</strong>
-                        <ul style={{ margin: '4px 0 0', paddingLeft: '18px' }}>
-                          {currentJob.itinerary.halts.map((h, i) => (
-                            <li key={i}>{h}</li>
-                          ))}
-                        </ul>
+                        <strong>Planned Halts (Click to mark reached):</strong>
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: '6px', marginTop: '6px' }}>
+                          {currentJob.itinerary.halts.map((h, i) => {
+                            const isDone = Boolean(currentJob.itinerary.completedHalts?.[i]);
+                            return (
+                              <button
+                                key={i}
+                                type="button"
+                                onClick={() => toggleHaltCompleted(currentJob.id, i)}
+                                style={{
+                                  display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                                  padding: '7px 10px', borderRadius: '6px', cursor: 'pointer',
+                                  background: isDone ? '#f0fdf4' : '#f8fafc',
+                                  border: '1px solid #cbd5e1', fontSize: '0.78rem', textAlign: 'left'
+                                }}
+                              >
+                                <span style={{ fontWeight: isDone ? 700 : 500, color: '#0f172a' }}>{h}</span>
+                                <span style={{ fontSize: '0.72rem', fontWeight: 800, color: isDone ? '#16a34a' : '#64748b' }}>
+                                  {isDone ? 'Reached ✓' : 'Mark Reached'}
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </div>
                       </div>
                     </div>
                   </div>
@@ -653,13 +794,30 @@ const WorkerTravel = () => {
                 {currentJob.type === 'luxury-rental' && (
                   <div>
                     <h4 style={{ margin: '0 0 12px', fontSize: '0.9rem', fontWeight: 800, color: '#0f172a' }}>
-                      🏎️ Fleet Handover & Vehicle Specs
+                      🏎️ Fleet Handover &amp; Vehicle Specs
                     </h4>
                     <div style={{ background: '#f8fafc', padding: '12px', borderRadius: '8px', border: '1px solid #e2e8f0', fontSize: '0.82rem' }}>
                       <div style={{ fontWeight: 800, color: '#0f172a', marginBottom: '6px' }}>{currentJob.specs}</div>
-                      <p style={{ margin: 0, color: '#64748b' }}>
+                      <p style={{ margin: '0 0 12px', color: '#64748b' }}>
                         Mandatory 360° walk-around video capture before handing keys to customer. Check original DL and collect security deposit voucher.
                       </p>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          mutateJob(
+                            currentJob.id,
+                            (j) => ({ ...j, luxuryHandoverSigned: !j.luxuryHandoverSigned }),
+                            currentJob.luxuryHandoverSigned ? 'Fleet handover reset' : '360° Walk-around & DL Handover Signed ✓'
+                          )
+                        }
+                        style={{
+                          padding: '7px 12px', borderRadius: '8px', border: 'none',
+                          background: currentJob.luxuryHandoverSigned ? '#16a34a' : '#0d9488',
+                          color: '#fff', fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer'
+                        }}
+                      >
+                        {currentJob.luxuryHandoverSigned ? 'Walk-around & DL Verified ✓' : 'Confirm 360° Walk-around & DL'}
+                      </button>
                     </div>
                   </div>
                 )}
@@ -668,19 +826,33 @@ const WorkerTravel = () => {
                 {currentJob.type === 'corporate-carpool' && currentJob.passengers && (
                   <div>
                     <h4 style={{ margin: '0 0 12px', fontSize: '0.9rem', fontWeight: 800, color: '#0f172a' }}>
-                      👥 Executive Co-Riders Manifest
+                      👥 Executive Co-Riders Manifest (Tap to Board/Drop)
                     </h4>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                       {currentJob.passengers.map((p, i) => (
-                        <div key={i} style={{ display: 'flex', justifyContent: 'space-between', padding: '8px 10px', background: '#f8fafc', borderRadius: '6px', border: '1px solid #e2e8f0', fontSize: '0.8rem' }}>
+                        <button
+                          key={i}
+                          type="button"
+                          onClick={() => togglePassenger(currentJob.id, i)}
+                          style={{
+                            display: 'flex', justifyContent: 'space-between', alignItems: 'center',
+                            padding: '8px 10px', borderRadius: '6px', cursor: 'pointer', textAlign: 'left',
+                            background: p.status === 'Boarded' ? '#f0fdfa' : p.status.includes('Dropped') ? '#f0fdf4' : '#f8fafc',
+                            border: '1px solid #e2e8f0', fontSize: '0.8rem'
+                          }}
+                        >
                           <div>
-                            <div style={{ fontWeight: 700 }}>{p.name}</div>
+                            <div style={{ fontWeight: 700, color: '#0f172a' }}>{p.name}</div>
                             <div style={{ fontSize: '0.72rem', color: '#64748b' }}>Seat: {p.seat}</div>
                           </div>
-                          <span style={{ fontSize: '0.72rem', background: '#dcfce7', color: '#166534', padding: '2px 8px', borderRadius: '999px', fontWeight: 700 }}>
+                          <span style={{
+                            fontSize: '0.72rem', padding: '3px 9px', borderRadius: '999px', fontWeight: 700,
+                            background: p.status === 'Boarded' ? '#0d9488' : p.status.includes('Dropped') ? '#16a34a' : '#dcfce7',
+                            color: p.status === 'Confirmed' ? '#166534' : '#ffffff'
+                          }}>
                             {p.status}
                           </span>
-                        </div>
+                        </button>
                       ))}
                     </div>
                   </div>
@@ -699,7 +871,6 @@ const WorkerTravel = () => {
                   {Object.entries(currentJob.vehicleAudit || {}).map(([key, val]) => (
                     <label
                       key={key}
-                      onClick={() => toggleAudit(currentJob.id, key)}
                       style={{
                         display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer',
                         fontSize: '0.82rem', color: val ? '#0f172a' : '#64748b'
@@ -707,8 +878,8 @@ const WorkerTravel = () => {
                     >
                       <input
                         type="checkbox"
-                        checked={val}
-                        onChange={() => {}}
+                        checked={Boolean(val)}
+                        onChange={() => toggleAudit(currentJob.id, key)}
                         style={{ accentColor: '#0d9488', width: '16px', height: '16px' }}
                       />
                       <span style={{ fontWeight: val ? 700 : 400 }}>

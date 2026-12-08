@@ -18,6 +18,7 @@ import { env } from '../config/env.js';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { getCommercialConfig, getMatchingConfig } from './configService.js';
+import { haversineDistanceKm, maskCustomerArea } from './geoService.js';
 import { enqueueNotificationOutbox, flushNotificationOutbox } from './outboxService.js';
 import { broadcastWorkerLocationToActiveBookings } from './presenceService.js';
 import {
@@ -936,6 +937,425 @@ export async function pairSupervisedJunior(params: {
     where: { id: booking.id },
     data: { supervisedJuniorId: params.juniorWorkerProfileId },
   });
+}
+
+const ACTIVE_PAIRABLE_STATUSES: BookingStatus[] = [
+  BookingStatus.ACCEPTED,
+  BookingStatus.CONFIRMED,
+  BookingStatus.EN_ROUTE,
+  BookingStatus.ARRIVED,
+  BookingStatus.OTP_VERIFIED,
+  BookingStatus.IN_PROGRESS,
+];
+
+export async function listAvailableJuniorsForBooking(seniorUserId: string, bookingId: string) {
+  const seniorProfile = await prisma.workerProfile.findUnique({
+    where: { userId: seniorUserId },
+    include: { user: { select: { id: true, fullName: true } } },
+  });
+  if (!seniorProfile) {
+    throw new AppError(404, 'Senior worker profile not found', 'PROFILE_NOT_FOUND');
+  }
+
+  const booking = await prisma.booking.findUnique({
+    where: { id: bookingId },
+    include: {
+      service: true,
+      requiredSkill: true,
+      category: true,
+      workerRequests: {
+        where: { workerProfileId: seniorProfile.id },
+        take: 1,
+      },
+    },
+  });
+  if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
+
+  const hasRequestOrAssignment =
+    booking.assignedWorkerId === seniorProfile.id || booking.workerRequests.length > 0;
+  if (!hasRequestOrAssignment) {
+    throw new AppError(403, 'You are not assigned or invited to this booking.', 'FORBIDDEN');
+  }
+
+  const juniorSkills = await prisma.workerApprovedSkill.findMany({
+    where: {
+      skillId: booking.requiredSkillId,
+      approvalStatus: SkillApprovalStatus.ACTIVE,
+      currentLevel: WorkerLevel.JUNIOR,
+      workerProfileId: { not: seniorProfile.id },
+      workerProfile: {
+        isApprovedWorker: true,
+      },
+    },
+    include: {
+      workerProfile: {
+        include: {
+          user: {
+            select: {
+              id: true,
+              fullName: true,
+              phone: true,
+              city: true,
+              avatarUrl: true,
+            },
+          },
+          supervisedBookings: {
+            where: {
+              id: { not: booking.id },
+              status: { in: ACTIVE_PAIRABLE_STATUSES },
+            },
+            select: { id: true, bookingCode: true },
+          },
+        },
+      },
+    },
+  });
+
+  const juniors = juniorSkills
+    .map((js) => {
+      const wp = js.workerProfile;
+      const isOnline = String(wp.dutyStatus || '').toLowerCase() === 'online';
+      const isPairedToThis = booking.supervisedJuniorId === wp.id;
+      const busyElsewhere = !isPairedToThis && (wp.isOccupied || wp.supervisedBookings.length > 0);
+      const isFree = !busyElsewhere;
+      const distanceKm =
+        wp.latitude != null && wp.longitude != null && booking.latitude != null && booking.longitude != null
+          ? haversineDistanceKm(wp.latitude, wp.longitude, booking.latitude, booking.longitude)
+          : null;
+
+      let availabilityState: 'ONLINE_FREE' | 'ONLINE_BUSY' | 'OFFLINE' = 'OFFLINE';
+      if (isOnline && isFree) availabilityState = 'ONLINE_FREE';
+      else if (isOnline) availabilityState = 'ONLINE_BUSY';
+
+      return {
+        workerProfileId: wp.id,
+        userId: wp.user.id,
+        workerCode: wp.workerCode,
+        fullName: wp.user.fullName,
+        phone: wp.user.phone,
+        city: wp.user.city,
+        avatarUrl: wp.user.avatarUrl,
+        dutyStatus: wp.dutyStatus,
+        isOnline,
+        isFree,
+        isPairedToThis,
+        availabilityState,
+        distanceKm,
+        supervisedJobsCompleted: js.supervisedJobsCompleted,
+        supervisedJobsRequired: js.supervisedJobsRequired,
+        ratingAvg: wp.ratingAvg,
+      };
+    })
+    .sort((a, b) => {
+      if (a.isPairedToThis !== b.isPairedToThis) return a.isPairedToThis ? -1 : 1;
+      const rank = { ONLINE_FREE: 0, ONLINE_BUSY: 1, OFFLINE: 2 };
+      if (rank[a.availabilityState] !== rank[b.availabilityState]) {
+        return rank[a.availabilityState] - rank[b.availabilityState];
+      }
+      if (a.distanceKm != null && b.distanceKm != null) return a.distanceKm - b.distanceKm;
+      return a.fullName.localeCompare(b.fullName);
+    });
+
+  return {
+    bookingId: booking.id,
+    bookingCode: booking.bookingCode,
+    serviceName: booking.service.name,
+    skillName: booking.requiredSkill.name,
+    categoryName: booking.category.name,
+    pairedJuniorId: booking.supervisedJuniorId,
+    juniors,
+  };
+}
+
+export async function seniorPairJuniorToBooking(params: {
+  seniorUserId: string;
+  bookingId: string;
+  juniorWorkerProfileId: string;
+  mentorNote?: string;
+}) {
+  const seniorProfile = await prisma.workerProfile.findUnique({
+    where: { userId: params.seniorUserId },
+    include: { user: { select: { id: true, fullName: true, phone: true } } },
+  });
+  if (!seniorProfile) throw new AppError(404, 'Senior profile not found', 'PROFILE_NOT_FOUND');
+
+  const booking = await prisma.booking.findUnique({
+    where: { id: params.bookingId },
+    include: { service: true, requiredSkill: true, category: true },
+  });
+  if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
+  if (booking.assignedWorkerId !== seniorProfile.id) {
+    throw new AppError(403, 'Accept this booking first before assigning a Junior companion.', 'FORBIDDEN');
+  }
+  if (!ACTIVE_PAIRABLE_STATUSES.includes(booking.status)) {
+    throw new AppError(409, 'Booking is not in an active stage for companion pairing.', 'INVALID_STATE');
+  }
+  if (params.juniorWorkerProfileId === seniorProfile.id) {
+    throw new AppError(400, 'Senior cannot select themselves as Junior companion.', 'INVALID_JUNIOR');
+  }
+
+  const juniorSkill = await prisma.workerApprovedSkill.findUnique({
+    where: {
+      workerProfileId_skillId: {
+        workerProfileId: params.juniorWorkerProfileId,
+        skillId: booking.requiredSkillId,
+      },
+    },
+    include: {
+      workerProfile: {
+        include: {
+          user: { select: { id: true, fullName: true, phone: true, city: true } },
+          supervisedBookings: {
+            where: {
+              id: { not: booking.id },
+              status: { in: ACTIVE_PAIRABLE_STATUSES },
+            },
+            select: { id: true },
+          },
+        },
+      },
+    },
+  });
+
+  if (
+    !juniorSkill ||
+    juniorSkill.approvalStatus !== SkillApprovalStatus.ACTIVE ||
+    juniorSkill.currentLevel !== WorkerLevel.JUNIOR ||
+    !juniorSkill.workerProfile.isApprovedWorker
+  ) {
+    throw new AppError(400, 'Selected worker must hold an ACTIVE JUNIOR approval for this skill.', 'INVALID_JUNIOR_SKILL');
+  }
+
+  const junior = juniorSkill.workerProfile;
+  if (String(junior.dutyStatus || '').toLowerCase() !== 'online') {
+    throw new AppError(409, `${junior.user.fullName} is currently Off Duty. Select an On-Duty Junior worker.`, 'JUNIOR_OFFLINE');
+  }
+  if (booking.supervisedJuniorId !== junior.id && (junior.isOccupied || junior.supervisedBookings.length > 0)) {
+    throw new AppError(409, `${junior.user.fullName} is currently busy on another active job.`, 'JUNIOR_BUSY');
+  }
+
+  const siteSummary = booking.customerContactUnlocked
+    ? booking.address
+    : maskCustomerArea(booking.city, booking.address, booking.landmark);
+  const mentorNote =
+    params.mentorNote?.trim() ||
+    `Meet ${seniorProfile.user.fullName} (${seniorProfile.user.phone}) for ${booking.service.name} near ${siteSummary}. Bring standard PPE & tools.`;
+
+  const existingWf = (booking.workflowState as Record<string, unknown> | null) || {};
+  const juniorCompanion = {
+    juniorWorkerProfileId: junior.id,
+    juniorName: junior.user.fullName,
+    juniorPhone: junior.user.phone,
+    juniorWorkerCode: junior.workerCode,
+    seniorName: seniorProfile.user.fullName,
+    seniorPhone: seniorProfile.user.phone,
+    seniorWorkerCode: seniorProfile.workerCode,
+    mentorNote,
+    assignedAt: new Date().toISOString(),
+    juniorAckStatus: 'NOTIFIED',
+    acknowledgedAt: null,
+  };
+
+  const updated = await prisma.$transaction(async (tx) => {
+    const b = await tx.booking.update({
+      where: { id: booking.id },
+      data: {
+        supervisedJuniorId: junior.id,
+        workflowState: {
+          ...existingWf,
+          juniorCompanion,
+        } as Prisma.InputJsonValue,
+      },
+      include: {
+        service: true,
+        category: true,
+        requiredSkill: true,
+        supervisedJunior: {
+          include: {
+            user: { select: { id: true, fullName: true, phone: true, city: true } },
+          },
+        },
+      },
+    });
+
+    await tx.bookingStatusHistory.create({
+      data: {
+        bookingId: booking.id,
+        fromStatus: booking.status,
+        toStatus: booking.status,
+        actorId: params.seniorUserId,
+        actorRole: 'WORKER',
+        note: `Senior paired Junior companion ${junior.user.fullName} (${junior.workerCode})`,
+      },
+    });
+
+    await enqueueNotificationOutbox(
+      {
+        userId: junior.user.id,
+        bookingId: booking.id,
+        eventType: 'booking:junior_assigned',
+        room: `user:${junior.user.id}`,
+        priority: NotificationPriority.HIGH,
+        title: `New Supervised Field Job from ${seniorProfile.user.fullName}`,
+        message: `${booking.service.name} (${booking.bookingCode}) · Location: ${siteSummary} · Senior Mentor: ${seniorProfile.user.fullName} (${seniorProfile.user.phone}) · Note: ${mentorNote}`,
+        actionUrl: '/worker/jobs?tab=supervised',
+        payload: {
+          bookingId: booking.id,
+          bookingCode: booking.bookingCode,
+          serviceName: booking.service.name,
+          categoryName: booking.category.name,
+          siteSummary,
+          scheduledStartAt: booking.scheduledStartAt,
+          seniorName: seniorProfile.user.fullName,
+          seniorPhone: seniorProfile.user.phone,
+          mentorNote,
+        },
+        dedupeKey: `junior_pair:${booking.id}:${junior.id}:${Date.now()}`,
+      },
+      tx
+    );
+
+    await enqueueNotificationOutbox(
+      {
+        userId: booking.customerId,
+        bookingId: booking.id,
+        eventType: 'booking:status_updated',
+        room: `user:${booking.customerId}`,
+        priority: NotificationPriority.NORMAL,
+        title: 'Certified Junior Companion Added',
+        message: `${seniorProfile.user.fullName} is accompanying certified Junior specialist ${junior.user.fullName} (${junior.workerCode}) for supervised assistance on ${booking.bookingCode}.`,
+        actionUrl: '/customer/bookings',
+        payload: {
+          bookingId: booking.id,
+          bookingCode: booking.bookingCode,
+          supervisedJuniorName: junior.user.fullName,
+        },
+        dedupeKey: `cust_junior_info:${booking.id}:${junior.id}`,
+      },
+      tx
+    );
+
+    return b;
+  });
+
+  await flushNotificationOutbox();
+  return updated;
+}
+
+export async function seniorRemoveJuniorFromBooking(seniorUserId: string, bookingId: string) {
+  const seniorProfile = await prisma.workerProfile.findUnique({ where: { userId: seniorUserId } });
+  if (!seniorProfile) throw new AppError(404, 'Senior profile not found', 'PROFILE_NOT_FOUND');
+
+  const booking = await prisma.booking.findUnique({
+    where: { id: bookingId },
+    include: { service: true, supervisedJunior: { include: { user: { select: { id: true, fullName: true } } } } },
+  });
+  if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
+  if (booking.assignedWorkerId !== seniorProfile.id) {
+    throw new AppError(403, 'Forbidden', 'FORBIDDEN');
+  }
+
+  const existingWf = (booking.workflowState as Record<string, unknown> | null) || {};
+  const { juniorCompanion: _removed, ...restWf } = existingWf;
+
+  const updated = await prisma.booking.update({
+    where: { id: booking.id },
+    data: {
+      supervisedJuniorId: null,
+      workflowState: restWf as Prisma.InputJsonValue,
+    },
+  });
+
+  if (booking.supervisedJunior) {
+    await enqueueNotificationOutbox({
+      userId: booking.supervisedJunior.user.id,
+      bookingId: booking.id,
+      eventType: 'booking:junior_assigned',
+      room: `user:${booking.supervisedJunior.user.id}`,
+      priority: NotificationPriority.NORMAL,
+      title: `Supervised Assignment Updated (${booking.bookingCode})`,
+      message: `Senior worker updated companion assignment for ${booking.service.name}.`,
+      actionUrl: '/worker/jobs?tab=supervised',
+      payload: { bookingId: booking.id, removed: true },
+      dedupeKey: `junior_unpair:${booking.id}:${Date.now()}`,
+    });
+    await flushNotificationOutbox();
+  }
+
+  return updated;
+}
+
+export async function acknowledgeSupervisedBooking(params: {
+  juniorUserId: string;
+  bookingId: string;
+  ackStatus: 'ACKNOWLEDGED' | 'WITH_SENIOR';
+}) {
+  const juniorProfile = await prisma.workerProfile.findUnique({
+    where: { userId: params.juniorUserId },
+    include: { user: { select: { id: true, fullName: true, phone: true } } },
+  });
+  if (!juniorProfile) throw new AppError(404, 'Junior profile not found', 'PROFILE_NOT_FOUND');
+
+  const booking = await prisma.booking.findUnique({
+    where: { id: params.bookingId },
+    include: {
+      service: true,
+      assignedWorker: { include: { user: { select: { id: true, fullName: true } } } },
+    },
+  });
+  if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
+  if (booking.supervisedJuniorId !== juniorProfile.id) {
+    throw new AppError(403, 'You are not assigned as Junior companion on this booking.', 'FORBIDDEN');
+  }
+
+  const existingWf = (booking.workflowState as Record<string, unknown> | null) || {};
+  const existingCompanion = (existingWf.juniorCompanion as Record<string, unknown> | undefined) || {};
+  const updatedCompanion = {
+    ...existingCompanion,
+    juniorWorkerProfileId: juniorProfile.id,
+    juniorName: juniorProfile.user.fullName,
+    juniorPhone: juniorProfile.user.phone,
+    juniorWorkerCode: juniorProfile.workerCode,
+    juniorAckStatus: params.ackStatus,
+    acknowledgedAt: new Date().toISOString(),
+  };
+
+  const updated = await prisma.booking.update({
+    where: { id: booking.id },
+    data: {
+      workflowState: {
+        ...existingWf,
+        juniorCompanion: updatedCompanion,
+      } as Prisma.InputJsonValue,
+    },
+  });
+
+  if (booking.assignedWorker) {
+    const label =
+      params.ackStatus === 'WITH_SENIOR'
+        ? `${juniorProfile.user.fullName} marked Joined Senior on Site`
+        : `${juniorProfile.user.fullName} confirmed Ready to Accompany`;
+    await enqueueNotificationOutbox({
+      userId: booking.assignedWorker.user.id,
+      bookingId: booking.id,
+      eventType: 'booking:junior_acknowledged',
+      room: `user:${booking.assignedWorker.user.id}`,
+      priority: NotificationPriority.HIGH,
+      title: `Junior Update · ${booking.bookingCode}`,
+      message: `${label} for ${booking.service.name}.`,
+      actionUrl: '/worker/jobs',
+      payload: {
+        bookingId: booking.id,
+        bookingCode: booking.bookingCode,
+        ackStatus: params.ackStatus,
+        juniorName: juniorProfile.user.fullName,
+      },
+      dedupeKey: `junior_ack:${booking.id}:${params.ackStatus}:${Date.now()}`,
+    });
+    await flushNotificationOutbox();
+  }
+
+  return updated;
 }
 
 export async function submitBookingReview(params: {

@@ -232,7 +232,12 @@ const WorkerDashboard = () => {
               </div>
             </div>
           </div>
-          <div style={{ display: 'flex', gap: '8px' }}>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            {access?.canAccessSupervisedJobs && !access?.canAccessIndependentJobs && (
+              <Link to="/worker/jobs?tab=supervised" className="btn btn-primary btn-sm">
+                Open Supervised Jobs
+              </Link>
+            )}
             {access?.canAccessTraining && (
               <Link to="/worker/training" className="btn btn-outline btn-sm">
                 <HiOutlineAcademicCap style={{ marginRight: '4px' }} /> Training ({training.filter((t) => t.status === 'COMPLETED').length}/{training.length})

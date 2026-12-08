@@ -18,6 +18,7 @@ import {
   HiOutlineMusicalNote
 } from 'react-icons/hi2';
 import WorkerDutySwitch from '../../components/WorkerDutySwitch';
+import SpecializedJobToolbar from './SpecializedJobToolbar';
 import { useWorkerAuth } from './useWorkerAuth';
 import { useSpecializedJobs } from './useSpecializedJobs';
 import '../Dashboard.css';
@@ -246,10 +247,15 @@ const WorkerEvents = () => {
     jobs,
     selectedJobId,
     setSelectedJobId,
-    currentJob: activeSpecializedJob,
+    busyJobId,
+    mutateJob,
     handleJobAction,
     advanceStage,
+    jumpToStage,
+    verifyOtpAndStart,
+    uploadQuickProof,
     toggleChecklist,
+    resetDemoJobs,
     toastMsg,
   } = useSpecializedJobs({
     category: 'Events Hub',
@@ -262,6 +268,25 @@ const WorkerEvents = () => {
   const currentJob = filteredJobs.find(j => j.id === selectedJobId) || filteredJobs[0] || null;
 
   const toggleCheck = (jobId, key) => toggleChecklist(jobId, 'avHardwareChecks', key);
+  const toggleTimelineCue = (jobId, idx) => toggleChecklist(jobId, 'timeline', idx);
+
+  const advanceNextCue = (jobId) => {
+    mutateJob(
+      jobId,
+      (j) => {
+        const list = [...(j.timeline || [])];
+        const curIdx = list.findIndex((c) => c.status !== 'Completed');
+        if (curIdx >= 0) {
+          list[curIdx] = { ...list[curIdx], status: 'Completed' };
+          if (list[curIdx + 1] && list[curIdx + 1].status === 'Pending') {
+            list[curIdx + 1] = { ...list[curIdx + 1], status: 'In Progress' };
+          }
+        }
+        return { ...j, timeline: list };
+      },
+      'Run-of-show cue advanced ✓'
+    );
+  };
 
   return (
     <div className="worker-page">
@@ -483,11 +508,13 @@ const WorkerEvents = () => {
                   </button>
                 ) : (
                   <button
+                    disabled={busyJobId === currentJob.id}
                     onClick={() => advanceStage(currentJob.id)}
                     style={{
                       display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 18px',
                       borderRadius: '10px', background: currentJob.currentStage === 3 ? '#16a34a' : '#4338ca',
-                      color: '#fff', border: 'none', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer'
+                      color: '#fff', border: 'none', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer',
+                      opacity: busyJobId === currentJob.id ? 0.65 : 1
                     }}
                   >
                     <span>{currentJob.currentStage === 3 ? 'Finish & Complete Production' : 'Next Stage'}</span>
@@ -497,18 +524,30 @@ const WorkerEvents = () => {
               </div>
             </div>
 
+            <SpecializedJobToolbar
+              job={currentJob}
+              accentColor="#4338ca"
+              busy={busyJobId === currentJob.id}
+              onVerifyOtp={verifyOtpAndStart}
+              onUploadProof={uploadQuickProof}
+              onReopenJob={(id) => handleJobAction(id, 'accepted')}
+              onResetAllDemo={resetDemoJobs}
+            />
+
             {/* Multi-Stage Visual Pipeline */}
             <div style={{ background: '#f8fafc', borderRadius: '12px', padding: '14px', marginBottom: '20px', border: '1px solid #e2e8f0' }}>
               <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', marginBottom: '10px' }}>
-                Event Production Pipeline
+                Event Production Pipeline (Click Stage to Jump)
               </div>
               <div className="sc-responsive-3col">
                 {currentJob.stages.map((stg) => {
                   const isPassed = currentJob.status === 'completed' || currentJob.currentStage > stg.num;
                   const isCurrent = currentJob.status !== 'completed' && currentJob.currentStage === stg.num;
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={stg.num}
+                      onClick={() => jumpToStage(currentJob.id, stg.num)}
                       style={{
                         background: isCurrent ? '#4338ca' : isPassed ? '#16a34a' : '#fff',
                         color: isCurrent || isPassed ? '#fff' : '#64748b',
@@ -517,7 +556,9 @@ const WorkerEvents = () => {
                         border: isCurrent || isPassed ? 'none' : '1px solid #cbd5e1',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '8px'
+                        gap: '8px',
+                        cursor: 'pointer',
+                        textAlign: 'left',
                       }}
                     >
                       <span style={{
@@ -531,7 +572,7 @@ const WorkerEvents = () => {
                       <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>
                         {stg.label}
                       </span>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -542,17 +583,31 @@ const WorkerEvents = () => {
               
               {/* Run-of-Show Timeline */}
               <div style={{ border: '1px solid #e2e8f0', borderRadius: '12px', padding: '16px' }}>
-                <h4 style={{ margin: '0 0 12px', fontSize: '0.9rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                  <HiOutlineClock style={{ color: '#4338ca', fontSize: '1.2rem' }} />
-                  Run-of-Show Cue Timeline
-                </h4>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '12px', flexWrap: 'wrap' }}>
+                  <h4 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 800, color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <HiOutlineClock style={{ color: '#4338ca', fontSize: '1.2rem' }} />
+                    Run-of-Show Cue Timeline
+                  </h4>
+                  <button
+                    type="button"
+                    onClick={() => advanceNextCue(currentJob.id)}
+                    style={{
+                      padding: '4px 10px', borderRadius: '8px', border: '1px solid #4338ca',
+                      background: '#eef2ff', color: '#4338ca', fontWeight: 700, fontSize: '0.72rem', cursor: 'pointer'
+                    }}
+                  >
+                    Advance Next Cue
+                  </button>
+                </div>
 
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   {currentJob.timeline.map((item, idx) => (
-                    <div
+                    <button
+                      type="button"
                       key={idx}
+                      onClick={() => toggleTimelineCue(currentJob.id, idx)}
                       style={{
-                        padding: '10px', borderRadius: '8px',
+                        padding: '10px', borderRadius: '8px', cursor: 'pointer', textAlign: 'left', width: '100%',
                         background: item.status === 'Completed' ? '#f0fdf4' : item.status === 'In Progress' ? '#e0e7ff' : '#f8fafc',
                         border: '1px solid #e2e8f0', fontSize: '0.78rem'
                       }}
@@ -561,13 +616,13 @@ const WorkerEvents = () => {
                         <span style={{ fontWeight: 800, color: '#334155' }}>{item.slot}</span>
                         <span style={{
                           fontSize: '0.7rem', fontWeight: 800, textTransform: 'uppercase',
-                          color: item.status === 'Completed' ? '#16a34a' : item.status === 'In Progress' ? '#4338ca' : '#94a3b8'
+                          color: item.status === 'Completed' ? '#16a34a' : item.status === 'In Progress' ? '#4338ca' : '#64748b'
                         }}>
                           {item.status}
                         </span>
                       </div>
                       <div style={{ color: '#475569', fontWeight: 500 }}>{item.task}</div>
-                    </div>
+                    </button>
                   ))}
                 </div>
               </div>
@@ -583,7 +638,6 @@ const WorkerEvents = () => {
                   {Object.entries(currentJob.avHardwareChecks || {}).map(([key, val]) => (
                     <label
                       key={key}
-                      onClick={() => toggleCheck(currentJob.id, key)}
                       style={{
                         display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer',
                         fontSize: '0.82rem', color: val ? '#0f172a' : '#64748b'
@@ -591,8 +645,8 @@ const WorkerEvents = () => {
                     >
                       <input
                         type="checkbox"
-                        checked={val}
-                        onChange={() => {}}
+                        checked={Boolean(val)}
+                        onChange={() => toggleCheck(currentJob.id, key)}
                         style={{ accentColor: '#4338ca', width: '16px', height: '16px' }}
                       />
                       <span style={{ fontWeight: val ? 700 : 400 }}>
@@ -662,7 +716,7 @@ const WorkerEvents = () => {
             <h3 style={{ margin: '0 0 8px', fontSize: '1.1rem', color: '#0f172a' }}>No event productions in this category</h3>
             <p style={{ margin: '0 0 16px', color: '#64748b', fontSize: '0.85rem' }}>Switch tabs or reset filters to view all active productions.</p>
             <button
-              onClick={() => setSelectedTab('all')}
+              onClick={() => { setSelectedTab('all'); if (jobs.length > 0) setSelectedJobId(jobs[0].id); }}
               style={{
                 padding: '8px 16px', borderRadius: '8px', background: '#4338ca', color: '#fff',
                 border: 'none', fontWeight: 700, fontSize: '0.85rem', cursor: 'pointer'

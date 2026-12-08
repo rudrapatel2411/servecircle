@@ -14,6 +14,7 @@ import {
   HiOutlineBuildingStorefront
 } from 'react-icons/hi2';
 import WorkerDutySwitch from '../../components/WorkerDutySwitch';
+import SpecializedJobToolbar from './SpecializedJobToolbar';
 import { useWorkerAuth } from './useWorkerAuth';
 import { useSpecializedJobs } from './useSpecializedJobs';
 import '../Dashboard.css';
@@ -241,10 +242,15 @@ const WorkerFood = () => {
     jobs,
     selectedJobId,
     setSelectedJobId,
-    currentJob: activeSpecializedJob,
+    busyJobId,
+    mutateJob,
     handleJobAction,
     advanceStage,
+    jumpToStage,
+    verifyOtpAndStart,
+    uploadQuickProof,
     toggleChecklist,
+    resetDemoJobs,
     toastMsg,
   } = useSpecializedJobs({
     category: 'Food Kitchen',
@@ -258,6 +264,17 @@ const WorkerFood = () => {
 
   const toggleCheck = (jobId, key) => toggleChecklist(jobId, 'prepChecklist', key);
   const toggleMenuItem = (jobId, idx) => toggleChecklist(jobId, 'menuItems', idx);
+
+  const markAllMenuReady = (jobId) => {
+    mutateJob(
+      jobId,
+      (j) => ({
+        ...j,
+        menuItems: (j.menuItems || []).map((item) => ({ ...item, done: true })),
+      }),
+      'All dishes marked Ready & Served ✓'
+    );
+  };
 
   return (
     <div className="worker-page">
@@ -480,11 +497,13 @@ const WorkerFood = () => {
                   </button>
                 ) : (
                   <button
+                    disabled={busyJobId === currentJob.id}
                     onClick={() => advanceStage(currentJob.id)}
                     style={{
                       display: 'flex', alignItems: 'center', gap: '6px', padding: '8px 18px',
                       borderRadius: '10px', background: currentJob.currentStage === 3 ? '#16a34a' : '#ea580c',
-                      color: '#fff', border: 'none', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer'
+                      color: '#fff', border: 'none', fontWeight: 700, fontSize: '0.82rem', cursor: 'pointer',
+                      opacity: busyJobId === currentJob.id ? 0.65 : 1
                     }}
                   >
                     <span>{currentJob.currentStage === 3 ? 'Finish & Complete Order' : 'Next Stage'}</span>
@@ -494,18 +513,30 @@ const WorkerFood = () => {
               </div>
             </div>
 
+            <SpecializedJobToolbar
+              job={currentJob}
+              accentColor="#ea580c"
+              busy={busyJobId === currentJob.id}
+              onVerifyOtp={verifyOtpAndStart}
+              onUploadProof={uploadQuickProof}
+              onReopenJob={(id) => handleJobAction(id, 'accepted')}
+              onResetAllDemo={resetDemoJobs}
+            />
+
             {/* Stage Stepper */}
             <div style={{ background: '#f8fafc', borderRadius: '12px', padding: '14px', marginBottom: '20px', border: '1px solid #e2e8f0' }}>
               <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#475569', textTransform: 'uppercase', marginBottom: '10px' }}>
-                Culinary Operational Pipeline
+                Culinary Operational Pipeline (Click Stage to Jump)
               </div>
               <div className="sc-responsive-3col">
                 {currentJob.stages.map((stg) => {
                   const isPassed = currentJob.status === 'completed' || currentJob.currentStage > stg.num;
                   const isCurrent = currentJob.status !== 'completed' && currentJob.currentStage === stg.num;
                   return (
-                    <div
+                    <button
+                      type="button"
                       key={stg.num}
+                      onClick={() => jumpToStage(currentJob.id, stg.num)}
                       style={{
                         background: isCurrent ? '#ea580c' : isPassed ? '#16a34a' : '#fff',
                         color: isCurrent || isPassed ? '#fff' : '#64748b',
@@ -514,7 +545,9 @@ const WorkerFood = () => {
                         border: isCurrent || isPassed ? 'none' : '1px solid #cbd5e1',
                         display: 'flex',
                         alignItems: 'center',
-                        gap: '8px'
+                        gap: '8px',
+                        cursor: 'pointer',
+                        textAlign: 'left',
                       }}
                     >
                       <span style={{
@@ -528,7 +561,7 @@ const WorkerFood = () => {
                       <span style={{ fontSize: '0.8rem', fontWeight: 700 }}>
                         {stg.label}
                       </span>
-                    </div>
+                    </button>
                   );
                 })}
               </div>
@@ -543,17 +576,30 @@ const WorkerFood = () => {
                 {/* 1. Menu Items Checklist */}
                 {currentJob.menuItems && (
                   <div>
-                    <h4 style={{ margin: '0 0 12px', fontSize: '0.9rem', fontWeight: 800, color: '#0f172a' }}>
-                      🍲 Menu Dishes & Live Cooking Status
-                    </h4>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '12px', flexWrap: 'wrap' }}>
+                      <h4 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 800, color: '#0f172a' }}>
+                        🍲 Menu Dishes &amp; Live Cooking Status
+                      </h4>
+                      <button
+                        type="button"
+                        onClick={() => markAllMenuReady(currentJob.id)}
+                        style={{
+                          padding: '5px 10px', borderRadius: '8px', border: '1px solid #ea580c',
+                          background: '#fff7ed', color: '#c2410c', fontWeight: 700, fontSize: '0.74rem', cursor: 'pointer'
+                        }}
+                      >
+                        Mark All Ready
+                      </button>
+                    </div>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                       {currentJob.menuItems.map((item, idx) => (
-                        <div
+                        <button
+                          type="button"
                           key={idx}
                           onClick={() => toggleMenuItem(currentJob.id, idx)}
                           style={{
                             display: 'flex', justifyContent: 'space-between', alignItems: 'center',
-                            padding: '10px', borderRadius: '8px', cursor: 'pointer',
+                            padding: '10px', borderRadius: '8px', cursor: 'pointer', textAlign: 'left', width: '100%',
                             background: item.done ? '#f0fdf4' : '#fff',
                             border: '1px solid #e2e8f0', fontSize: '0.8rem'
                           }}
@@ -566,9 +612,9 @@ const WorkerFood = () => {
                             background: item.done ? '#dcfce7' : '#f1f5f9',
                             color: item.done ? '#166534' : '#64748b'
                           }}>
-                            {item.done ? 'Ready / Served' : 'Pending Prep'}
+                            {item.done ? 'Ready / Served ✓' : 'Pending Prep'}
                           </span>
-                        </div>
+                        </button>
                       ))}
                     </div>
                   </div>
@@ -582,7 +628,7 @@ const WorkerFood = () => {
                     </h4>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '10px', fontSize: '0.82rem' }}>
                       <div style={{ background: '#fdf2f8', padding: '10px', borderRadius: '8px', border: '1px solid #fbcfe8' }}>
-                        <div style={{ color: '#9d174d', fontSize: '0.72rem', textTransform: 'uppercase', fontWeight: 700 }}>Flavor & Weight</div>
+                        <div style={{ color: '#9d174d', fontSize: '0.72rem', textTransform: 'uppercase', fontWeight: 700 }}>Flavor &amp; Weight</div>
                         <div style={{ fontWeight: 800, color: '#831843' }}>{currentJob.cakeMeta.flavor} ({currentJob.cakeMeta.weight})</div>
                       </div>
                       <div style={{ background: '#eff6ff', padding: '12px', borderRadius: '8px', border: '1px solid #bfdbfe' }}>
@@ -594,7 +640,52 @@ const WorkerFood = () => {
                       <div style={{ fontSize: '0.78rem', color: '#475569' }}>
                         📦 <strong>Packaging:</strong> {currentJob.cakeMeta.boxType}
                       </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          mutateJob(
+                            currentJob.id,
+                            (j) => ({ ...j, cakeMeta: { ...j.cakeMeta, sealedVerified: !j.cakeMeta?.sealedVerified } }),
+                            currentJob.cakeMeta.sealedVerified ? 'Cake check unchecked' : 'Piping spelling & 20°C Cold Box sealed ✓'
+                          )
+                        }
+                        style={{
+                          padding: '8px 12px', borderRadius: '8px', border: 'none',
+                          background: currentJob.cakeMeta.sealedVerified ? '#16a34a' : '#ea580c',
+                          color: '#fff', fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer'
+                        }}
+                      >
+                        {currentJob.cakeMeta.sealedVerified ? 'Piping & Cold-Box Seal Verified ✓' : 'Confirm Piping & Seal Cold Box'}
+                      </button>
                     </div>
+                  </div>
+                )}
+
+                {currentJob.type === 'kitchen-clean' && (
+                  <div style={{ marginTop: '4px', padding: '12px', borderRadius: '10px', background: '#fff7ed', border: '1px solid #fed7aa' }}>
+                    <h4 style={{ margin: '0 0 8px', fontSize: '0.9rem', fontWeight: 800, color: '#9a3412' }}>
+                      💨 140°C Steam &amp; Chimney Airflow Test
+                    </h4>
+                    <p style={{ margin: '0 0 10px', fontSize: '0.78rem', color: '#7c2d12' }}>
+                      Verify grease traps cleared, brass burners soaked, and post-wash CFM suction test passed before kitchen handover.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        mutateJob(
+                          currentJob.id,
+                          (j) => ({ ...j, chimneyAirflowPassed: !j.chimneyAirflowPassed }),
+                          currentJob.chimneyAirflowPassed ? 'Chimney signoff cleared' : '140°C Steam & Chimney Airflow Signoff Logged ✓'
+                        )
+                      }
+                      style={{
+                        padding: '8px 12px', borderRadius: '8px', border: 'none',
+                        background: currentJob.chimneyAirflowPassed ? '#16a34a' : '#ea580c',
+                        color: '#fff', fontWeight: 700, fontSize: '0.78rem', cursor: 'pointer'
+                      }}
+                    >
+                      {currentJob.chimneyAirflowPassed ? 'Airflow & Hygiene Signoff Logged ✓' : 'Log Chimney Airflow & Clean Signoff'}
+                    </button>
                   </div>
                 )}
 
@@ -618,7 +709,6 @@ const WorkerFood = () => {
                   {Object.entries(currentJob.prepChecklist || {}).map(([key, val]) => (
                     <label
                       key={key}
-                      onClick={() => toggleCheck(currentJob.id, key)}
                       style={{
                         display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer',
                         fontSize: '0.82rem', color: val ? '#0f172a' : '#64748b'
@@ -626,8 +716,8 @@ const WorkerFood = () => {
                     >
                       <input
                         type="checkbox"
-                        checked={val}
-                        onChange={() => {}}
+                        checked={Boolean(val)}
+                        onChange={() => toggleCheck(currentJob.id, key)}
                         style={{ accentColor: '#ea580c', width: '16px', height: '16px' }}
                       />
                       <span style={{ fontWeight: val ? 700 : 400 }}>
