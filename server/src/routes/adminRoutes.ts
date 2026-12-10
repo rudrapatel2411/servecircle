@@ -34,6 +34,28 @@ import {
   waiveWorkerStrikesAndCooldown,
 } from '../services/warrantyService.js';
 import {
+  approveTrainingEnrollment,
+  createTrainingVideo,
+  deleteTrainingVideo,
+  directScheduleRookie,
+  getAdminTrainingOverview,
+  gradeTrainingTest,
+  markRookieDroppedOut,
+  markTrainingAttendance,
+  promoteEnrollmentToJunior,
+  rejectTrainingEnrollment,
+  updateEnrollmentSchedule,
+  updateSkillTrainingConfig,
+} from '../services/trainingService.js';
+import { DailyAttendanceStatus, TrainingEnrollmentStatus, TrainingTestResult } from '@prisma/client';
+import {
+  createAdminCoupon,
+  deleteAdminCoupon,
+  listAdminCoupons,
+  updateAdminCoupon,
+} from '../services/couponService.js';
+import { CouponDiscountType } from '@prisma/client';
+import {
   assignWorkersToWorkOrder,
   getAdminB2BOverview,
   markAdminB2BInvoicePaid,
@@ -874,6 +896,35 @@ adminRouter.post(
                 assignedById: req.auth!.userId,
               },
             });
+          }
+
+          if (app.skill.isTrainingAvailable && app.skill.trainingDays > 0) {
+            const activeEnroll = await tx.rookieTrainingEnrollment.findFirst({
+              where: {
+                workerProfileId: app.workerProfileId,
+                status: {
+                  in: [
+                    TrainingEnrollmentStatus.REQUESTED,
+                    TrainingEnrollmentStatus.APPROVED_SCHEDULED,
+                    TrainingEnrollmentStatus.IN_TRAINING,
+                  ],
+                },
+              },
+            });
+            if (!activeEnroll) {
+              const enrollCount = await tx.rookieTrainingEnrollment.count();
+              await tx.rookieTrainingEnrollment.create({
+                data: {
+                  enrollmentCode: `TRN-${3001 + enrollCount + Math.floor(Math.random() * 90)}`,
+                  workerProfileId: app.workerProfileId,
+                  skillId: app.skillId,
+                  status: TrainingEnrollmentStatus.REQUESTED,
+                  requestNotes: data.trainingNotes || 'Auto-enrolled from Rookie practical assessment',
+                  baseDays: app.skill.trainingDays,
+                  minAttendancePct: app.skill.minAttendancePct,
+                },
+              });
+            }
           }
 
           await createNotification(
@@ -1902,5 +1953,259 @@ adminRouter.patch(
     const data = schema.parse(req.body);
     const invoice = await markAdminB2BInvoicePaid(String(req.params.id), data);
     res.json({ invoice });
+  })
+);
+
+// ── Rookie Training Academy & Operations ──────────────────────────────────
+
+adminRouter.get(
+  '/training/overview',
+  asyncHandler(async (_req, res) => {
+    const overview = await getAdminTrainingOverview();
+    res.json(overview);
+  })
+);
+
+adminRouter.post(
+  '/training/enrollments/direct-schedule',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      workerProfileId: z.string().uuid(),
+      skillId: z.string().uuid(),
+      centreId: z.string().uuid(),
+      startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      dailyStartTime: z.string().regex(/^\d{2}:\d{2}$/),
+      dailyEndTime: z.string().regex(/^\d{2}:\d{2}$/),
+      weeklyOffDay: z.number().int().min(0).max(6).optional(),
+    });
+    const data = schema.parse(req.body);
+    const enrollment = await directScheduleRookie(req.auth!.userId, data);
+    res.status(201).json({ enrollment });
+  })
+);
+
+adminRouter.patch(
+  '/training/enrollments/:id/schedule',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      centreId: z.string().uuid(),
+      startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      dailyStartTime: z.string().regex(/^\d{2}:\d{2}$/),
+      dailyEndTime: z.string().regex(/^\d{2}:\d{2}$/),
+      weeklyOffDay: z.number().int().min(0).max(6).optional(),
+    });
+    const data = schema.parse(req.body);
+    const enrollment = await updateEnrollmentSchedule(req.auth!.userId, String(req.params.id), data);
+    res.json({ enrollment });
+  })
+);
+
+adminRouter.post(
+  '/training/enrollments/:id/approve',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      centreId: z.string().uuid(),
+      startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      dailyStartTime: z.string().regex(/^\d{2}:\d{2}$/),
+      dailyEndTime: z.string().regex(/^\d{2}:\d{2}$/),
+      weeklyOffDay: z.number().int().min(0).max(6).optional(),
+    });
+    const data = schema.parse(req.body);
+    const enrollment = await approveTrainingEnrollment(req.auth!.userId, String(req.params.id), data);
+    res.json({ enrollment });
+  })
+);
+
+adminRouter.post(
+  '/training/enrollments/:id/reject',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({ reason: z.string().trim().min(3).max(500) });
+    const data = schema.parse(req.body);
+    const enrollment = await rejectTrainingEnrollment(req.auth!.userId, String(req.params.id), data.reason);
+    res.json({ enrollment });
+  })
+);
+
+adminRouter.post(
+  '/training/enrollments/:id/attendance',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      attendanceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      status: z.nativeEnum(DailyAttendanceStatus),
+      remarks: z.string().trim().max(300).optional(),
+    });
+    const data = schema.parse(req.body);
+    const enrollment = await markTrainingAttendance(req.auth!.userId, String(req.params.id), data);
+    res.json({ enrollment });
+  })
+);
+
+adminRouter.post(
+  '/training/attendance/bulk',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      attendanceDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      entries: z
+        .array(
+          z.object({
+            enrollmentId: z.string().uuid(),
+            status: z.nativeEnum(DailyAttendanceStatus),
+            remarks: z.string().trim().max(300).optional(),
+          })
+        )
+        .min(1),
+    });
+    const data = schema.parse(req.body);
+    const results = [];
+    for (const entry of data.entries) {
+      const updated = await markTrainingAttendance(req.auth!.userId, entry.enrollmentId, {
+        attendanceDate: data.attendanceDate,
+        status: entry.status,
+        remarks: entry.remarks,
+      });
+      results.push(updated);
+    }
+    res.json({ updatedCount: results.length, enrollments: results });
+  })
+);
+
+adminRouter.post(
+  '/training/tests/:testId/grade',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      practicalMarks: z.number().int().min(0).max(50),
+      theoryMarks: z.number().int().min(0).max(30),
+      disciplineMarks: z.number().int().min(0).max(20),
+      result: z.nativeEnum(TrainingTestResult),
+      extraDaysAdded: z.number().int().min(0).max(21).optional(),
+      adminNotes: z.string().trim().max(600).optional(),
+      closeAsFailed: z.boolean().optional(),
+    });
+    const data = schema.parse(req.body);
+    const enrollment = await gradeTrainingTest(req.auth!.userId, String(req.params.testId), data);
+    res.json({ enrollment });
+  })
+);
+
+adminRouter.post(
+  '/training/enrollments/:id/drop-out',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      reason: z.string().trim().min(3).max(500),
+    });
+    const data = schema.parse(req.body);
+    const enrollment = await markRookieDroppedOut(req.auth!.userId, String(req.params.id), data.reason);
+    res.json({ enrollment });
+  })
+);
+
+adminRouter.post(
+  '/training/enrollments/:id/promote-junior',
+  asyncHandler(async (req, res) => {
+    const enrollment = await promoteEnrollmentToJunior(req.auth!.userId, String(req.params.id));
+    res.json({ enrollment });
+  })
+);
+
+adminRouter.patch(
+  '/training/skills/:skillId',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      isTrainingAvailable: z.boolean(),
+      trainingDays: z.number().int().min(0).max(120),
+      minAttendancePct: z.number().int().min(50).max(100),
+      trainingUnavailableReason: z.string().trim().max(400).nullable().optional(),
+    });
+    const data = schema.parse(req.body);
+    const skill = await updateSkillTrainingConfig(req.auth!.userId, String(req.params.skillId), data);
+    res.json({ skill });
+  })
+);
+
+adminRouter.post(
+  '/training/videos',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      skillId: z.string().uuid().nullable().optional(),
+      title: z.string().trim().min(3).max(200),
+      description: z.string().trim().max(500).optional(),
+      channelName: z.string().trim().max(120).optional(),
+      youtubeUrl: z.string().trim().min(5).max(300),
+      durationLabel: z.string().trim().max(20).optional(),
+      sortOrder: z.number().int().min(0).max(999).optional(),
+      isRequired: z.boolean().optional(),
+    });
+    const data = schema.parse(req.body);
+    const video = await createTrainingVideo(req.auth!.userId, data);
+    res.status(201).json({ video });
+  })
+);
+
+adminRouter.delete(
+  '/training/videos/:videoId',
+  asyncHandler(async (req, res) => {
+    const result = await deleteTrainingVideo(req.auth!.userId, String(req.params.videoId));
+    res.json(result);
+  })
+);
+
+// ── Social-Media Promo Coupons (Admin-Only Management) ────────────────────
+
+adminRouter.get(
+  '/coupons',
+  asyncHandler(async (_req, res) => {
+    const coupons = await listAdminCoupons();
+    res.json({ coupons });
+  })
+);
+
+adminRouter.post(
+  '/coupons',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      code: z.string().trim().min(3).max(32),
+      description: z.string().trim().min(2).max(200),
+      discountType: z.nativeEnum(CouponDiscountType),
+      discountValue: z.number().int().min(1).max(100000),
+      maxDiscountInr: z.number().int().min(0).max(100000).optional(),
+      minOrderInr: z.number().int().min(0).max(100000).optional(),
+      usageLimit: z.number().int().min(1).max(1000000).optional(),
+      perUserLimit: z.number().int().min(1).max(100).optional(),
+      validFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      validUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      isActive: z.boolean().optional(),
+    });
+    const data = schema.parse(req.body);
+    const coupon = await createAdminCoupon(req.auth!.userId, data);
+    res.status(201).json({ coupon });
+  })
+);
+
+adminRouter.patch(
+  '/coupons/:id',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      description: z.string().trim().min(2).max(200).optional(),
+      discountType: z.nativeEnum(CouponDiscountType).optional(),
+      discountValue: z.number().int().min(1).max(100000).optional(),
+      maxDiscountInr: z.number().int().min(0).max(100000).optional(),
+      minOrderInr: z.number().int().min(0).max(100000).optional(),
+      usageLimit: z.number().int().min(1).max(1000000).optional(),
+      perUserLimit: z.number().int().min(1).max(100).optional(),
+      validFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      validUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      isActive: z.boolean().optional(),
+    });
+    const data = schema.parse(req.body);
+    const coupon = await updateAdminCoupon(req.auth!.userId, String(req.params.id), data);
+    res.json({ coupon });
+  })
+);
+
+adminRouter.delete(
+  '/coupons/:id',
+  asyncHandler(async (req, res) => {
+    const result = await deleteAdminCoupon(req.auth!.userId, String(req.params.id));
+    res.json(result);
   })
 );

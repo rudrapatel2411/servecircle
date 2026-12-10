@@ -26,6 +26,7 @@ import {
   submitBookingReview,
 } from '../services/executionService.js';
 import { processDemoPayment } from '../services/paymentService.js';
+import { validateCouponForBooking } from '../services/couponService.js';
 import { createWarrantyClaim, getBookingWarranty } from '../services/warrantyService.js';
 
 export const bookingRouter = Router();
@@ -472,6 +473,23 @@ bookingRouter.post(
 );
 
 bookingRouter.post(
+  '/:id/validate-coupon',
+  requireRole(UserRole.CUSTOMER, UserRole.B2B),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      code: z.string().trim().min(1).max(40),
+    });
+    const data = schema.parse(req.body);
+    const result = await validateCouponForBooking({
+      code: data.code,
+      customerId: req.auth!.userId,
+      bookingId: String(req.params.id),
+    });
+    res.json(result);
+  })
+);
+
+bookingRouter.post(
   '/:id/demo-payment',
   requireRole(UserRole.CUSTOMER, UserRole.B2B),
   asyncHandler(async (req, res) => {
@@ -479,6 +497,7 @@ bookingRouter.post(
       method: z.nativeEnum(DemoPaymentMethod),
       simulateOutcome: z.enum(['SUCCESS', 'FAIL']).default('SUCCESS'),
       failureReason: z.string().trim().max(300).optional(),
+      couponCode: z.string().trim().max(40).optional(),
     });
     const data = schema.parse(req.body);
     const result = await processDemoPayment({
@@ -487,6 +506,7 @@ bookingRouter.post(
       method: data.method,
       simulateOutcome: data.simulateOutcome,
       failureReason: data.failureReason,
+      couponCode: data.couponCode,
     });
     res.json({
       isDemo: true,

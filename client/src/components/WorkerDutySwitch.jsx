@@ -6,7 +6,7 @@ import {
   HiOutlineMapPin,
   HiOutlineExclamationCircle,
 } from 'react-icons/hi2';
-import { updateDutyStatus } from '../pages/worker/workerApi';
+import { getWorkerSession, updateDutyStatus } from '../pages/worker/workerApi';
 import { getSmartBrowserLocation } from '../utils/geolocationHelper';
 import { connectRealtime, unlockAlertAudio } from '../utils/realtimeClient';
 
@@ -22,6 +22,12 @@ export default function WorkerDutySwitch({
   const [error, setError] = useState('');
   const [locationNote, setLocationNote] = useState('');
   const [gpsMeta, setGpsMeta] = useState({ permission: 'unknown', lat: null, lng: null, accuracyM: null, updatedAt: null });
+
+  const workerSession = getWorkerSession();
+  const canToggleDuty = Boolean(
+    isVerified &&
+    (workerSession?.user?.workerAccess ? workerSession.user.workerAccess.canAccessJobRequests : true)
+  );
 
   const status = (currentStatus || 'offline').toLowerCase();
 
@@ -41,7 +47,11 @@ export default function WorkerDutySwitch({
       }
     };
     window.addEventListener('servecircle:worker-gps-updated', handleGpsEvent);
-    return () => window.removeEventListener('servecircle:worker-gps-updated', handleGpsEvent);
+    if (!canToggleDuty) {
+    return null;
+  }
+
+  return () => window.removeEventListener('servecircle:worker-gps-updated', handleGpsEvent);
   }, []);
 
   // Synchronize if duty changed from top Navbar or another component
@@ -54,7 +64,11 @@ export default function WorkerDutySwitch({
       }
     };
     window.addEventListener('servecircle:duty-changed', handleSync);
-    return () => window.removeEventListener('servecircle:duty-changed', handleSync);
+    if (!canToggleDuty) {
+    return null;
+  }
+
+  return () => window.removeEventListener('servecircle:duty-changed', handleSync);
   }, [status, onStatusChange]);
 
   const handleToggle = async (targetStatus) => {
@@ -148,6 +162,10 @@ export default function WorkerDutySwitch({
   };
 
   const currentCfg = statusConfig[status] || statusConfig.offline;
+
+  if (!canToggleDuty) {
+    return null;
+  }
 
   return (
     <div

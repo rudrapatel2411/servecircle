@@ -140,13 +140,29 @@ export async function updateWorkerDutyStatus(params: {
 }) {
   const profile = await prisma.workerProfile.findUnique({
     where: { userId: params.userId },
-    include: { user: true },
+    include: {
+      user: true,
+      approvedSkills: {
+        where: {
+          approvalStatus: SkillApprovalStatus.ACTIVE,
+          currentLevel: { in: [WorkerLevel.JUNIOR, WorkerLevel.SENIOR] },
+        },
+        select: { id: true, currentLevel: true },
+      },
+    },
   });
   if (!profile) {
     throw new AppError(404, 'Worker profile not found', 'PROFILE_NOT_FOUND');
   }
   if (profile.user.accountStatus !== AccountStatus.ACTIVE) {
     throw new AppError(403, 'Worker account is suspended or inactive', 'ACCOUNT_DISABLED');
+  }
+  if (params.dutyStatus !== 'offline' && profile.approvedSkills.length === 0) {
+    throw new AppError(
+      403,
+      'Duty ON/OFF is locked for Rookies. Complete your training and get promoted to Junior first.',
+      'JUNIOR_OR_SENIOR_REQUIRED'
+    );
   }
 
   const config = await getMatchingConfig();

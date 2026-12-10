@@ -171,8 +171,11 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
  const sessionUser = panel === 'worker' ? (workerSession?.user || session?.user) : session?.user;
  const workerCategory = panel === 'worker' ? getWorkerCategory(sessionUser) : null;
 
+ const [canToggleDuty, setCanToggleDuty] = useState(() =>
+   panel === 'worker' && Boolean(sessionUser?.workerAccess?.canAccessJobRequests)
+ );
  const [dutyStatus, setDutyStatus] = useState(() => {
- return workerSession?.user?.dutyStatus || sessionUser?.dutyStatus || 'online';
+   return workerSession?.user?.dutyStatus || sessionUser?.dutyStatus || 'offline';
  });
  const [dutyLoading, setDutyLoading] = useState(false);
  const [showDutyMenu, setShowDutyMenu] = useState(false);
@@ -423,11 +426,24 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
       }
     };
     window.addEventListener('servecircle:duty-changed', handleExternalDutyChange);
-    return () => window.removeEventListener('servecircle:duty-changed', handleExternalDutyChange);
+    const handleProfileRefreshed = (e) => {
+      if (panel === 'worker') {
+        const refreshedUser = e.detail?.user || getWorkerSession()?.user;
+        setCanToggleDuty(Boolean(refreshedUser?.workerAccess?.canAccessJobRequests));
+        if (refreshedUser?.dutyStatus) {
+          setDutyStatus(String(refreshedUser.dutyStatus).toLowerCase());
+        }
+      }
+    };
+    window.addEventListener('servecircle:worker-profile-refreshed', handleProfileRefreshed);
+    return () => {
+      window.removeEventListener('servecircle:duty-changed', handleExternalDutyChange);
+      window.removeEventListener('servecircle:worker-profile-refreshed', handleProfileRefreshed);
+    };
   }, [dutyStatus, panel]);
 
   const handleDutyToggle = async (targetStatus) => {
-    if (dutyLoading || dutyStatus === targetStatus) {
+    if (!canToggleDuty || dutyLoading || dutyStatus === targetStatus) {
       setShowDutyMenu(false);
       return;
     }
@@ -716,8 +732,8 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
       {/* ===== RIGHT ACTIONS ===== */}
       <div className="dash-navbar-actions">
 
-        {/* Worker Instant Duty Switch in Header (Demo UI Spring Toggle) */}
-        {panel === 'worker' && (
+        {/* Worker Instant Duty Switch in Header (Unlocked only for Junior / Senior pros) */}
+        {panel === 'worker' && canToggleDuty && (
           <div className="dash-duty-wrap" style={{ display: 'flex', alignItems: 'center', gap: '10px', marginRight: '8px' }}>
             <span className="dash-duty-label" style={{
               fontSize: '0.78rem',

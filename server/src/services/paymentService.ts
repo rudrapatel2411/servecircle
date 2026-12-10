@@ -19,6 +19,7 @@ import {
   VISITING_FEE_CANCEL_SUBSTATUSES,
 } from './walletService.js';
 import { activateWarrantyAndCashback } from './warrantyService.js';
+import { redeemCouponInTx } from './couponService.js';
 
 function genPaymentRef(): string {
   return `DEMO-PAY-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
@@ -34,6 +35,7 @@ export async function processDemoPayment(params: {
   method: DemoPaymentMethod;
   simulateOutcome: 'SUCCESS' | 'FAIL';
   failureReason?: string;
+  couponCode?: string;
 }) {
   const commercialCfg = await getCommercialConfig();
   const now = new Date();
@@ -84,6 +86,20 @@ export async function processDemoPayment(params: {
       });
       await activateWarrantyAndCashback(tx, booking.id);
       return { payment: null, booking: closed, message: 'No remaining balance due; booking closed.' };
+    }
+
+    if (
+      params.couponCode &&
+      params.simulateOutcome !== 'FAIL' &&
+      purpose === DemoPaymentPurpose.FINAL_SETTLEMENT
+    ) {
+      const redeemed = await redeemCouponInTx(tx, {
+        code: params.couponCode,
+        customerId: params.customerId,
+        bookingId: booking.id,
+      });
+      amountToCharge = redeemed.finalPayableAmount;
+      booking.totalAmount = redeemed.nextTotalAmount;
     }
 
     // Simulated failure: MUST NOT confirm ADVANCE booking or mark PAID!

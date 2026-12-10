@@ -90,6 +90,7 @@ export const useWorkerAuth = () => {
       const nextSession = { ...session, user: freshUser };
       setSession(nextSession);
       setWorkerSession(nextSession);
+      window.dispatchEvent(new CustomEvent('servecircle:worker-profile-refreshed', { detail: { user: freshUser } }));
       return freshUser;
     } catch (err) {
       clearWorkerSession();

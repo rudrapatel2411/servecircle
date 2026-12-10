@@ -78,6 +78,7 @@ const sidebarConfig = {
     { path: '/admin', icon: <HiOutlineHome />, labelKey: 'admin.dashboard', end: true },
     { path: '/admin/bookings', icon: <HiOutlineClipboardDocumentList />, labelKey: 'admin.bookings' },
     { path: '/admin/workers', icon: <HiOutlineUsers />, labelKey: 'admin.workers' },
+    { path: '/admin/training', icon: <HiOutlineAcademicCap />, labelKey: 'admin.training', fallbackLabel: 'Rookie Training' },
     { path: '/admin/analytics', icon: <HiOutlineChartBar />, labelKey: 'admin.analytics' },
     { path: '/admin/coupons', icon: <HiOutlineTicket />, labelKey: 'admin.coupons' },
     { path: '/admin/complaints', icon: <HiOutlineExclamationTriangle />, labelKey: 'admin.complaints' },

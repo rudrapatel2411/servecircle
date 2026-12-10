@@ -1,4 +1,4 @@
-import { SkillApprovalStatus, TrainingStatus, WorkerLevel } from '@prisma/client';
+import { SkillApprovalStatus, TrainingEnrollmentStatus, TrainingStatus, WorkerLevel } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 
 export interface WorkerAccessSummary {
@@ -28,6 +28,18 @@ export async function computeWorkerAccess(userId: string): Promise<WorkerAccessS
         },
       },
       trainingProgress: true,
+      rookieEnrollments: {
+        where: {
+          status: {
+            in: [
+              TrainingEnrollmentStatus.REQUESTED,
+              TrainingEnrollmentStatus.APPROVED_SCHEDULED,
+              TrainingEnrollmentStatus.IN_TRAINING,
+            ],
+          },
+        },
+        select: { id: true, status: true },
+      },
       skillApplications: {
         orderBy: { submittedAt: 'desc' },
       },
@@ -56,9 +68,10 @@ export async function computeWorkerAccess(userId: string): Promise<WorkerAccessS
   const hasSenior = activeApproved.some((s) => s.currentLevel === WorkerLevel.SENIOR);
   const hasJunior = activeApproved.some((s) => s.currentLevel === WorkerLevel.JUNIOR);
   const hasRookie = activeApproved.some((s) => s.currentLevel === WorkerLevel.ROOKIE);
-  const hasAssignedTraining = profile.trainingProgress.some(
-    (t) => t.status === TrainingStatus.ASSIGNED || t.status === TrainingStatus.IN_PROGRESS || t.status === TrainingStatus.COMPLETED
-  );
+  const hasAssignedTraining =
+    profile.trainingProgress.some(
+      (t) => t.status === TrainingStatus.ASSIGNED || t.status === TrainingStatus.IN_PROGRESS || t.status === TrainingStatus.COMPLETED
+    ) || profile.rookieEnrollments.length > 0;
 
   let highestLevel: WorkerLevel | null = null;
   if (hasSenior) highestLevel = WorkerLevel.SENIOR;
@@ -83,7 +96,8 @@ export async function computeWorkerAccess(userId: string): Promise<WorkerAccessS
     workerStatus = 'rejected';
   }
 
-  const canAccessTraining = hasRookie || hasAssignedTraining || hasJunior || hasSenior;
+  // Rookies & pre-Junior onboarding workers always get Training access until promoted to Junior/Senior
+  const canAccessTraining = (!hasJunior && !hasSenior) || profile.rookieEnrollments.length > 0 || (hasRookie && hasAssignedTraining);
   const canAccessSupervisedJobs = hasJunior;
   const canAccessIndependentJobs = hasSenior;
   const canAccessJobRequests = canAccessIndependentJobs || canAccessSupervisedJobs;

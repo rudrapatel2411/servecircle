@@ -88,6 +88,7 @@ import WorkerEvents from './pages/worker/WorkerEvents';
 import AdminDashboard from './pages/admin/AdminDashboard';
 import AdminBookings from './pages/admin/AdminBookings';
 import WorkerVerification from './pages/admin/WorkerVerification';
+import AdminTraining from './pages/admin/AdminTraining';
 import AdminAnalytics from './pages/admin/AdminAnalytics';
 import AdminCoupons from './pages/admin/AdminCoupons';
 import AdminComplaints from './pages/admin/AdminComplaints';
@@ -212,6 +213,7 @@ function App() {
           <Route index element={<AdminDashboard />} />
           <Route path="bookings" element={<AdminBookings />} />
           <Route path="workers" element={<WorkerVerification />} />
+          <Route path="training" element={<AdminTraining />} />
           <Route path="analytics" element={<AdminAnalytics />} />
           <Route path="coupons" element={<AdminCoupons />} />
           <Route path="complaints" element={<AdminComplaints />} />

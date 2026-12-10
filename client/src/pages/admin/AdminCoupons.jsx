@@ -1,101 +1,314 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import {
-  HiOutlineTicket, HiOutlinePlusCircle, HiOutlineTrash,
-  HiOutlinePencilSquare
+  HiOutlineArrowPath,
+  HiOutlinePencilSquare,
+  HiOutlinePlusCircle,
+  HiOutlineTicket,
+  HiOutlineTrash,
 } from 'react-icons/hi2';
+import { requestApi } from '../../utils/authSession';
+import Pagination from '../../components/Pagination';
+import { SkeletonCardGrid } from '../../components/ui';
 import '../Dashboard.css';
 import './AdminPages.css';
-import Pagination from '../../components/Pagination';
 
-const mockCoupons = [
-  { id: 1, code: 'WELCOME50', desc: 'New user welcome discount', type: 'percentage', value: 50, maxDiscount: 200, minOrder: 0, used: 142, limit: 500, validFrom: '2026-01-01', validUntil: '2026-12-31', active: true },
-  { id: 2, code: 'CLEAN20', desc: '20% off Cleaning services', type: 'percentage', value: 20, maxDiscount: 500, minOrder: 0, used: 38, limit: 100, validFrom: '2026-05-01', validUntil: '2026-06-30', active: true },
-  { id: 3, code: 'FLAT100', desc: '₹100 off on any service', type: 'flat', value: 100, maxDiscount: 100, minOrder: 300, used: 89, limit: 200, validFrom: '2026-05-01', validUntil: '2026-05-31', active: true },
-  { id: 4, code: 'GOLD25', desc: '25% off for Gold members', type: 'percentage', value: 25, maxDiscount: 1000, minOrder: 0, used: 12, limit: 50, validFrom: '2026-05-01', validUntil: '2026-08-31', active: true },
-  { id: 5, code: 'SUMMER10', desc: 'Summer sale 10% off', type: 'percentage', value: 10, maxDiscount: 300, minOrder: 200, used: 200, limit: 200, validFrom: '2026-04-01', validUntil: '2026-04-30', active: false },
-];
+const todayIso = () => new Date().toISOString().slice(0, 10);
+const nextMonthIso = () => new Date(Date.now() + 30 * 86400000).toISOString().slice(0, 10);
+
+const emptyForm = () => ({
+  code: '',
+  description: '',
+  discountType: 'PERCENTAGE',
+  discountValue: '20',
+  maxDiscountInr: '200',
+  minOrderInr: '0',
+  usageLimit: '100',
+  perUserLimit: '1',
+  validFrom: todayIso(),
+  validUntil: nextMonthIso(),
+});
 
 const AdminCoupons = () => {
   const { t } = useTranslation();
-  const [coupons, setCoupons] = useState(mockCoupons);
+  const [coupons, setCoupons] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [submitting, setSubmitting] = useState(false);
+  const [error, setError] = useState('');
+  const [success, setSuccess] = useState('');
+
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(6);
   const [showForm, setShowForm] = useState(false);
-  const [form, setForm] = useState({ code: '', desc: '', type: 'percentage', value: '', maxDiscount: '', minOrder: '', limit: '', validFrom: '', validUntil: '' });
+  const [editingId, setEditingId] = useState(null);
+  const [form, setForm] = useState(emptyForm);
 
   const update = (k, v) => setForm((p) => ({ ...p, [k]: v }));
 
-  const handleCreate = () => {
-    const newCoupon = { ...form, id: Date.now(), value: Number(form.value), maxDiscount: Number(form.maxDiscount), minOrder: Number(form.minOrder), limit: Number(form.limit), used: 0, active: true };
-    setCoupons((p) => [newCoupon, ...p]);
-    setShowForm(false);
-    setForm({ code: '', desc: '', type: 'percentage', value: '', maxDiscount: '', minOrder: '', limit: '', validFrom: '', validUntil: '' });
+  const loadCoupons = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await requestApi('/api/admin/coupons');
+      setCoupons(res.coupons || []);
+    } catch (err) {
+      setError(err.message || 'Could not load coupons');
+    } finally {
+      setLoading(false);
+    }
   };
 
-  const toggleActive = (id) => setCoupons((p) => p.map((c) => c.id === id ? { ...c, active: !c.active } : c));
-  const deleteCoupon = (id) => setCoupons((p) => p.filter((c) => c.id !== id));
+  useEffect(() => {
+    loadCoupons();
+  }, []);
+
+  const openCreate = () => {
+    setEditingId(null);
+    setForm(emptyForm());
+    setShowForm((prev) => !prev || Boolean(editingId));
+  };
+
+  const openEdit = (c) => {
+    setEditingId(c.id);
+    setForm({
+      code: c.code,
+      description: c.description,
+      discountType: c.discountType,
+      discountValue: String(c.discountValue),
+      maxDiscountInr: String(c.maxDiscountInr ?? 0),
+      minOrderInr: String(c.minOrderInr ?? 0),
+      usageLimit: String(c.usageLimit ?? 100),
+      perUserLimit: String(c.perUserLimit ?? 1),
+      validFrom: c.validFromIso || todayIso(),
+      validUntil: c.validUntilIso || nextMonthIso(),
+    });
+    setShowForm(true);
+  };
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    setSubmitting(true);
+    setError('');
+    setSuccess('');
+    try {
+      const payload = {
+        description: form.description,
+        discountType: form.discountType,
+        discountValue: Number(form.discountValue),
+        maxDiscountInr: Number(form.maxDiscountInr || 0),
+        minOrderInr: Number(form.minOrderInr || 0),
+        usageLimit: Number(form.usageLimit || 100),
+        perUserLimit: Number(form.perUserLimit || 1),
+        validFrom: form.validFrom,
+        validUntil: form.validUntil,
+      };
+      if (editingId) {
+        await requestApi(`/api/admin/coupons/${editingId}`, { method: 'PATCH', body: payload });
+        setSuccess(`Updated coupon ${form.code}.`);
+      } else {
+        await requestApi('/api/admin/coupons', {
+          method: 'POST',
+          body: { ...payload, code: form.code.trim().toUpperCase() },
+        });
+        setSuccess(`Created social-media coupon ${form.code.trim().toUpperCase()}.`);
+      }
+      setShowForm(false);
+      setEditingId(null);
+      setForm(emptyForm());
+      await loadCoupons();
+    } catch (err) {
+      setError(err.message || 'Could not save coupon');
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const toggleActive = async (c) => {
+    setError('');
+    setSuccess('');
+    try {
+      await requestApi(`/api/admin/coupons/${c.id}`, {
+        method: 'PATCH',
+        body: { isActive: !c.isActive },
+      });
+      setSuccess(`${c.code} is now ${!c.isActive ? 'Active' : 'Paused'}.`);
+      await loadCoupons();
+    } catch (err) {
+      setError(err.message || 'Could not update coupon status');
+    }
+  };
+
+  const deleteCoupon = async (c) => {
+    if (!window.confirm(`Delete coupon ${c.code}?`)) return;
+    setError('');
+    setSuccess('');
+    try {
+      await requestApi(`/api/admin/coupons/${c.id}`, { method: 'DELETE' });
+      setSuccess(`Deleted coupon ${c.code}.`);
+      await loadCoupons();
+    } catch (err) {
+      setError(err.message || 'Could not delete coupon');
+    }
+  };
 
   return (
     <div className="page-content">
-      <div className="page-header">
+      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
         <div>
-          <h1 className="page-title">{t('admin.coupons')}</h1>
-          <p className="page-subtitle">{coupons.length} coupons • {coupons.filter((c) => c.active).length} active</p>
+          <h1 className="page-title">{t('admin.coupons', 'Social Media Coupons')}</h1>
+          <p className="page-subtitle">
+            {coupons.length} coupons · {coupons.filter((c) => c.isActive).length} active · <strong>Private to Admin</strong> (never listed on customer site; customers enter codes at payment)
+          </p>
         </div>
-        <button className="btn btn-primary" onClick={() => setShowForm(!showForm)}><HiOutlinePlusCircle /> Create Coupon</button>
+        <div style={{ display: 'flex', gap: '8px' }}>
+          <button type="button" className="btn btn-outline btn-sm" onClick={loadCoupons}>
+            <HiOutlineArrowPath /> Refresh
+          </button>
+          <button type="button" className="btn btn-primary btn-sm" onClick={openCreate}>
+            <HiOutlinePlusCircle /> Create Coupon
+          </button>
+        </div>
       </div>
 
-      {showForm && (
-        <div className="admin-form-card animate-fade-in-up">
-          <h3>Create New Coupon</h3>
-          <div className="form-grid">
-            <div className="input-group"><label>Coupon Code</label><input className="input-field" placeholder="e.g. SUMMER30" value={form.code} onChange={(e) => update('code', e.target.value.toUpperCase())} /></div>
-            <div className="input-group"><label>Description</label><input className="input-field" placeholder="Short description" value={form.desc} onChange={(e) => update('desc', e.target.value)} /></div>
-            <div className="input-group"><label>Discount Type</label><select className="input-field" value={form.type} onChange={(e) => update('type', e.target.value)}><option value="percentage">Percentage (%)</option><option value="flat">Flat (₹)</option></select></div>
-            <div className="input-group"><label>Discount Value</label><input className="input-field" type="number" placeholder="e.g. 20" value={form.value} onChange={(e) => update('value', e.target.value)} /></div>
-            <div className="input-group"><label>Max Discount (₹)</label><input className="input-field" type="number" placeholder="e.g. 500" value={form.maxDiscount} onChange={(e) => update('maxDiscount', e.target.value)} /></div>
-            <div className="input-group"><label>Min Order (₹)</label><input className="input-field" type="number" placeholder="e.g. 200" value={form.minOrder} onChange={(e) => update('minOrder', e.target.value)} /></div>
-            <div className="input-group"><label>Usage Limit</label><input className="input-field" type="number" placeholder="e.g. 100" value={form.limit} onChange={(e) => update('limit', e.target.value)} /></div>
-            <div className="input-group"><label>Valid From</label><input className="input-field" type="date" value={form.validFrom} onChange={(e) => update('validFrom', e.target.value)} /></div>
-            <div className="input-group"><label>Valid Until</label><input className="input-field" type="date" value={form.validUntil} onChange={(e) => update('validUntil', e.target.value)} /></div>
-          </div>
-          <div className="form-actions">
-            <button className="btn btn-primary" onClick={handleCreate}>Create Coupon</button>
-            <button className="btn btn-outline" onClick={() => setShowForm(false)}>Cancel</button>
-          </div>
+      {error && (
+        <div style={{ background: '#fef2f2', color: '#b91c1c', border: '1px solid #fecaca', padding: '12px 16px', borderRadius: '12px', marginBottom: '16px', fontSize: '0.88rem' }}>
+          {error}
+        </div>
+      )}
+      {success && (
+        <div style={{ background: '#ecfdf5', color: '#065f46', border: '1px solid #a7f3d0', padding: '12px 16px', borderRadius: '12px', marginBottom: '16px', fontSize: '0.88rem' }}>
+          {success}
         </div>
       )}
 
-      <div className="coupons-grid">
-        {coupons
-          .slice((currentPage - 1) * pageSize, currentPage * pageSize)
-          .map((c) => (
-          <div key={c.id} className={`coupon-card ${!c.active ? 'inactive' : ''}`}>
-            <div className="coupon-top">
-              <div className="coupon-code">{c.code}</div>
-              <label className="toggle-switch"><input type="checkbox" checked={c.active} onChange={() => toggleActive(c.id)} /><span className="toggle-slider" /></label>
+      {showForm && (
+        <form onSubmit={handleSave} className="admin-form-card animate-fade-in-up">
+          <h3>{editingId ? `Edit Coupon (${form.code})` : 'Create Social Media Coupon'}</h3>
+          <div className="form-grid">
+            <div className="input-group">
+              <label>Coupon Code *</label>
+              <input
+                required
+                disabled={Boolean(editingId)}
+                className="input-field"
+                placeholder="e.g. INSTA20"
+                value={form.code}
+                onChange={(e) => update('code', e.target.value.toUpperCase().replace(/\s+/g, ''))}
+              />
             </div>
-            <p className="coupon-desc">{c.desc}</p>
-            <div className="coupon-value">{c.type === 'percentage' ? `${c.value}% OFF` : `₹${c.value} OFF`}</div>
-            <div className="coupon-meta">
-              {c.maxDiscount > 0 && <span>Max: ₹{c.maxDiscount}</span>}
-              {c.minOrder > 0 && <span>Min: ₹{c.minOrder}</span>}
+            <div className="input-group">
+              <label>Campaign Description *</label>
+              <input
+                required
+                className="input-field"
+                placeholder="e.g. Instagram Reel Promo 20% Off"
+                value={form.description}
+                onChange={(e) => update('description', e.target.value)}
+              />
             </div>
-            <div className="coupon-usage">
-              <div className="usage-bar-wrap"><div className="usage-bar" style={{ width: `${(c.used / c.limit) * 100}%` }} /></div>
-              <span className="usage-text">{c.used}/{c.limit} used</span>
+            <div className="input-group">
+              <label>Discount Type</label>
+              <select className="input-field" value={form.discountType} onChange={(e) => update('discountType', e.target.value)}>
+                <option value="PERCENTAGE">Percentage (%)</option>
+                <option value="FLAT">Flat (₹)</option>
+              </select>
             </div>
-            <div className="coupon-dates">
-              <span>{c.validFrom} → {c.validUntil}</span>
+            <div className="input-group">
+              <label>Discount Value *</label>
+              <input required className="input-field" type="number" min={1} value={form.discountValue} onChange={(e) => update('discountValue', e.target.value)} />
             </div>
-            <div className="coupon-actions">
-              <button className="review-action-btn"><HiOutlinePencilSquare /> Edit</button>
-              <button className="review-action-btn delete" onClick={() => deleteCoupon(c.id)}><HiOutlineTrash /> Delete</button>
+            <div className="input-group">
+              <label>Max Discount (₹, 0 = No Cap)</label>
+              <input className="input-field" type="number" min={0} value={form.maxDiscountInr} onChange={(e) => update('maxDiscountInr', e.target.value)} />
+            </div>
+            <div className="input-group">
+              <label>Min Order (₹)</label>
+              <input className="input-field" type="number" min={0} value={form.minOrderInr} onChange={(e) => update('minOrderInr', e.target.value)} />
+            </div>
+            <div className="input-group">
+              <label>Total Usage Limit</label>
+              <input required className="input-field" type="number" min={1} value={form.usageLimit} onChange={(e) => update('usageLimit', e.target.value)} />
+            </div>
+            <div className="input-group">
+              <label>Per-User Limit</label>
+              <input required className="input-field" type="number" min={1} value={form.perUserLimit} onChange={(e) => update('perUserLimit', e.target.value)} />
+            </div>
+            <div className="input-group">
+              <label>Valid From *</label>
+              <input required className="input-field" type="date" value={form.validFrom} onChange={(e) => update('validFrom', e.target.value)} />
+            </div>
+            <div className="input-group">
+              <label>Valid Until *</label>
+              <input required className="input-field" type="date" value={form.validUntil} onChange={(e) => update('validUntil', e.target.value)} />
             </div>
           </div>
-        ))}
-      </div>
+          <div className="form-actions">
+            <button type="submit" className="btn btn-primary" disabled={submitting}>
+              {submitting ? 'Saving...' : editingId ? 'Save Changes' : 'Create Coupon'}
+            </button>
+            <button type="button" className="btn btn-outline" onClick={() => { setShowForm(false); setEditingId(null); }}>
+              Cancel
+            </button>
+          </div>
+        </form>
+      )}
+
+      {loading ? (
+        <SkeletonCardGrid count={3} />
+      ) : coupons.length === 0 ? (
+        <div className="card" style={{ padding: '32px', textAlign: 'center', color: '#64748b' }}>
+          <HiOutlineTicket size={36} style={{ marginBottom: '8px', color: '#94a3b8' }} />
+          <div style={{ fontWeight: 700, color: '#0f172a' }}>No promo coupons created yet</div>
+          <div style={{ fontSize: '0.84rem', marginTop: '4px' }}>
+            Click "Create Coupon" to generate a code for Instagram, WhatsApp, or social campaigns.
+          </div>
+        </div>
+      ) : (
+        <div className="coupons-grid">
+          {coupons
+            .slice((currentPage - 1) * pageSize, currentPage * pageSize)
+            .map((c) => {
+              const pctUsed = c.usageLimit > 0 ? Math.min(100, Math.round((c.usedCount / c.usageLimit) * 100)) : 0;
+              return (
+                <div key={c.id} className={`coupon-card ${!c.isActive ? 'inactive' : ''}`}>
+                  <div className="coupon-top">
+                    <div className="coupon-code">{c.code}</div>
+                    <label className="toggle-switch" title="Toggle Active / Paused">
+                      <input type="checkbox" checked={c.isActive} onChange={() => toggleActive(c)} />
+                      <span className="toggle-slider" />
+                    </label>
+                  </div>
+                  <p className="coupon-desc">{c.description}</p>
+                  <div className="coupon-value">
+                    {c.discountType === 'PERCENTAGE' ? `${c.discountValue}% OFF` : `₹${c.discountValue} OFF`}
+                  </div>
+                  <div className="coupon-meta">
+                    {c.maxDiscountInr > 0 && <span>Max: ₹{c.maxDiscountInr}</span>}
+                    {c.minOrderInr > 0 && <span>Min: ₹{c.minOrderInr}</span>}
+                    <span>Limit: {c.perUserLimit}/user</span>
+                  </div>
+                  <div className="coupon-usage">
+                    <div className="usage-bar-wrap">
+                      <div className="usage-bar" style={{ width: `${pctUsed}%` }} />
+                    </div>
+                    <span className="usage-text">{c.usedCount}/{c.usageLimit} used</span>
+                  </div>
+                  <div className="coupon-dates">
+                    <span>{c.validFromIso} → {c.validUntilIso}</span>
+                  </div>
+                  <div className="coupon-actions">
+                    <button type="button" className="review-action-btn" onClick={() => openEdit(c)}>
+                      <HiOutlinePencilSquare /> Edit
+                    </button>
+                    <button type="button" className="review-action-btn delete" onClick={() => deleteCoupon(c)}>
+                      <HiOutlineTrash /> Delete
+                    </button>
+                  </div>
+                </div>
+              );
+            })}
+        </div>
+      )}
 
       {coupons.length > 0 && (
         <Pagination

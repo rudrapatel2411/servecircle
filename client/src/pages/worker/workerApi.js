@@ -90,6 +90,18 @@ export const fetchWorkerTraining = async (token) =>
 export const completeWorkerTraining = async (token, moduleCode) =>
   requestApi(`/api/worker/training/${moduleCode}/complete`, { method: 'POST', token });
 
+export const fetchWorkerTrainingCatalog = async (token) =>
+  requestApi('/api/worker/training/catalog', { token });
+
+export const fetchWorkerTrainingCurrent = async (token) =>
+  requestApi('/api/worker/training/current', { token });
+
+export const requestRookieTraining = async (token, payload) =>
+  requestApi('/api/worker/training/request', { method: 'POST', token, body: payload });
+
+export const recordRookieVideoOpen = async (token, videoId) =>
+  requestApi(`/api/worker/training/videos/${videoId}/open`, { method: 'POST', token });
+
 export const fetchWorkerNotifications = async (token) => {
   const data = await requestApi('/api/worker/notifications', { token });
   return data.notifications || [];

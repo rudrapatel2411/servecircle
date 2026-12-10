@@ -2,6 +2,7 @@ import 'dotenv/config';
 import { PrismaClient, AccountStatus, UserRole, ApplicationStatus, WorkerLevel, ApprovalDecision, AssessmentOutcome, SkillApprovalStatus, SubscriptionStatus, SubscriptionTier } from '@prisma/client';
 import bcrypt from 'bcryptjs';
 import { seedBookingAndSubscriptionSystem } from './seedCatalogData.js';
+import { seedRookieTrainingSystem } from './seedTrainingData.js';
 
 const prisma = new PrismaClient();
 
@@ -1026,6 +1027,8 @@ async function main() {
       });
     }
   }
+
+  await seedRookieTrainingSystem(prisma, admin.id);
 
   console.log('Seed completed successfully.');
 }

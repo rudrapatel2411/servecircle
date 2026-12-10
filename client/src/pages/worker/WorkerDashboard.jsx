@@ -168,6 +168,8 @@ const WorkerDashboard = () => {
   const approvedSkills = dashboard?.approvedSkills || [];
   const training = dashboard?.trainingProgress || [];
   const notifications = dashboard?.notifications || [];
+  const rookieTraining = dashboard?.rookieTraining || null;
+  const activeTraining = rookieTraining?.activeEnrollment || null;
   const appliedSkillIds = new Set(applications.map((a) => a.skillId));
 
   return (
@@ -239,14 +241,64 @@ const WorkerDashboard = () => {
               </Link>
             )}
             {access?.canAccessTraining && (
-              <Link to="/worker/training" className="btn btn-outline btn-sm">
-                <HiOutlineAcademicCap style={{ marginRight: '4px' }} /> Training ({training.filter((t) => t.status === 'COMPLETED').length}/{training.length})
+              <Link to="/worker/training" className="btn btn-primary btn-sm">
+                <HiOutlineAcademicCap style={{ marginRight: '4px' }} />
+                {activeTraining
+                  ? `Training · ${activeTraining.metrics?.attendancePct ?? 100}% Att.`
+                  : 'Open Rookie Training'}
               </Link>
             )}
             <Link to="/worker/profile" className="btn btn-outline btn-sm">Edit Profile</Link>
           </div>
         </div>
       </div>
+
+      {/* Rookie Active Training & Daily Slot Summary Card */}
+      {access?.canAccessTraining && !access?.canAccessJobRequests && (
+        <div
+          className="card"
+          style={{
+            padding: '18px 22px',
+            marginBottom: '20px',
+            background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)',
+            color: '#ffffff',
+            borderRadius: '18px',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px' }}>
+            <div>
+              <div style={{ fontSize: '0.74rem', fontWeight: 700, color: '#93c5fd', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                {activeTraining ? `${activeTraining.enrollmentCode} · Rookie Training Schedule` : 'Rookie Training Academy'}
+              </div>
+              <h3 style={{ margin: '4px 0', fontSize: '1.18rem', fontWeight: 800, color: '#ffffff' }}>
+                {activeTraining
+                  ? `${activeTraining.skill?.name} (${activeTraining.status === 'REQUESTED' ? 'Pending Admin Time Slot' : `${activeTraining.dailyStartTime} – ${activeTraining.dailyEndTime} Daily`})`
+                  : 'Select a Service & Start Your Rookie Training'}
+              </h3>
+              <div style={{ fontSize: '0.84rem', color: '#dbeafe', marginTop: '4px' }}>
+                {activeTraining ? (
+                  activeTraining.status === 'REQUESTED' ? (
+                    'Admin will assign your Training Centre and daily time slot soon. Watch your YouTube modules now.'
+                  ) : (
+                    <>
+                      Centre: <strong>{activeTraining.centre?.name}</strong> · Day <strong>{activeTraining.metrics?.currentDayNumber}/{activeTraining.metrics?.totalPlannedDays}</strong> · Attendance: <strong>{activeTraining.metrics?.attendancePct}%</strong> (Min {activeTraining.minAttendancePct}%)
+                    </>
+                  )
+                ) : (
+                  'Choose an eligible trade, watch YouTube training videos, attend daily centre classes, and pass tests to become Junior.'
+                )}
+              </div>
+            </div>
+            <Link
+              to="/worker/training"
+              className="btn btn-primary btn-sm"
+              style={{ background: '#ffffff', color: '#1e3a8a', border: 'none', fontWeight: 800 }}
+            >
+              {activeTraining ? 'View Calendar, Slot & Videos →' : 'Choose Service & Apply →'}
+            </Link>
+          </div>
+        </div>
+      )}
 
       {/* Summary Stats */}
       <div className="sc-stats-4" style={{ marginBottom: '24px' }}>

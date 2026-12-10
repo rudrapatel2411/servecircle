@@ -44,6 +44,12 @@ import {
   verifyBookingOtp,
 } from '../services/executionService.js';
 import { confirmCashDemoCollected } from '../services/paymentService.js';
+import {
+  getWorkerTrainingCatalog,
+  getWorkerTrainingState,
+  recordRookieVideoOpen,
+  requestRookieTraining,
+} from '../services/trainingService.js';
 
 export const workerRouter = Router();
 
@@ -99,7 +105,7 @@ workerRouter.get(
     const profile = await getWorkerProfileOrThrow(req.auth!.userId);
     const access = await computeWorkerAccess(req.auth!.userId);
 
-    const [applications, appointments, results, approvedSkills, trainingProgress, notifications] =
+    const [applications, appointments, results, approvedSkills, trainingProgress, notifications, rookieTraining] =
       await Promise.all([
         prisma.workerSkillApplication.findMany({
           where: { workerProfileId: profile.id },
@@ -151,6 +157,7 @@ workerRouter.get(
           orderBy: { createdAt: 'desc' },
           take: 20,
         }),
+        getWorkerTrainingState(req.auth!.userId).catch(() => null),
       ]);
 
     res.json({
@@ -192,6 +199,7 @@ workerRouter.get(
       approvedSkills,
       trainingProgress,
       notifications,
+      rookieTraining,
     });
   })
 );
@@ -643,6 +651,48 @@ workerRouter.post(
     });
 
     res.json({ module: updated });
+  })
+);
+
+workerRouter.get(
+  '/training/catalog',
+  requireWorkerCapability('canAccessTraining'),
+  asyncHandler(async (req, res) => {
+    const categories = await getWorkerTrainingCatalog(req.auth!.userId);
+    res.json({ categories });
+  })
+);
+
+workerRouter.get(
+  '/training/current',
+  requireWorkerCapability('canAccessTraining'),
+  asyncHandler(async (req, res) => {
+    const state = await getWorkerTrainingState(req.auth!.userId);
+    res.json(state);
+  })
+);
+
+workerRouter.post(
+  '/training/request',
+  requireWorkerCapability('canAccessTraining'),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      skillId: z.string().uuid(),
+      preferredCentreId: z.string().uuid().optional(),
+      requestNotes: z.string().trim().max(500).optional(),
+    });
+    const data = schema.parse(req.body);
+    const enrollment = await requestRookieTraining(req.auth!.userId, data);
+    res.status(201).json({ enrollment });
+  })
+);
+
+workerRouter.post(
+  '/training/videos/:videoId/open',
+  requireWorkerCapability('canAccessTraining'),
+  asyncHandler(async (req, res) => {
+    const result = await recordRookieVideoOpen(req.auth!.userId, String(req.params.videoId));
+    res.json(result);
   })
 );
 

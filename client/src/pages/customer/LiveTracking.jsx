@@ -22,6 +22,7 @@ import {
   regenerateBookingOtp,
   settleWalletDue,
   submitWarrantyClaim,
+  validateBookingCoupon,
 } from '../../utils/bookingApi';
 import {
   playAlertSound,
@@ -62,6 +63,10 @@ export default function LiveTracking() {
   const [busy, setBusy] = useState(false);
   const [toast, setToast] = useState('');
   const [payMethod, setPayMethod] = useState('UPI_DEMO');
+  const [couponInput, setCouponInput] = useState('');
+  const [appliedCoupon, setAppliedCoupon] = useState(null);
+  const [couponError, setCouponError] = useState('');
+  const [applyingCoupon, setApplyingCoupon] = useState(false);
   const [duePendingInfo, setDuePendingInfo] = useState(null);
   const [claimOpen, setClaimOpen] = useState(false);
   const [claimType, setClaimType] = useState('REWORK');
@@ -268,11 +273,38 @@ export default function LiveTracking() {
     }
   };
 
+  const handleApplyCoupon = async () => {
+    if (!booking) return;
+    const code = couponInput.trim().toUpperCase();
+    if (!code) {
+      setCouponError('Please enter a coupon code.');
+      return;
+    }
+    setApplyingCoupon(true);
+    setCouponError('');
+    try {
+      const res = await validateBookingCoupon(booking.id, code);
+      setAppliedCoupon(res);
+      showToast(`Coupon ${res.couponCode} applied! You save ₹${res.discountAmount}.`);
+    } catch (err) {
+      setAppliedCoupon(null);
+      setCouponError(err.message || 'Invalid or expired coupon code.');
+    } finally {
+      setApplyingCoupon(false);
+    }
+  };
+
   const handlePaySettlement = async (method = payMethod) => {
     if (!booking) return;
     setBusy(true);
     try {
-      const res = await processBookingDemoPayment(booking.id, { method, simulateOutcome: 'SUCCESS' });
+      const res = await processBookingDemoPayment(booking.id, {
+        method,
+        simulateOutcome: 'SUCCESS',
+        ...(appliedCoupon?.couponCode ? { couponCode: appliedCoupon.couponCode } : {}),
+      });
+      setAppliedCoupon(null);
+      setCouponInput('');
       await loadBooking();
       showToast(res.message || 'Payment processed!');
     } catch (err) {
@@ -706,6 +738,11 @@ export default function LiveTracking() {
             </div>
             <div style={{ fontSize: '0.82rem', color: '#475569' }}>
               Payment Status: <strong>{booking.paymentStatus}</strong> · Paid: ₹{booking.depositPaid || 0}
+              {booking.couponCode && booking.discountAmount > 0 ? (
+                <span style={{ marginLeft: '8px', color: '#166534', fontWeight: 700 }}>
+                  · Coupon {booking.couponCode} (-₹{booking.discountAmount})
+                </span>
+              ) : null}
             </div>
           </div>
 
@@ -717,17 +754,60 @@ export default function LiveTracking() {
             )}
 
             {isCompleted && balanceDue > 0 && booking.paymentStatus !== 'PAID' && booking.paymentStatus !== 'CASH_COLLECTED' && (
-              <>
-                <select className="form-input" style={{ width: 'auto' }} value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>
-                  <option value="WALLET_DEMO">ServeCircle Wallet</option>
-                  <option value="UPI_DEMO">UPI</option>
-                  <option value="CARD_DEMO">Card</option>
-                  <option value="CASH_DEMO">Cash</option>
-                </select>
-                <button type="button" disabled={busy} onClick={() => handlePaySettlement(payMethod)} className="btn btn-primary">
-                  Settle ₹{balanceDue}
-                </button>
-              </>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'flex-end' }}>
+                {!booking.couponCode && (
+                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                    <input
+                      type="text"
+                      className="form-input"
+                      style={{ width: '165px', textTransform: 'uppercase' }}
+                      placeholder="Promo / Coupon Code"
+                      value={couponInput}
+                      disabled={Boolean(appliedCoupon) || applyingCoupon}
+                      onChange={(e) => {
+                        setCouponInput(e.target.value.toUpperCase());
+                        setCouponError('');
+                      }}
+                    />
+                    {appliedCoupon ? (
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        onClick={() => {
+                          setAppliedCoupon(null);
+                          setCouponInput('');
+                          setCouponError('');
+                        }}
+                      >
+                        Remove ({appliedCoupon.couponCode}: -₹{appliedCoupon.discountAmount})
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="btn btn-outline btn-sm"
+                        disabled={applyingCoupon || !couponInput.trim()}
+                        onClick={handleApplyCoupon}
+                      >
+                        {applyingCoupon ? 'Checking...' : 'Apply'}
+                      </button>
+                    )}
+                  </div>
+                )}
+                {couponError && (
+                  <div style={{ fontSize: '0.76rem', color: '#b91c1c', fontWeight: 600 }}>{couponError}</div>
+                )}
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <select className="form-input" style={{ width: 'auto' }} value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>
+                    <option value="WALLET_DEMO">ServeCircle Wallet</option>
+                    <option value="UPI_DEMO">UPI</option>
+                    <option value="CARD_DEMO">Card</option>
+                    <option value="CASH_DEMO">Cash</option>
+                  </select>
+                  <button type="button" disabled={busy} onClick={() => handlePaySettlement(payMethod)} className="btn btn-primary">
+                    Settle ₹{appliedCoupon ? appliedCoupon.finalPayableAmount : balanceDue}
+                  </button>
+                </div>
+              </div>
             )}
 
             {isCompleted && (

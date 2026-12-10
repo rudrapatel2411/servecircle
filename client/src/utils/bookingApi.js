@@ -100,6 +100,13 @@ export async function decideBookingQuotation(bookingId, quotationId, decision, n
   );
 }
 
+export async function validateBookingCoupon(bookingId, code) {
+  return requestApi(`/api/bookings/${encodeURIComponent(bookingId)}/validate-coupon`, {
+    method: 'POST',
+    body: { code },
+  });
+}
+
 export async function processBookingDemoPayment(bookingId, payload) {
   return requestApi(`/api/bookings/${encodeURIComponent(bookingId)}/demo-payment`, {
     method: 'POST',

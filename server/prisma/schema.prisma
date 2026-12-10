@@ -82,6 +82,41 @@ enum TrainingStatus {
   COMPLETED
 }
 
+enum TrainingEnrollmentStatus {
+  REQUESTED
+  APPROVED_SCHEDULED
+  IN_TRAINING
+  COMPLETED_PROMOTED
+  FAILED_CLOSED
+  DROPPED_OUT
+  REJECTED
+}
+
+enum DailyAttendanceStatus {
+  PRESENT
+  ABSENT
+  LATE
+  EXCUSED_LEAVE
+  CENTRE_HOLIDAY
+}
+
+enum TrainingTestType {
+  WEEKLY_TEST
+  FINAL_TEST
+}
+
+enum TrainingTestResult {
+  PENDING
+  PASS
+  FAIL
+  NEEDS_EXTENSION
+}
+
+enum CouponDiscountType {
+  PERCENTAGE
+  FLAT
+}
+
 enum NotificationChannel {
   IN_APP
   PUSH
@@ -251,6 +286,12 @@ model User {
   warrantyClaims        WarrantyClaim[]          @relation("WarrantyClaimCustomer")
   warrantyClaimsResolved WarrantyClaim[]         @relation("WarrantyClaimResolver")
   b2bOrganizations      B2BOrganization[]        @relation("B2BOrgOwner")
+  rookieEnrollmentsApproved RookieTrainingEnrollment[] @relation("EnrollmentApprover")
+  rookieEnrollmentsDisabled RookieTrainingEnrollment[] @relation("EnrollmentDisabler")
+  trainingAttendancesMarked TrainingAttendance[]       @relation("AttendanceMarker")
+  trainingTestsGraded       TrainingTestRecord[]       @relation("TestGrader")
+  couponsCreated            Coupon[]                   @relation("CouponCreator")
+  couponRedemptions         CouponRedemption[]         @relation("CustomerCouponRedemptions")
 
   @@index([role, accountStatus])
   @@map("users")
@@ -327,6 +368,7 @@ model WorkerProfile {
   strikeLogs         WorkerStrikeLog[]        @relation("WorkerStrikes")
   warranties         ServiceWarranty[]        @relation("WarrantyWorker")
   b2bAssignments     B2BWorkOrderAssignment[] @relation("WorkerB2BAssignments")
+  rookieEnrollments  RookieTrainingEnrollment[]
 
   @@index([city, isApprovedWorker])
   @@index([dutyStatus, isReadyToGo, isApprovedWorker, isOccupied, presenceExpiresAt])
@@ -357,9 +399,13 @@ model ServiceSkill {
   slug                   String   @unique
   name                   String
   description            String?
-  requiresPracticalTest  Boolean  @default(true)
-  assessmentRubricSchema Json?
-  isActive               Boolean  @default(true)
+  requiresPracticalTest     Boolean  @default(true)
+  assessmentRubricSchema    Json?
+  isTrainingAvailable       Boolean  @default(true)
+  trainingDays              Int      @default(0)
+  minAttendancePct          Int      @default(80)
+  trainingUnavailableReason String?
+  isActive                  Boolean  @default(true)
   createdAt              DateTime @default(now())
   updatedAt              DateTime @updatedAt
 
@@ -372,6 +418,8 @@ model ServiceSkill {
   levelHistory      WorkerLevelHistory[]
   catalogItems      ServiceCatalogItem[]
   bookings          Booking[]
+  trainingVideos    TrainingVideo[]
+  rookieEnrollments RookieTrainingEnrollment[]
 
   @@unique([categoryId, name])
   @@index([categoryId, isActive])
@@ -528,6 +576,7 @@ model Booking {
   subscriptionSnapshot    Json
   baseAmount              Int
   requirementsDelta       Int                  @default(0)
+  couponCode              String?
   discountAmount          Int                  @default(0)
   platformFee             Int                  @default(0)
   extraWorkAmount         Int                  @default(0)
@@ -573,6 +622,7 @@ model Booking {
   walletTransactions WalletTransaction[]
   strikeLogs         WorkerStrikeLog[]
   warranty           ServiceWarranty?
+  couponRedemption   CouponRedemption?
 
   @@index([customerId, status, createdAt])
   @@index([assignedWorkerId, status])
@@ -899,15 +949,17 @@ model SupportComplaint {
 }
 
 model AssessmentCentre {
-  id        String   @id @default(uuid())
-  name      String
-  city      String
-  address   String
-  isActive  Boolean  @default(true)
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id            String   @id @default(uuid())
+  name          String
+  city          String
+  address       String
+  dailyCapacity Int      @default(30)
+  isActive      Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
 
-  appointments AssessmentAppointment[]
+  appointments      AssessmentAppointment[]
+  rookieEnrollments RookieTrainingEnrollment[]
 
   @@unique([name, city])
   @@map("assessment_centres")
@@ -1467,4 +1519,182 @@ model B2BTeamMember {
 
   @@index([organizationId])
   @@map("b2b_team_members")
+}
+
+// ── Rookie Centre Training Academy System ──────────────────────────────────
+
+model TrainingVideo {
+  id              String   @id @default(uuid())
+  skillId         String?
+  title           String
+  description     String?
+  channelName     String?
+  youtubeUrl      String
+  youtubeVideoId  String
+  thumbnailUrl    String
+  durationLabel   String?
+  sortOrder       Int      @default(0)
+  isRequired      Boolean  @default(true)
+  isActive        Boolean  @default(true)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  skill      ServiceSkill?     @relation(fields: [skillId], references: [id], onDelete: Cascade)
+  videoViews RookieVideoView[]
+
+  @@index([skillId, isActive, sortOrder])
+  @@map("training_videos")
+}
+
+model RookieTrainingEnrollment {
+  id                  String                   @id @default(uuid())
+  enrollmentCode      String                   @unique
+  workerProfileId     String
+  skillId             String
+  centreId            String?
+  status              TrainingEnrollmentStatus @default(REQUESTED)
+  requestNotes        String?
+  dailyStartTime      String?
+  dailyEndTime        String?
+  weeklyOffDay        Int                      @default(0)
+  startDate           DateTime?                @db.Date
+  baseDays            Int                      @default(30)
+  extraDaysAdded      Int                      @default(0)
+  expectedEndDate     DateTime?                @db.Date
+  completedAt         DateTime?
+  minAttendancePct    Int                      @default(80)
+  presentDaysCount    Int                      @default(0)
+  absentDaysCount     Int                      @default(0)
+  lateDaysCount       Int                      @default(0)
+  consecutiveAbsences Int                      @default(0)
+  approvedById        String?
+  approvedAt          DateTime?
+  disabledAt          DateTime?
+  disabledReason      String?
+  disabledById        String?
+  createdAt           DateTime                 @default(now())
+  updatedAt           DateTime                 @updatedAt
+
+  workerProfile WorkerProfile        @relation(fields: [workerProfileId], references: [id], onDelete: Cascade)
+  skill         ServiceSkill         @relation(fields: [skillId], references: [id], onDelete: Restrict)
+  centre        AssessmentCentre?    @relation(fields: [centreId], references: [id], onDelete: SetNull)
+  approvedBy    User?                @relation("EnrollmentApprover", fields: [approvedById], references: [id], onDelete: SetNull)
+  disabledBy    User?                @relation("EnrollmentDisabler", fields: [disabledById], references: [id], onDelete: SetNull)
+  videoViews    RookieVideoView[]
+  attendances   TrainingAttendance[]
+  tests         TrainingTestRecord[]
+
+  @@index([workerProfileId, status])
+  @@index([centreId, status])
+  @@index([skillId, status])
+  @@map("rookie_training_enrollments")
+}
+
+model RookieVideoView {
+  id            String    @id @default(uuid())
+  enrollmentId  String
+  videoId       String
+  openedCount   Int       @default(0)
+  firstOpenedAt DateTime?
+  lastOpenedAt  DateTime?
+  isCompleted   Boolean   @default(false)
+  completedAt   DateTime?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  enrollment RookieTrainingEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  video      TrainingVideo            @relation(fields: [videoId], references: [id], onDelete: Cascade)
+
+  @@unique([enrollmentId, videoId])
+  @@map("rookie_video_views")
+}
+
+model TrainingAttendance {
+  id             String                @id @default(uuid())
+  enrollmentId   String
+  attendanceDate DateTime              @db.Date
+  status         DailyAttendanceStatus
+  markedById     String
+  remarks        String?
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+
+  enrollment RookieTrainingEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  markedBy   User                     @relation("AttendanceMarker", fields: [markedById], references: [id], onDelete: Restrict)
+
+  @@unique([enrollmentId, attendanceDate])
+  @@index([enrollmentId, attendanceDate])
+  @@map("training_attendances")
+}
+
+model TrainingTestRecord {
+  id              String             @id @default(uuid())
+  enrollmentId    String
+  testType        TrainingTestType
+  weekNumber      Int?
+  scheduledDate   DateTime           @db.Date
+  conductedAt     DateTime?
+  practicalMarks  Int?
+  theoryMarks     Int?
+  disciplineMarks Int?
+  totalMarks      Int?
+  maxMarks        Int                @default(100)
+  passingMarks    Int                @default(60)
+  result          TrainingTestResult @default(PENDING)
+  extraDaysAdded  Int                @default(0)
+  adminNotes      String?
+  gradedById      String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  enrollment RookieTrainingEnrollment @relation(fields: [enrollmentId], references: [id], onDelete: Cascade)
+  gradedBy   User?                    @relation("TestGrader", fields: [gradedById], references: [id], onDelete: SetNull)
+
+  @@index([enrollmentId, testType, weekNumber])
+  @@map("training_test_records")
+}
+
+// ── Social-Media-Only Promo Coupons (Admin Managed, Never Listed Publicly) ──
+
+model Coupon {
+  id              String             @id @default(uuid())
+  code            String             @unique
+  description     String
+  discountType    CouponDiscountType @default(PERCENTAGE)
+  discountValue   Int
+  maxDiscountInr  Int                @default(0)
+  minOrderInr     Int                @default(0)
+  usageLimit      Int                @default(100)
+  usedCount       Int                @default(0)
+  perUserLimit    Int                @default(1)
+  validFrom       DateTime           @db.Date
+  validUntil      DateTime           @db.Date
+  isActive        Boolean            @default(true)
+  createdById     String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+
+  createdBy   User?              @relation("CouponCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  redemptions CouponRedemption[]
+
+  @@index([code, isActive])
+  @@map("coupons")
+}
+
+model CouponRedemption {
+  id                String   @id @default(uuid())
+  couponId          String
+  bookingId         String   @unique
+  customerId        String
+  discountAmountInr Int
+  originalAmountInr Int
+  finalAmountInr    Int
+  redeemedAt        DateTime @default(now())
+
+  coupon   Coupon  @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  booking  Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  customer User    @relation("CustomerCouponRedemptions", fields: [customerId], references: [id], onDelete: Cascade)
+
+  @@index([couponId, customerId])
+  @@map("coupon_redemptions")
 }
