@@ -264,26 +264,3 @@ export const verifyWorkerQrPayload = async (token, qrPayload) =>
     token,
     body: { qrPayload },
   });
-
-export const fetchAvailableJuniorsForBooking = async (token, bookingId) =>
-  requestApi(`/api/worker/bookings/${encodeURIComponent(bookingId)}/available-juniors`, { token });
-
-export const assignJuniorToBooking = async (token, bookingId, juniorWorkerProfileId, mentorNote = '') =>
-  requestApi(`/api/worker/bookings/${encodeURIComponent(bookingId)}/pair-junior`, {
-    method: 'POST',
-    token,
-    body: { juniorWorkerProfileId, ...(mentorNote ? { mentorNote } : {}) },
-  });
-
-export const removeJuniorFromBooking = async (token, bookingId) =>
-  requestApi(`/api/worker/bookings/${encodeURIComponent(bookingId)}/pair-junior`, {
-    method: 'DELETE',
-    token,
-  });
-
-export const acknowledgeSupervisedJob = async (token, bookingId, ackStatus = 'ACKNOWLEDGED') =>
-  requestApi(`/api/worker/supervised-jobs/${encodeURIComponent(bookingId)}/acknowledge`, {
-    method: 'POST',
-    token,
-    body: { ackStatus },
-  });

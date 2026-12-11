@@ -197,8 +197,6 @@ const KNOWN_EVENTS = [
   'booking:advance_request',
   'booking:emergency_request',
   'booking:emergency_assigned',
-  'booking:junior_assigned',
-  'booking:junior_acknowledged',
   'booking:request_removed',
   'booking:matching_stage',
   'booking:status_updated',

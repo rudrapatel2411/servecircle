@@ -393,7 +393,7 @@ const WorkerTrainingInner = () => {
                         }}
                       >
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                          <div style={{ fontWeight: 800, fontSize: '0.92rem', color: '#0f172a' }}>
+                          <div style={{ fontWeight: 700, fontSize: '0.92rem', color: 'var(--ink)' }}>
                             {isFinal ? 'Final Certification Test (Rookie → Junior)' : `Week ${test.weekNumber} Evaluation`}
                           </div>
                           <span className={`pill ${isLocked ? 's-warn' : badge.cls}`}>
@@ -402,21 +402,21 @@ const WorkerTrainingInner = () => {
                               : badge.label}
                           </span>
                         </div>
-                        <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px' }}>
+                        <div style={{ fontSize: '0.78rem', color: 'var(--sub)', marginTop: '4px' }}>
                           {isLocked ? 'Unlocks On:' : 'Scheduled Date:'} <strong>{schedIso}</strong>
                           {test.extraDaysAdded > 0 && (
-                            <span style={{ marginLeft: '10px', color: '#b45309', fontWeight: 700 }}>
+                            <span style={{ marginLeft: '10px', color: 'var(--wn)', fontWeight: 700 }}>
                               +{test.extraDaysAdded} Extra Days Added
                             </span>
                           )}
                         </div>
                         {isLocked && test.lockReason && (
-                          <div style={{ fontSize: '0.75rem', color: '#92400e', marginTop: '4px', fontWeight: 600 }}>
+                          <div style={{ fontSize: '0.75rem', color: 'var(--wn)', marginTop: '4px', fontWeight: 600 }}>
                             {test.lockReason}
                           </div>
                         )}
                         {test.totalMarks !== null && test.totalMarks !== undefined && (
-                          <div style={{ marginTop: '8px', display: 'flex', flexWrap: 'wrap', gap: '10px', fontSize: '0.8rem', background: '#ffffff', padding: '8px 10px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                          <div className="sk" style={{ marginTop: '8px', display: 'flex', flexWrap: 'wrap', gap: '10px', fontSize: '0.8rem', padding: '8px 10px', borderRadius: '10px' }}>
                             <span><strong>Total: {test.totalMarks}/100</strong></span>
                             <span>Practical: {test.practicalMarks}/50</span>
                             <span>Theory: {test.theoryMarks}/30</span>

@@ -104,27 +104,19 @@ const PetRelocationDemo = () => {
  </div>
 
  <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '24px' }}>
- <button 
- className="btn"
+ <button
+ type="button"
+ className={`chip gl ${petData.type === 'Dog' ? 'active' : ''}`}
  onClick={() => setPetData({...petData, type: 'Dog'})}
- style={{ 
- background: petData.type === 'Dog' ? 'var(--accent-violet-tint)' : 'white',
- border: `2px solid ${petData.type === 'Dog' ? 'var(--accent-violet-text)' : 'var(--gray-200)'}`,
- color: petData.type === 'Dog' ? 'var(--accent-violet-text)' : 'var(--gray-600)',
- padding: '16px', fontSize: '1.2rem', fontWeight: 800
- }}
+ style={{ padding: '16px', fontSize: '1.1rem', fontWeight: 700, justifyContent: 'center' }}
  >
  Dog
  </button>
- <button 
- className="btn"
+ <button
+ type="button"
+ className={`chip gl ${petData.type === 'Cat' ? 'active' : ''}`}
  onClick={() => setPetData({...petData, type: 'Cat'})}
- style={{ 
- background: petData.type === 'Cat' ? 'var(--accent-violet-tint)' : 'white',
- border: `2px solid ${petData.type === 'Cat' ? 'var(--accent-violet-text)' : 'var(--gray-200)'}`,
- color: petData.type === 'Cat' ? 'var(--accent-violet-text)' : 'var(--gray-600)',
- padding: '16px', fontSize: '1.2rem', fontWeight: 800
- }}
+ style={{ padding: '16px', fontSize: '1.1rem', fontWeight: 700, justifyContent: 'center' }}
  >
  Cat
  </button>
@@ -132,10 +124,10 @@ const PetRelocationDemo = () => {
 
  <div className="input-group" style={{ marginBottom: '16px' }}>
  <label>Pet's Name</label>
- <input 
- type="text" 
- className="input-field" 
- placeholder="e.g. Max" 
+ <input
+ type="text"
+ className="input-field"
+ placeholder="e.g. Max"
  value={petData.name}
  onChange={e => setPetData({...petData, name: e.target.value})}
  />
@@ -143,24 +135,24 @@ const PetRelocationDemo = () => {
 
  <div className="input-group" style={{ marginBottom: '24px' }}>
  <label>Breed</label>
- <input 
- type="text" 
- className="input-field" 
- placeholder="e.g. Golden Retriever" 
+ <input
+ type="text"
+ className="input-field"
+ placeholder="e.g. Golden Retriever"
  value={petData.breed}
  onChange={e => setPetData({...petData, breed: e.target.value})}
  />
  </div>
 
- <div style={{ background: 'var(--status-info-tint)', border: '1px dashed var(--blue-hi)', borderRadius: '12px', padding: '20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+ <div className="sk" style={{ borderRadius: '16px', padding: '20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
  <div>
- <h4 style={{ color: 'var(--blue-deep)', fontWeight: 800, margin: '0 0 4px 0' }}>Vaccination Certificate</h4>
- <p style={{ color: 'var(--blue-hi)', fontSize: '0.8rem', margin: 0 }}>Required for travel safety.</p>
+ <h4 style={{ color: 'var(--ink)', fontWeight: 700, margin: '0 0 4px 0' }}>Vaccination Certificate</h4>
+ <p style={{ color: 'var(--sub)', fontSize: '0.8rem', margin: 0 }}>Required for travel safety.</p>
  </div>
- <button 
- className="btn" 
+ <button
+ type="button"
+ className={petData.hasVaccination ? 'pb sz-s' : 'sb gl sm sz-s'}
  onClick={() => setPetData({...petData, hasVaccination: true})}
- style={{ background: petData.hasVaccination ? 'var(--blue)' : 'white', color: petData.hasVaccination ? 'white' : 'var(--blue-hi)', border: `1px solid ${petData.hasVaccination ? 'var(--blue)' : 'var(--blue-hi)'}` }}
  >
  {petData.hasVaccination ? <><HiOutlineCheckCircle /> Uploaded</> : <><HiOutlineCamera /> Upload</>}
  </button>

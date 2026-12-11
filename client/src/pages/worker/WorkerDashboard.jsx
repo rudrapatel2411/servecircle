@@ -29,6 +29,7 @@ import {
   setRealtimePrefs,
   unlockAlertAudio,
 } from '../../utils/realtimeClient';
+import { AlertBanner, IconTile } from '../../components/ui';
 import '../Dashboard.css';
 import './WorkerPages.css';
 
@@ -153,8 +154,8 @@ const WorkerDashboard = () => {
   if (loading && !dashboard) {
     return (
       <div className="page-content">
-        <div className="card" style={{ padding: '32px', textAlign: 'center' }}>
-          Loading your Worker Onboarding & Skill Portal...
+        <div className="gl gl-static" style={{ padding: '32px', textAlign: 'center', borderRadius: '22px', color: 'var(--sub)' }}>
+          Loading your Worker Onboarding &amp; Skill Portal...
         </div>
       </div>
     );
@@ -194,80 +195,77 @@ const WorkerDashboard = () => {
               {workerTier.label}
             </span>
           )}
-          <Link to="/worker/profile" className="btn btn-outline btn-sm">
+          <Link to="/worker/profile" className="sb gl sm sz-s" style={{ textDecoration: 'none' }}>
             ID Card &amp; Photo
           </Link>
-          <button type="button" className="btn btn-primary btn-sm" onClick={() => setShowApplyModal(true)}>
-            <HiOutlinePlusCircle style={{ marginRight: '6px' }} /> Apply for New Skill
+          <button type="button" className="pb sz-s" onClick={() => setShowApplyModal(true)}>
+            <HiOutlinePlusCircle /> Apply for New Skill
           </button>
         </div>
       </div>
 
       {error && (
-        <div style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#b91c1c', padding: '12px 16px', borderRadius: '10px', marginBottom: '16px' }}>
-          {error}
-        </div>
+        <AlertBanner tone="er" message={error} style={{ marginBottom: '16px' }} />
       )}
       {actionMsg && (
-        <div style={{ background: '#f0fdf4', border: '1px solid #bbf7d0', color: '#166534', padding: '12px 16px', borderRadius: '10px', marginBottom: '16px' }}>
-          {actionMsg}
-        </div>
+        <AlertBanner tone="ok" message={actionMsg} style={{ marginBottom: '16px' }} />
       )}
 
       {/* Access & Operational Status Banner */}
-      <div className="card" style={{ padding: '18px 20px', marginBottom: '20px', background: access?.canAccessJobRequests ? '#f0fdf4' : '#fffbeb', border: access?.canAccessJobRequests ? '1px solid #bbf7d0' : '1px solid #fde68a' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
-            {access?.canAccessJobRequests ? (
-              <HiOutlineShieldCheck size={28} style={{ color: '#16a34a' }} />
-            ) : (
-              <HiOutlineLockClosed size={28} style={{ color: '#d97706' }} />
-            )}
-            <div>
-              <div style={{ fontWeight: 800, fontSize: '0.96rem', color: '#0f172a' }}>
-                {access?.canAccessJobRequests
-                  ? `Operational Access Active (${access.highestLevel})`
-                  : 'Onboarding & Verification in Progress'}
-              </div>
-              <div style={{ fontSize: '0.85rem', color: '#475569', marginTop: '2px' }}>
-                {access?.lockReason || `You have ${approvedSkills.length} approved skill(s).`}
-              </div>
+      <div
+        className="gl gl-static al"
+        style={{
+          padding: '18px 20px',
+          marginBottom: '20px',
+          borderRadius: '22px',
+          borderColor: access?.canAccessJobRequests ? 'rgba(22, 163, 74, 0.25)' : 'rgba(217, 119, 6, 0.25)',
+          justifyContent: 'space-between',
+          flexWrap: 'wrap',
+        }}
+      >
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', flex: '1 1 260px', minWidth: 0 }}>
+          <IconTile
+            icon={access?.canAccessJobRequests ? HiOutlineShieldCheck : HiOutlineLockClosed}
+            tone={access?.canAccessJobRequests ? 'ok' : 'wn'}
+            size="lg"
+          />
+          <div>
+            <div style={{ fontWeight: 700, fontSize: '0.96rem', color: 'var(--ink)' }}>
+              {access?.canAccessJobRequests
+                ? `Operational Access Active (${access.highestLevel})`
+                : 'Onboarding & Verification in Progress'}
+            </div>
+            <div style={{ fontSize: '0.85rem', color: 'var(--sub)', marginTop: '2px' }}>
+              {access?.lockReason || `You have ${approvedSkills.length} approved skill(s).`}
             </div>
           </div>
-          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-            {access?.canAccessSupervisedJobs && !access?.canAccessIndependentJobs && (
-              <Link to="/worker/jobs?tab=supervised" className="btn btn-primary btn-sm">
-                Open Supervised Jobs
-              </Link>
-            )}
-            {access?.canAccessTraining && (
-              <Link to="/worker/training" className="btn btn-primary btn-sm">
-                <HiOutlineAcademicCap style={{ marginRight: '4px' }} />
-                {activeTraining
-                  ? `Training · ${activeTraining.metrics?.attendancePct ?? 100}% Att.`
-                  : 'Open Rookie Training'}
-              </Link>
-            )}
-            <Link to="/worker/profile" className="btn btn-outline btn-sm">Edit Profile</Link>
-          </div>
+        </div>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          {access?.canAccessTraining && (
+            <Link to="/worker/training" className="pb sz-s" style={{ textDecoration: 'none' }}>
+              <HiOutlineAcademicCap />
+              {activeTraining
+                ? `Training · ${activeTraining.metrics?.attendancePct ?? 100}% Att.`
+                : 'Open Rookie Training'}
+            </Link>
+          )}
+          <Link to="/worker/profile" className="sb gl sm sz-s" style={{ textDecoration: 'none' }}>Edit Profile</Link>
         </div>
       </div>
 
       {/* Rookie Active Training & Daily Slot Summary Card */}
       {access?.canAccessTraining && !access?.canAccessJobRequests && (
         <div
-          className="card"
+          className="ta-hero-banner"
           style={{
-            padding: '18px 22px',
+            padding: '20px 24px',
             marginBottom: '20px',
-            background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 100%)',
-            color: '#ffffff',
-            borderRadius: '18px',
+            borderRadius: '24px',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px' }}>
             <div>
-              <div style={{ fontSize: '0.74rem', fontWeight: 700, color: '#93c5fd', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+              <div style={{ fontSize: '0.74rem', fontWeight: 700, color: 'rgba(219, 234, 254, 0.9)', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                 {activeTraining ? `${activeTraining.enrollmentCode} · Rookie Training Schedule` : 'Rookie Training Academy'}
               </div>
               <h3 style={{ margin: '4px 0', fontSize: '1.18rem', fontWeight: 800, color: '#ffffff' }}>
@@ -275,7 +273,7 @@ const WorkerDashboard = () => {
                   ? `${activeTraining.skill?.name} (${activeTraining.status === 'REQUESTED' ? 'Pending Admin Time Slot' : `${activeTraining.dailyStartTime} – ${activeTraining.dailyEndTime} Daily`})`
                   : 'Select a Service & Start Your Rookie Training'}
               </h3>
-              <div style={{ fontSize: '0.84rem', color: '#dbeafe', marginTop: '4px' }}>
+              <div style={{ fontSize: '0.84rem', color: 'rgba(235, 243, 255, 0.92)', marginTop: '4px' }}>
                 {activeTraining ? (
                   activeTraining.status === 'REQUESTED' ? (
                     'Admin will assign your Training Centre and daily time slot soon. Watch your YouTube modules now.'
@@ -291,8 +289,8 @@ const WorkerDashboard = () => {
             </div>
             <Link
               to="/worker/training"
-              className="btn btn-primary btn-sm"
-              style={{ background: '#ffffff', color: '#1e3a8a', border: 'none', fontWeight: 800 }}
+              className="sb gl sm sz-s"
+              style={{ color: '#0B1E4F', background: 'rgba(255, 255, 255, 0.92)', textDecoration: 'none' }}
             >
               {activeTraining ? 'View Calendar, Slot & Videos →' : 'Choose Service & Apply →'}
             </Link>
@@ -577,8 +575,8 @@ const WorkerDashboard = () => {
 
       {/* Apply for New Skill Modal */}
       {showApplyModal && createPortal(
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15, 23, 42, 0.6)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'center', justifyContent: 'center', zIndex: 9999, padding: '20px' }}>
-          <div className="card" style={{ maxWidth: '640px', width: '100%', maxHeight: '88vh', overflowY: 'auto', padding: '24px', background: '#ffffff' }}>
+        <div className="ov" style={{ zIndex: 9999 }} onClick={(e) => e.target === e.currentTarget && setShowApplyModal(false)}>
+          <div className="gl gl-modal" style={{ maxWidth: '640px', width: '100%', maxHeight: '88vh', overflowY: 'auto', padding: '24px', borderRadius: '28px' }}>
             <h3 style={{ fontWeight: 800, marginBottom: '8px' }}>Apply for Additional Skills</h3>
             <p style={{ fontSize: '0.84rem', color: '#64748b', marginBottom: '16px' }}>
               Each skill you apply for is reviewed and practically assessed independently.

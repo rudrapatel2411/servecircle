@@ -137,7 +137,9 @@ const WorkerIDCardModal = ({ idCard, onClose }) => {
         style={{
           position: 'fixed',
           inset: 0,
-          background: 'rgba(15, 23, 42, 0.8)',
+          background: 'rgba(227, 235, 250, 0.8)',
+          WebkitBackdropFilter: 'blur(14px)',
+          backdropFilter: 'blur(14px)',
           display: 'flex',
           alignItems: 'center',
           justifyContent: 'center',
@@ -146,16 +148,16 @@ const WorkerIDCardModal = ({ idCard, onClose }) => {
         }}
       >
         <motion.div
+          className="gl gl-modal"
           initial={{ scale: 0.92, y: 16 }}
           animate={{ scale: 1, y: 0 }}
           exit={{ scale: 0.92, y: 16 }}
           style={{
-            background: 'white',
-            borderRadius: '22px',
-            padding: '22px',
+            background: 'rgba(255, 255, 255, 0.92)',
+            borderRadius: '28px',
+            padding: '24px',
             maxWidth: '440px',
             width: '100%',
-            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.28)',
             maxHeight: '90dvh',
             overflowY: 'auto',
           }}

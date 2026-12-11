@@ -810,7 +810,7 @@ const AdminTraining = () => {
                   <>
                     <div className="ta-panel" style={{ padding: '14px 18px', display: 'flex', flexWrap: 'wrap', gap: '12px', alignItems: 'center', justifyContent: 'space-between' }}>
                       <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
-                        <strong style={{ fontSize: '0.84rem', color: '#0f172a' }}>Junior Promotion Checklist:</strong>
+                        <strong style={{ fontSize: '0.84rem', color: 'var(--ink)' }}>Junior Promotion Checklist:</strong>
                         <span className={`pill ${selectedProfile.enrollment.metrics?.allVideosCompleted ? 's-ok' : 's-warn'}`}>
                           1. YouTube Videos: {selectedProfile.enrollment.metrics?.completedVideosCount}/{selectedProfile.enrollment.metrics?.requiredVideosCount}
                         </span>
@@ -831,18 +831,18 @@ const AdminTraining = () => {
                       <div className="ta-panel" style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
                           <div>
-                            <h3 style={{ margin: 0, fontWeight: 800, fontSize: '1.05rem', color: '#0f172a' }}>
+                            <h3 style={{ margin: 0, fontWeight: 700, fontSize: '1.05rem', color: 'var(--ink)' }}>
                               Attendance Calendar &amp; Daily Marking
                             </h3>
-                            <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: '#64748b' }}>
+                            <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: 'var(--sub)' }}>
                               Click any date on the calendar (or pick date below) to mark Present, Late, Absent, or Holiday.
                             </p>
                           </div>
                           <div style={{ textAlign: 'right' }}>
-                            <div style={{ fontSize: '1.2rem', fontWeight: 800, color: selectedProfile.enrollment.metrics?.attendanceMet ? '#16a34a' : '#dc2626' }}>
+                            <div style={{ fontSize: '1.2rem', fontWeight: 800, color: selectedProfile.enrollment.metrics?.attendanceMet ? 'var(--ok)' : 'var(--er)' }}>
                               {selectedProfile.enrollment.metrics?.attendancePct}%
                             </div>
-                            <div style={{ fontSize: '0.72rem', color: '#64748b' }}>
+                            <div style={{ fontSize: '0.72rem', color: 'var(--sub)' }}>
                               {selectedProfile.enrollment.metrics?.presentDays}P · {selectedProfile.enrollment.metrics?.lateDays}L · {selectedProfile.enrollment.metrics?.absentDays}A · {selectedProfile.enrollment.metrics?.holidayDays}H
                             </div>
                           </div>
@@ -850,7 +850,7 @@ const AdminTraining = () => {
 
                         {/* Interactive Date Marker Controls */}
                         {(selectedProfile.enrollment.status === 'IN_TRAINING' || selectedProfile.enrollment.status === 'APPROVED_SCHEDULED') && (
-                          <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                          <div className="sk" style={{ borderRadius: '14px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
                             <div style={{ display: 'flex', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
                               <div>
                                 <label style={{ fontSize: '0.72rem', fontWeight: 700, color: '#475569', display: 'block', marginBottom: '3px' }}>Selected Date</label>
@@ -921,10 +921,10 @@ const AdminTraining = () => {
                         {/* Weekly & Final Tests */}
                         <div className="ta-panel">
                           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
-                            <h3 style={{ margin: 0, fontWeight: 800, fontSize: '1.05rem', color: '#0f172a' }}>
+                            <h3 style={{ margin: 0, fontWeight: 700, fontSize: '1.05rem', color: 'var(--ink)' }}>
                               Weekly &amp; Final Tests
                             </h3>
-                            <span style={{ fontSize: '0.76rem', color: '#64748b' }}>
+                            <span style={{ fontSize: '0.76rem', color: 'var(--sub)' }}>
                               {selectedProfile.enrollment.extraDaysAdded > 0
                                 ? `+${selectedProfile.enrollment.extraDaysAdded}d extended (Max 21d)`
                                 : 'Can add extra days during tests'}
@@ -932,7 +932,7 @@ const AdminTraining = () => {
                           </div>
 
                           {selectedProfile.enrollment.tests?.length === 0 ? (
-                            <div style={{ padding: '20px', textAlign: 'center', color: '#64748b', background: '#f8fafc', borderRadius: '12px' }}>
+                            <div className="sk" style={{ padding: '20px', textAlign: 'center', color: 'var(--sub)', borderRadius: '14px' }}>
                               Weekly and Final test schedule will appear once batch is approved.
                             </div>
                           ) : (
@@ -944,12 +944,12 @@ const AdminTraining = () => {
                                 return (
                                   <div
                                     key={t.id}
+                                    className="sk"
                                     style={{
                                       padding: '12px 14px',
-                                      borderRadius: '12px',
-                                      border: isFinal ? '1.5px solid #93c5fd' : '1px solid #e2e8f0',
-                                      background: isLocked ? '#f1f5f9' : isFinal ? '#eff6ff' : '#f8fafc',
-                                      opacity: isLocked ? 0.85 : 1,
+                                      borderRadius: '14px',
+                                      border: isFinal ? '1.5px solid rgba(22, 70, 214, 0.32)' : undefined,
+                                      opacity: isLocked ? 0.78 : 1,
                                       display: 'flex',
                                       justifyContent: 'space-between',
                                       alignItems: 'center',
@@ -959,7 +959,7 @@ const AdminTraining = () => {
                                   >
                                     <div>
                                       <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                                        <strong style={{ fontSize: '0.9rem', color: '#0f172a' }}>
+                                        <strong style={{ fontSize: '0.9rem', color: 'var(--ink)' }}>
                                           {isFinal ? 'Final Certification Test' : `Week ${t.weekNumber} Test`}
                                         </strong>
                                         <span className={`pill ${isLocked ? 's-warn' : badge.cls}`}>
@@ -971,10 +971,10 @@ const AdminTraining = () => {
                                           <span className="pill s-warn">+{t.extraDaysAdded}d</span>
                                         )}
                                       </div>
-                                      <div style={{ fontSize: '0.76rem', color: '#64748b', marginTop: '3px' }}>
+                                      <div style={{ fontSize: '0.76rem', color: 'var(--sub)', marginTop: '3px' }}>
                                         {isLocked ? 'Unlocks on:' : 'Date:'} <strong>{t.scheduledDateIso || String(t.scheduledDate).slice(0, 10)}</strong>
                                         {t.totalMarks !== null && t.totalMarks !== undefined && (
-                                          <span style={{ marginLeft: '10px', color: '#0f172a', fontWeight: 700 }}>
+                                          <span style={{ marginLeft: '10px', color: 'var(--ink)', fontWeight: 700 }}>
                                             Score: {t.totalMarks}/100 (P:{t.practicalMarks} T:{t.theoryMarks} D:{t.disciplineMarks})
                                           </span>
                                         )}
@@ -1471,7 +1471,7 @@ const AdminTraining = () => {
 
       {/* ── MODAL: SCHEDULE / EDIT / DIRECT ASSIGN ──────────────────────── */}
       {scheduleModal && createPortal(
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
+        <div className="ov" style={{ zIndex: 9999 }} onClick={(e) => e.target === e.currentTarget && setScheduleModal(null)}>
           <div className="ta-panel" style={{ width: 'min(480px, 100%)', position: 'relative' }}>
             <button type="button" onClick={() => setScheduleModal(null)} style={{ position: 'absolute', top: '14px', right: '14px', border: 'none', background: 'transparent', cursor: 'pointer' }}>
               <HiOutlineXMark size={22} />
@@ -1526,8 +1526,8 @@ const AdminTraining = () => {
                 </div>
               </div>
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', marginTop: '6px' }}>
-                <button type="button" className="btn btn-outline btn-sm" onClick={() => setScheduleModal(null)}>Cancel</button>
-                <button type="submit" className="btn btn-primary btn-sm" disabled={submitting}>
+                <button type="button" className="sb gl sm sz-s" onClick={() => setScheduleModal(null)}>Cancel</button>
+                <button type="submit" className="pb sz-s" disabled={submitting}>
                   {submitting ? 'Saving...' : 'Save Batch Schedule'}
                 </button>
               </div>
@@ -1539,7 +1539,7 @@ const AdminTraining = () => {
 
       {/* ── MODAL: GRADE TEST & EXTEND DAYS ─────────────────────────────── */}
       {gradeModal && createPortal(
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
+        <div className="ov" style={{ zIndex: 9999 }} onClick={(e) => e.target === e.currentTarget && setGradeModal(null)}>
           <div className="ta-panel" style={{ width: 'min(500px, 100%)', position: 'relative' }}>
             <button type="button" onClick={() => setGradeModal(null)} style={{ position: 'absolute', top: '14px', right: '14px', border: 'none', background: 'transparent', cursor: 'pointer' }}>
               <HiOutlineXMark size={22} />
@@ -1565,7 +1565,7 @@ const AdminTraining = () => {
                   <input type="number" min={0} max={20} required value={gradeForm.disciplineMarks} onChange={(e) => setGradeForm({ ...gradeForm, disciplineMarks: e.target.value })} className="input-field" />
                 </div>
               </div>
-              <div style={{ fontSize: '0.86rem', fontWeight: 800, color: '#1e40af', background: '#eff6ff', padding: '8px 12px', borderRadius: '8px' }}>
+              <div className="sk" style={{ fontSize: '0.86rem', fontWeight: 700, color: 'var(--blue)', padding: '10px 12px', borderRadius: '12px' }}>
                 Total Marks: {Number(gradeForm.practicalMarks) + Number(gradeForm.theoryMarks) + Number(gradeForm.disciplineMarks)} / 100
               </div>
               <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px' }}>
@@ -1600,8 +1600,8 @@ const AdminTraining = () => {
                 </label>
               )}
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-                <button type="button" className="btn btn-outline btn-sm" onClick={() => setGradeModal(null)}>Cancel</button>
-                <button type="submit" className="btn btn-primary btn-sm" disabled={submitting}>Save Marks</button>
+                <button type="button" className="sb gl sm sz-s" onClick={() => setGradeModal(null)}>Cancel</button>
+                <button type="submit" className="pb sz-s" disabled={submitting}>Save Marks</button>
               </div>
             </form>
           </div>
@@ -1611,19 +1611,19 @@ const AdminTraining = () => {
 
       {/* ── MODAL: PERMANENT DROPOUT ────────────────────────────────────── */}
       {dropoutModal && createPortal(
-        <div style={{ position: 'fixed', inset: 0, background: 'rgba(15,23,42,0.55)', zIndex: 9999, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: '16px' }}>
-          <div className="ta-panel" style={{ width: 'min(450px, 100%)', position: 'relative' }}>
-            <h3 style={{ margin: '0 0 8px', fontWeight: 800, color: '#991b1b', display: 'flex', alignItems: 'center', gap: '8px' }}>
+        <div className="ov" style={{ zIndex: 9999 }} onClick={(e) => e.target === e.currentTarget && setDropoutModal(null)}>
+          <div className="gl gl-modal" style={{ width: 'min(450px, 100%)', padding: '24px', borderRadius: '28px', position: 'relative' }}>
+            <h3 style={{ margin: '0 0 8px', fontWeight: 700, color: 'var(--er)', display: 'flex', alignItems: 'center', gap: '8px' }}>
               <HiOutlineExclamationTriangle size={22} /> Disable Training (Dropout)
             </h3>
-            <p style={{ fontSize: '0.84rem', color: '#475569', margin: '0 0 12px' }}>
+            <p style={{ fontSize: '0.84rem', color: 'var(--sub)', margin: '0 0 12px' }}>
               Marking <strong>{dropoutModal.workerProfile?.user?.fullName}</strong> as <strong>DROPPED_OUT</strong> permanently disables this request.
             </p>
             <form onSubmit={handleDropoutSubmit} style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
               <textarea required rows={3} value={dropoutReason} onChange={(e) => setDropoutReason(e.target.value)} placeholder="Reason for dropout..." className="input-field" />
               <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px' }}>
-                <button type="button" className="btn btn-outline btn-sm" onClick={() => setDropoutModal(null)}>Cancel</button>
-                <button type="submit" className="btn btn-primary btn-sm" style={{ background: '#dc2626', borderColor: '#dc2626' }} disabled={submitting}>
+                <button type="button" className="sb gl sm sz-s" onClick={() => setDropoutModal(null)}>Cancel</button>
+                <button type="submit" className="pb rd sz-s" disabled={submitting}>
                   Permanently Disable
                 </button>
               </div>

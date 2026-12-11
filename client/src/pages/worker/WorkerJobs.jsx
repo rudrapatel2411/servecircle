@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
@@ -12,15 +12,15 @@ import {
   HiOutlineBanknotes,
   HiOutlinePhone,
   HiOutlineBolt,
+  HiOutlineStar,
 } from 'react-icons/hi2';
 import WorkerAuthPrompt from './WorkerAuthPrompt';
 import WorkerAccessGuard from './WorkerAccessGuard';
 import { useWorkerAuth } from './useWorkerAuth';
 import WorkerDutySwitch from '../../components/WorkerDutySwitch';
 import WorkerJobRouteMap from '../../components/WorkerJobRouteMap';
-import SeniorJuniorCompanionPanel from '../../components/SeniorJuniorCompanionPanel';
+import { ConfirmDialog } from '../../components/ui';
 import {
-  acknowledgeSupervisedJob,
   collectCodPayment,
   fetchWorkerJobsBundle,
   rateCustomer,
@@ -32,7 +32,7 @@ import {
   uploadBookingProof,
   verifyWorkerOtp,
 } from './workerApi';
-import { subscribeRealtimeEvent } from '../../utils/realtimeClient';
+import { playAlertSound, subscribeRealtimeEvent, triggerAlertVibration } from '../../utils/realtimeClient';
 import { fetchWorkerB2BJobs, updateWorkerB2BJobStatus } from '../../utils/b2bApi';
 import { getSmartBrowserLocation } from '../../utils/geolocationHelper';
 import { formatDate, formatInr } from './workerHelpers';
@@ -56,10 +56,19 @@ const TABS = [
   { key: 'active', label: 'Active & Upcoming' },
   { key: 'requests', label: 'Incoming Requests' },
   { key: 'completed', label: 'Completed' },
-  { key: 'supervised', label: 'Supervised Jobs' },
 ];
 
 const ACTIVE_STATUSES = ['ACCEPTED', 'CONFIRMED', 'ASSIGNED', 'EN_ROUTE', 'ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS'];
+
+function isBookingPaidAndDone(job) {
+  if (!job) return false;
+  return job.status === 'CLOSED' || ['PAID', 'CASH_COLLECTED'].includes(job.paymentStatus);
+}
+
+function isAwaitingCustomerPayment(job) {
+  if (!job) return false;
+  return job.status === 'COMPLETED' && !isBookingPaidAndDone(job);
+}
 
 const WorkerJobs = () => {
   const { t } = useTranslation();
@@ -81,11 +90,10 @@ const WorkerJobs = () => {
   const specializedShortcut = SPECIALIZED_JOB_SHORTCUTS[workerCategory];
 
   const [searchParams] = useSearchParams();
-  const isJuniorOnly = Boolean(workerAccess?.canAccessSupervisedJobs && !workerAccess?.canAccessIndependentJobs);
   const [activeTab, setActiveTab] = useState(() => {
     const qTab = searchParams.get('tab');
     if (qTab && TABS.some((tb) => tb.key === qTab)) return qTab;
-    return isJuniorOnly ? 'supervised' : 'active';
+    return 'active';
   });
 
   useEffect(() => {
@@ -94,7 +102,7 @@ const WorkerJobs = () => {
       setActiveTab(qTab);
     }
   }, [searchParams]);
-  const [bundle, setBundle] = useState({ pendingRequests: [], jobs: [], supervisedJobs: [], presence: null });
+  const [bundle, setBundle] = useState({ pendingRequests: [], jobs: [], presence: null });
   const [b2bAssignments, setB2bAssignments] = useState([]);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState('');
@@ -106,8 +114,12 @@ const WorkerJobs = () => {
   const [quoteForms, setQuoteForms] = useState({});
   const [completionNotes, setCompletionNotes] = useState({});
   const [customerRatings, setCustomerRatings] = useState({});
+  const [ratingPromptJob, setRatingPromptJob] = useState(null);
+  const [ratingModalDraft, setRatingModalDraft] = useState({ rating: 5, note: '' });
   const [liveWorkerCoords, setLiveWorkerCoords] = useState(null);
   const [gpsRefreshing, setGpsRefreshing] = useState(false);
+  const [confirmArrivalCancelJob, setConfirmArrivalCancelJob] = useState(null);
+  const promptedRatingIdsRef = useRef(new Set());
 
   const showToast = (msg) => {
     setToast(msg);
@@ -115,19 +127,19 @@ const WorkerJobs = () => {
   };
 
   const loadJobs = async () => {
-    if (!token) return;
+    if (!token) return null;
     try {
       const [res, b2bRes] = await Promise.all([
         fetchWorkerJobsBundle(token),
         fetchWorkerB2BJobs().catch(() => ({ assignments: [] })),
       ]);
       setB2bAssignments(b2bRes?.assignments || []);
-      setBundle({
+      const nextBundle = {
         pendingRequests: res.pendingRequests || [],
         jobs: res.jobs || [],
-        supervisedJobs: res.supervisedJobs || [],
         presence: res.presence || null,
-      });
+      };
+      setBundle(nextBundle);
       if (
         res.presence?.latitude != null &&
         res.presence?.longitude != null &&
@@ -144,8 +156,10 @@ const WorkerJobs = () => {
               }
         );
       }
+      return nextBundle;
     } catch (err) {
       showToast(err.message || 'Could not load worker jobs');
+      return null;
     } finally {
       setLoading(false);
     }
@@ -209,30 +223,54 @@ const WorkerJobs = () => {
       'booking:fast_request',
       'booking:advance_request',
       'booking:emergency_assigned',
-      'booking:junior_assigned',
-      'booking:junior_acknowledged',
       'booking:request_removed',
       'booking:status_updated',
       'booking:quote_decided',
-      'booking:payment_updated',
     ].map((evt) => subscribeRealtimeEvent(evt, refresh));
+
+    const unsubPay = subscribeRealtimeEvent('booking:payment_updated', async (payload) => {
+      const nextBundle = await loadJobs();
+      const isDone =
+        payload?.status === 'CLOSED' ||
+        ['PAID', 'CASH_COLLECTED'].includes(payload?.paymentStatus) ||
+        Boolean(payload?.serviceDone);
+      if (isDone) {
+        playAlertSound('important');
+        triggerAlertVibration('NORMAL');
+        showToast(payload?.message || `Payment Done for ${payload?.bookingCode || 'booking'}! Service completed.`);
+        if (payload?.bookingId && !promptedRatingIdsRef.current.has(payload.bookingId)) {
+          const matched = (nextBundle?.jobs || []).find((j) => j.id === payload.bookingId);
+          if (matched && !matched.review?.workerToCustomerRating) {
+            promptedRatingIdsRef.current.add(payload.bookingId);
+            setRatingModalDraft({ rating: 5, note: '' });
+            setRatingPromptJob(matched);
+          }
+        }
+      } else if (payload?.message) {
+        playAlertSound('NORMAL');
+        showToast(payload.message);
+      }
+    });
 
     return () => {
       window.removeEventListener('servecircle:worker-job-updated', refresh);
       window.removeEventListener('servecircle:worker-gps-updated', onGpsUpdate);
       unsubs.forEach((u) => u());
+      unsubPay();
     };
   }, [token]);
 
   const runAction = async (id, fn, msg) => {
     setBusyId(id);
     try {
-      await fn();
+      const res = await fn();
       await loadJobs();
       window.dispatchEvent(new CustomEvent('servecircle:worker-job-updated'));
-      if (msg) showToast(msg);
+      if (msg) showToast(typeof msg === 'function' ? msg(res) : msg);
+      return res;
     } catch (err) {
       showToast(err.message || 'Operation failed');
+      return null;
     } finally {
       setBusyId('');
     }
@@ -242,17 +280,23 @@ const WorkerJobs = () => {
     setBusyId(jobId);
     try {
       let coords = liveWorkerCoords;
-      try {
-        const fresh = await getSmartBrowserLocation();
-        coords = {
-          latitude: fresh.latitude,
-          longitude: fresh.longitude,
-          accuracyMeters: fresh.accuracyMeters,
-          ts: Date.now(),
-        };
-        setLiveWorkerCoords(coords);
-      } catch {
-        // Fallback to last known coords cleanly if browser GPS times out
+      const isFreshCached = coords?.ts && Date.now() - coords.ts < 60000;
+      if (!isFreshCached) {
+        try {
+          const fresh = await Promise.race([
+            getSmartBrowserLocation(),
+            new Promise((_, reject) => setTimeout(() => reject(new Error('GPS fast timeout')), 2000)),
+          ]);
+          coords = {
+            latitude: fresh.latitude,
+            longitude: fresh.longitude,
+            accuracyMeters: fresh.accuracyMeters,
+            ts: Date.now(),
+          };
+          setLiveWorkerCoords(coords);
+        } catch {
+          // Fallback to last known coords immediately so Ready to Go / Mark Arrived never lags
+        }
       }
       const gpsPayload =
         coords && Number.isFinite(coords.latitude) && Number.isFinite(coords.longitude)
@@ -276,7 +320,7 @@ const WorkerJobs = () => {
   const activeJobs = useMemo(
     () =>
       (bundle.jobs || []).filter(
-        (j) => ACTIVE_STATUSES.includes(j.status) || (j.status === 'COMPLETED' && j.paymentStatus === 'CASH_PENDING')
+        (j) => ACTIVE_STATUSES.includes(j.status) || isAwaitingCustomerPayment(j)
       ),
     [bundle.jobs]
   );
@@ -289,7 +333,7 @@ const WorkerJobs = () => {
   }, [token, activeJobs.length]);
 
   const completedJobs = useMemo(
-    () => (bundle.jobs || []).filter((j) => ['COMPLETED', 'CLOSED'].includes(j.status)),
+    () => (bundle.jobs || []).filter((j) => isBookingPaidAndDone(j)),
     [bundle.jobs]
   );
 
@@ -376,28 +420,28 @@ const WorkerJobs = () => {
               Open your dedicated {workerCategory} console.
             </p>
           </div>
-          <Link to={specializedShortcut.path} className="btn btn-primary btn-sm">
+          <Link to={specializedShortcut.path} className="pb sz-s" style={{ textDecoration: 'none' }}>
             Open Console
           </Link>
         </div>
       )}
 
       {b2bAssignments.length > 0 && (
-        <div className="glass" style={{ padding: '18px 20px', borderRadius: '20px', marginBottom: '20px', borderLeft: '4px solid #2563eb' }}>
+        <div className="gl gl-static" style={{ padding: '18px 20px', borderRadius: '22px', marginBottom: '20px', borderLeft: '4px solid var(--blue)' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px', flexWrap: 'wrap', gap: '8px' }}>
-            <strong style={{ fontSize: '1rem', color: '#0f172a' }}>Assigned B2B Society & Enterprise Jobs ({b2bAssignments.length})</strong>
-            <span className="badge badge-primary">Admin Dispatched</span>
+            <strong style={{ fontSize: '1rem', color: 'var(--ink)' }}>Assigned B2B Society &amp; Enterprise Jobs ({b2bAssignments.length})</strong>
+            <span className="pl pill s-in">Admin Dispatched</span>
           </div>
           <div className="sc-auto-grid-wide">
             {b2bAssignments.map((a) => {
               const wo = a.workOrder || {};
               return (
-                <div key={a.id} style={{ background: '#ffffff', border: '1px solid #cbd5e1', borderRadius: '14px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                <div key={a.id} className="sk" style={{ borderRadius: '16px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '8px' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-                    <strong style={{ color: '#2563eb', fontSize: '0.8rem' }}>{wo.orderCode} · {a.roleLabel}</strong>
-                    <span className={`badge ${a.status === 'COMPLETED' ? 'badge-success' : 'badge-warning'}`}>{a.status}</span>
+                    <strong style={{ color: 'var(--blue)', fontSize: '0.8rem' }}>{wo.orderCode} · {a.roleLabel}</strong>
+                    <span className={`pl pill ${a.status === 'COMPLETED' ? 's-ok' : 's-wn'}`}>{a.status}</span>
                   </div>
-                  <div style={{ fontWeight: 800, fontSize: '0.96rem', color: '#0f172a' }}>{wo.serviceName}</div>
+                  <div style={{ fontWeight: 700, fontSize: '0.96rem', color: 'var(--ink)' }}>{wo.serviceName}</div>
                   <div style={{ fontSize: '0.82rem', color: '#475569', display: 'grid', gap: '3px' }}>
                     <div><strong>Org:</strong> {wo.orgNameSnapshot} ({wo.locationLabel})</div>
                     <div><HiOutlineMapPin style={{ verticalAlign: 'middle' }} /> {wo.fullSiteAddress}</div>
@@ -457,9 +501,7 @@ const WorkerJobs = () => {
               ? activeJobs.length
               : tab.key === 'requests'
                 ? bundle.pendingRequests.length
-                : tab.key === 'completed'
-                  ? completedJobs.length
-                  : bundle.supervisedJobs.length;
+                : completedJobs.length;
           return (
             <button
               key={tab.key}
@@ -472,6 +514,24 @@ const WorkerJobs = () => {
           );
         })}
       </div>
+
+      {!workerAccess?.canAccessIndependentJobs && (
+        <div
+          className="glass"
+          style={{
+            padding: '14px 18px',
+            borderRadius: '14px',
+            marginBottom: '16px',
+            background: '#eff6ff',
+            border: '1px solid #bfdbfe',
+            color: '#1e3a8a',
+            fontSize: '0.86rem',
+            fontWeight: 600,
+          }}
+        >
+          Senior-level approval is required to accept independent service booking requests.
+        </div>
+      )}
 
       {loading && <div className="glass" style={{ padding: '32px', textAlign: 'center' }}>Loading jobs...</div>}
 
@@ -584,7 +644,12 @@ const WorkerJobs = () => {
                       <h3 style={{ margin: '4px 0 0' }}>{job.service?.name}</h3>
                     </div>
                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
-                      <span className="pill s-info">{job.status}</span>
+                      <span
+                        className={`pill ${isAwaitingCustomerPayment(job) ? 's-warn' : 's-info'}`}
+                        style={isAwaitingCustomerPayment(job) ? { background: '#fef3c7', color: '#92400e', fontWeight: 800 } : undefined}
+                      >
+                        {isAwaitingCustomerPayment(job) ? 'AWAITING PAYMENT' : job.status}
+                      </span>
                       <strong>Total: {formatInr(job.totalAmount)}</strong>
                     </div>
                   </div>
@@ -645,16 +710,6 @@ const WorkerJobs = () => {
                       gpsBusy={gpsRefreshing}
                     />
                   )}
-
-                  {workerAccess?.canAccessIndependentJobs &&
-                    ['ACCEPTED', 'CONFIRMED', 'ASSIGNED', 'EN_ROUTE', 'ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS'].includes(job.status) && (
-                      <SeniorJuniorCompanionPanel
-                        token={token}
-                        job={job}
-                        onUpdated={loadJobs}
-                        onNotify={showToast}
-                      />
-                    )}
 
                   {/* Step 1: Travel / Arrival Actions */}
                   {['ACCEPTED', 'CONFIRMED', 'ASSIGNED'].includes(job.status) && (
@@ -722,35 +777,9 @@ const WorkerJobs = () => {
                       </button>
                       <button
                         type="button"
-                        className="btn btn-outline btn-sm"
-                        style={{ borderColor: '#dc2626', color: '#b91c1c' }}
+                        className="pb rd sz-s"
                         disabled={busyId === job.id}
-                        onClick={async () => {
-                          if (
-                            !window.confirm(
-                              'Warning: Cancelling at ARRIVED without Service OTP records a strike, lowers your matching priority, and can trigger a temporary cooldown. Continue?'
-                            )
-                          ) {
-                            return;
-                          }
-                          await runAction(
-                            job.id,
-                            async () => {
-                              const res = await fetch(`/api/bookings/${encodeURIComponent(job.id)}/cancel`, {
-                                method: 'POST',
-                                headers: {
-                                  'Content-Type': 'application/json',
-                                  Authorization: `Bearer ${token}`,
-                                },
-                                body: JSON.stringify({ reason: 'Worker cancelled after arrival without OTP' }),
-                              });
-                              const data = await res.json();
-                              if (!res.ok) throw new Error(data.error || 'Could not cancel booking');
-                              return data;
-                            },
-                            'Booking cancelled. Post-arrival strike recorded.'
-                          );
-                        }}
+                        onClick={() => setConfirmArrivalCancelJob(job)}
                       >
                         Cancel (Strike Warning)
                       </button>
@@ -897,16 +926,8 @@ const WorkerJobs = () => {
                                       [job.id]: { ...quoteDraft, reason: nextReason, items: nextItems },
                                     }));
                                   }}
-                                  style={{
-                                    padding: '5px 10px',
-                                    borderRadius: '999px',
-                                    fontSize: '0.75rem',
-                                    fontWeight: 700,
-                                    cursor: 'pointer',
-                                    border: `1.5px solid ${isAdded ? '#1E40AF' : '#eab308'}`,
-                                    background: isAdded ? '#1E40AF' : '#ffffff',
-                                    color: isAdded ? '#ffffff' : '#713f12',
-                                  }}
+                                  className={`chip gl sm ${isAdded ? 'active' : ''}`}
+                                  style={!isAdded ? { borderColor: 'rgba(217, 119, 6, 0.35)' } : undefined}
                                 >
                                   {isAdded ? '✓ ' : '+ '}
                                   {preset.label} (₹{preset.amount})
@@ -917,8 +938,8 @@ const WorkerJobs = () => {
                         </div>
 
                         {selectedItems.length > 0 && (
-                          <div style={{ marginTop: '10px', padding: '10px', borderRadius: '10px', background: '#ffffff', border: '1px solid #fde68a' }}>
-                            <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#334155', marginBottom: '6px' }}>
+                          <div className="sk" style={{ marginTop: '10px', padding: '12px', borderRadius: '14px' }}>
+                            <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--ink)', marginBottom: '6px' }}>
                               Selected Parts / Work Items ({selectedItems.length})
                             </div>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
@@ -1029,7 +1050,7 @@ const WorkerJobs = () => {
                         </div>
                       </div>
 
-                      {/* Complete Job */}
+                      {/* Complete Work -> Wait for Customer Payment */}
                       <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
                         <input
                           className="input-field"
@@ -1042,44 +1063,83 @@ const WorkerJobs = () => {
                           type="button"
                           className="btn btn-primary"
                           disabled={busyId === job.id}
-                          onClick={() =>
-                            runAction(
+                          onClick={async () => {
+                            const res = await runAction(
                               job.id,
                               () =>
                                 updateWorkerJobStatus(token, job.id, 'COMPLETED', {
                                   completionNotes: completionNotes[job.id] || 'Completed as per checklist',
                                 }),
-                              'Service marked COMPLETED! Occupancy released.'
-                            )
-                          }
+                              (r) =>
+                                r?.booking?.status === 'CLOSED'
+                                  ? 'Payment Done! Service is now completed.'
+                                  : 'Work finished! Waiting for customer payment.'
+                            );
+                            if (res?.booking?.status === 'CLOSED' && !promptedRatingIdsRef.current.has(job.id)) {
+                              promptedRatingIdsRef.current.add(job.id);
+                              setRatingModalDraft({ rating: 5, note: '' });
+                              setRatingPromptJob({ ...job, ...res.booking });
+                            }
+                          }}
                         >
-                          Complete Service & Settle Payment
+                          Finish Work &amp; Request Payment
                         </button>
                       </div>
                     </div>
                   )}
 
-                  {/* Step 5: Cash Demo Collection if selected by customer */}
-                  {job.status === 'COMPLETED' && job.paymentStatus === 'CASH_PENDING' && (
-                    <div style={{ padding: '14px', borderRadius: '14px', background: '#ecfdf5', border: '1px solid #86efac', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                      <div>
-                        <strong style={{ color: '#047857' }}><HiOutlineBanknotes style={{ verticalAlign: 'middle' }} /> Collect Cash (Demo) ₹{job.totalAmount}</strong>
-                        <p style={{ margin: '4px 0 0', fontSize: '0.8rem', color: '#065f46' }}>
-                          Customer chose Cash Demo settlement. Click below after receiving cash on site to record in Earnings Ledger.
-                        </p>
+                  {/* Step 5: Waiting for Customer Payment (Online or Cash Confirmation) */}
+                  {isAwaitingCustomerPayment(job) && (() => {
+                    const dueAmount = Math.max(0, (job.totalAmount || 0) - (job.depositPaid || 0));
+                    return job.paymentStatus === 'CASH_PENDING' ? (
+                      <div style={{ padding: '16px', borderRadius: '16px', background: '#ecfdf5', border: '1.5px solid #86efac', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+                        <div>
+                          <strong style={{ color: '#047857', fontSize: '0.96rem' }}>
+                            <HiOutlineBanknotes style={{ verticalAlign: 'middle' }} /> Collect Cash ₹{dueAmount} &amp; Confirm
+                          </strong>
+                          <p style={{ margin: '4px 0 0', fontSize: '0.82rem', color: '#065f46' }}>
+                            Customer chose Cash payment. Collect ₹{dueAmount} on site and click below to notify customer and mark service Done.
+                          </p>
+                        </div>
+                        <button
+                          type="button"
+                          className="btn btn-primary btn-sm"
+                          disabled={busyId === job.id}
+                          onClick={async () => {
+                            const res = await runAction(
+                              job.id,
+                              () => collectCodPayment(token, job.id),
+                              'Payment Done! Service is now completed.'
+                            );
+                            if (res?.booking && !promptedRatingIdsRef.current.has(job.id)) {
+                              promptedRatingIdsRef.current.add(job.id);
+                              setRatingModalDraft({ rating: 5, note: '' });
+                              setRatingPromptJob({ ...job, ...res.booking });
+                            }
+                          }}
+                        >
+                          Confirm Cash Collected
+                        </button>
                       </div>
-                      <button
-                        type="button"
-                        className="btn btn-primary btn-sm"
-                        disabled={busyId === job.id}
-                        onClick={() =>
-                          runAction(job.id, () => collectCodPayment(token, job.id), 'Cash collection confirmed & booking closed!')
-                        }
-                      >
-                        Confirm Cash Collected
-                      </button>
-                    </div>
-                  )}
+                    ) : (
+                      <div style={{ padding: '16px', borderRadius: '16px', background: '#fffbeb', border: '1.5px solid #fcd34d', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                        <div>
+                          <strong style={{ color: '#92400e', fontSize: '0.96rem' }}>
+                            <HiOutlineClock style={{ verticalAlign: 'middle', marginRight: '5px' }} />
+                            Work Finished — Waiting for Customer Payment (₹{dueAmount})
+                          </strong>
+                          <p style={{ margin: '5px 0 0', fontSize: '0.82rem', color: '#78350f', lineHeight: 1.5 }}>
+                            {job.paymentStatus === 'FAILED'
+                              ? 'Customer payment attempt failed — waiting for customer to retry payment.'
+                              : `Customer has been notified to complete payment of ₹${dueAmount}. Service will stay active here until you receive the Payment Done notification.`}
+                          </p>
+                        </div>
+                        <span className="pill" style={{ background: '#fef3c7', color: '#92400e', fontWeight: 800 }}>
+                          Awaiting Payment
+                        </span>
+                      </div>
+                    );
+                  })()}
                 </div>
               );
             })
@@ -1098,12 +1158,12 @@ const WorkerJobs = () => {
             completedJobs.map((j) => (
               <div key={j.id} className="glass" style={{ padding: '18px', borderRadius: '18px' }}>
                 <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-                  <span className="pill s-ok">{j.status}</span>
+                  <span className="pill s-ok">Service Done</span>
                   <strong>{formatInr(j.totalAmount)}</strong>
                 </div>
                 <h4 style={{ margin: '0 0 4px' }}>{j.service?.name}</h4>
                 <div style={{ fontSize: '0.8rem', color: 'var(--ink-3)', marginBottom: '10px' }}>
-                  {j.bookingCode} · Payment: {j.paymentStatus} · {formatDate(j.completedAt || j.createdAt)}
+                  {j.bookingCode} · Payment: {j.paymentStatus} · {formatDate(j.closedAt || j.completedAt || j.createdAt)}
                 </div>
                 {j.review?.workerToCustomerRating ? (
                   <div style={{ fontSize: '0.8rem', color: '#15803d', fontWeight: 700 }}>
@@ -1126,7 +1186,7 @@ const WorkerJobs = () => {
                     <input
                       className="input-field"
                       style={{ flex: 1, minWidth: '130px' }}
-                      placeholder="Customer feedback..."
+                      placeholder="Optional customer feedback..."
                       value={customerRatings[j.id]?.note || ''}
                       onChange={(e) =>
                         setCustomerRatings((r) => ({ ...r, [j.id]: { ...r[j.id], note: e.target.value } }))
@@ -1150,7 +1210,7 @@ const WorkerJobs = () => {
                         )
                       }
                     >
-                      Rate Customer
+                      Rate Customer (Optional)
                     </button>
                   </div>
                 )}
@@ -1160,125 +1220,117 @@ const WorkerJobs = () => {
         </div>
       )}
 
-      {/* TAB 4: Supervised Jobs (Junior progression + Senior companion briefing) */}
-      {!loading && activeTab === 'supervised' && (
-        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(360px, 100%), 1fr))', gap: '16px' }}>
-          {bundle.supervisedJobs.length === 0 ? (
-            <div className="glass" style={{ padding: '32px', borderRadius: '20px', textAlign: 'center', gridColumn: '1 / -1' }}>
-              <HiOutlineBriefcase size={34} style={{ color: 'var(--blue)', marginBottom: '8px' }} />
-              <h3 style={{ margin: '0 0 6px' }}>No supervised field jobs assigned yet</h3>
-              <p style={{ margin: 0, color: 'var(--ink2)', fontSize: '0.88rem' }}>
-                Keep your Duty switch <strong>ON DUTY</strong> so Senior workers on active jobs can select you as their companion and send site details.
-              </p>
+      {/* Optional Post-Payment Customer Rating Modal */}
+      {ratingPromptJob && (
+        <div className="ov ov-sheet" onClick={(e) => e.target === e.currentTarget && setRatingPromptJob(null)}>
+          <div className="gl gl-modal" style={{ borderRadius: '28px', maxWidth: '460px', width: '100%', padding: '24px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#15803d', fontWeight: 800, fontSize: '0.88rem', marginBottom: '6px' }}>
+              <HiOutlineCheckCircle size={20} /> Payment Done · Service Completed!
             </div>
-          ) : (
-            bundle.supervisedJobs.map((sj) => {
-              const companion = sj.workflowState?.juniorCompanion || {};
-              const ackStatus = companion.juniorAckStatus || 'NOTIFIED';
-              const isActiveStage = ['ACCEPTED', 'CONFIRMED', 'ASSIGNED', 'EN_ROUTE', 'ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS'].includes(sj.status);
-              const isCompleted = ['COMPLETED', 'CLOSED'].includes(sj.status);
-              return (
-                <div key={sj.id} className="glass" style={{ padding: '20px', borderRadius: '20px', border: isActiveStage ? '1.5px solid #2563eb' : '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
-                      <span className={`pill ${isCompleted ? 's-ok' : 's-info'}`}>{sj.status}</span>
-                      <span className="pill" style={{ background: '#f1f5f9', color: '#334155' }}>{sj.bookingMode}</span>
-                    </div>
-                    <strong>{sj.bookingCode}</strong>
-                  </div>
+            <h3 style={{ margin: '0 0 6px', fontSize: '1.2rem', fontWeight: 800, color: 'var(--navy, #0B1E4F)' }}>
+              Rate Customer Experience (Optional)
+            </h3>
+            <p style={{ margin: '0 0 14px', fontSize: '0.86rem', color: 'var(--ink-2, #4E5F85)' }}>
+              {ratingPromptJob.service?.name || 'Service'} ({ratingPromptJob.bookingCode}) · Total {formatInr(ratingPromptJob.totalAmount || 0)}
+            </p>
 
-                  <div>
-                    <h3 style={{ margin: '0 0 4px', fontSize: '1.08rem' }}>{sj.service?.name}</h3>
-                    <div style={{ fontSize: '0.8rem', color: 'var(--ink-3)' }}>
-                      {sj.category?.name} · Skill: <strong>{sj.requiredSkill?.name || sj.service?.name}</strong>
-                    </div>
-                  </div>
+            <div style={{ marginBottom: '14px' }}>
+              <label className="lb">Star Rating</label>
+              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
+                {[1, 2, 3, 4, 5].map((star) => (
+                  <button
+                    key={star}
+                    type="button"
+                    onClick={() => setRatingModalDraft((d) => ({ ...d, rating: star }))}
+                    className={`chip gl sm ${ratingModalDraft.rating >= star ? 'active' : ''}`}
+                    style={ratingModalDraft.rating >= star ? { background: 'linear-gradient(155deg, #F5A536, #D97E12)', color: '#FFFFFF' } : undefined}
+                  >
+                    <HiOutlineStar /> {star}
+                  </button>
+                ))}
+              </div>
+            </div>
 
-                  <div style={{ background: 'rgba(255,255,255,0.72)', padding: '12px', borderRadius: '12px', border: '1px solid #e2e8f0', fontSize: '0.84rem', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                      <span>
-                        Senior Mentor: <strong>{sj.assignedWorker?.user?.fullName || companion.seniorName || 'Assigned Senior'}</strong>
-                        {sj.assignedWorker?.workerCode ? ` (${sj.assignedWorker.workerCode})` : ''}
-                      </span>
-                      {(sj.assignedWorker?.user?.phone || companion.seniorPhone) && (
-                        <a
-                          href={`tel:${sj.assignedWorker?.user?.phone || companion.seniorPhone}`}
-                          style={{ color: '#047857', fontWeight: 700, textDecoration: 'none', display: 'inline-flex', alignItems: 'center', gap: '4px' }}
-                        >
-                          <HiOutlinePhone /> Call Senior ({sj.assignedWorker?.user?.phone || companion.seniorPhone})
-                        </a>
-                      )}
-                    </div>
-                    <div>
-                      <HiOutlineMapPin style={{ verticalAlign: 'middle', color: '#2563eb' }} />{' '}
-                      <strong>Location:</strong> {sj.address}
-                      {sj.addressComponents?.landmark ? ` · Landmark: ${sj.addressComponents.landmark}` : ''}
-                    </div>
-                    <div>
-                      <HiOutlineCalendarDays style={{ verticalAlign: 'middle', color: '#2563eb' }} />{' '}
-                      <strong>Timing:</strong>{' '}
-                      {sj.scheduledStartAt ? new Date(sj.scheduledStartAt).toLocaleString('en-IN') : 'Immediate Dispatch (FAST)'}
-                    </div>
-                    <div>
-                      <strong>Work Scope:</strong> {sj.problemDescription || 'Customer service execution with Senior Mentor'}
-                    </div>
-                  </div>
+            <div style={{ marginBottom: '16px' }}>
+              <label className="lb">Feedback Note (Optional)</label>
+              <textarea
+                rows={2}
+                className="input-field"
+                placeholder="Share optional customer feedback..."
+                value={ratingModalDraft.note}
+                onChange={(e) => setRatingModalDraft((d) => ({ ...d, note: e.target.value }))}
+              />
+            </div>
 
-                  {companion.mentorNote && (
-                    <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '12px', padding: '12px', fontSize: '0.83rem', color: '#1e3a8a' }}>
-                      <strong style={{ display: 'block', marginBottom: '4px', fontSize: '0.76rem', textTransform: 'uppercase' }}>
-                        Senior Mentor Instructions
-                      </strong>
-                      {companion.mentorNote}
-                    </div>
-                  )}
-
-                  {isActiveStage && (
-                    <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${ackStatus === 'ACKNOWLEDGED' ? 'btn-outline' : 'btn-primary'}`}
-                        disabled={busyId === sj.id || ackStatus === 'ACKNOWLEDGED' || ackStatus === 'WITH_SENIOR'}
-                        onClick={() =>
-                          runAction(
-                            sj.id,
-                            () => acknowledgeSupervisedJob(token, sj.id, 'ACKNOWLEDGED'),
-                            'Confirmed to Senior Mentor: Ready to Accompany!'
-                          )
-                        }
-                      >
-                        {ackStatus === 'ACKNOWLEDGED' || ackStatus === 'WITH_SENIOR'
-                          ? 'Ready Confirmed ✓'
-                          : 'Confirm & Ready to Accompany'}
-                      </button>
-                      <button
-                        type="button"
-                        className={`btn btn-sm ${ackStatus === 'WITH_SENIOR' ? 'btn-primary' : 'btn-outline'}`}
-                        disabled={busyId === sj.id || ackStatus === 'WITH_SENIOR'}
-                        onClick={() =>
-                          runAction(
-                            sj.id,
-                            () => acknowledgeSupervisedJob(token, sj.id, 'WITH_SENIOR'),
-                            'Senior notified: Joined on Site!'
-                          )
-                        }
-                      >
-                        {ackStatus === 'WITH_SENIOR' ? 'Joined Senior on Site ✓' : 'Mark Joined with Senior'}
-                      </button>
-                    </div>
-                  )}
-
-                  {isCompleted && (
-                    <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#15803d', background: '#dcfce7', padding: '8px 12px', borderRadius: '10px' }}>
-                      ✓ Completed with Senior Mentor — Supervised job credit recorded toward Senior level promotion.
-                    </div>
-                  )}
-                </div>
-              );
-            })
-          )}
+            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+              <button
+                type="button"
+                className="sb gl sm sz-s"
+                onClick={() => {
+                  setRatingPromptJob(null);
+                  setActiveTab('completed');
+                }}
+              >
+                Skip Rating (Optional)
+              </button>
+              <button
+                type="button"
+                className="pb sz-s"
+                disabled={busyId === ratingPromptJob.id}
+                onClick={async () => {
+                  const targetId = ratingPromptJob.id;
+                  await runAction(
+                    targetId,
+                    () =>
+                      rateCustomer(
+                        token,
+                        targetId,
+                        ratingModalDraft.rating || 5,
+                        ratingModalDraft.note || ''
+                      ),
+                    'Customer experience rated!'
+                  );
+                  setRatingPromptJob(null);
+                  setActiveTab('completed');
+                }}
+              >
+                Submit Rating
+              </button>
+            </div>
+          </div>
         </div>
       )}
+      <ConfirmDialog
+        open={Boolean(confirmArrivalCancelJob)}
+        title="Cancel After Arrival?"
+        message="Cancelling at ARRIVED without Service OTP records a strike, lowers your matching priority, and can trigger a temporary cooldown."
+        confirmLabel="Cancel Booking (Record Strike)"
+        cancelLabel="Keep Working"
+        busy={Boolean(confirmArrivalCancelJob && busyId === confirmArrivalCancelJob.id)}
+        onCancel={() => setConfirmArrivalCancelJob(null)}
+        onConfirm={async () => {
+          const targetJob = confirmArrivalCancelJob;
+          if (!targetJob) return;
+          setConfirmArrivalCancelJob(null);
+          await runAction(
+            targetJob.id,
+            async () => {
+              const res = await fetch(`/api/bookings/${encodeURIComponent(targetJob.id)}/cancel`, {
+                method: 'POST',
+                headers: {
+                  'Content-Type': 'application/json',
+                  Authorization: `Bearer ${token}`,
+                },
+                body: JSON.stringify({ reason: 'Worker cancelled after arrival without OTP' }),
+              });
+              const data = await res.json();
+              if (!res.ok) throw new Error(data.error || 'Could not cancel booking');
+              return data;
+            },
+            'Booking cancelled. Post-arrival strike recorded.'
+          );
+        }}
+      />
     </div>
   );
 };

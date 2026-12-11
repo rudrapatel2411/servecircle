@@ -9,13 +9,13 @@ import {
 import { getWorkerSession, updateDutyStatus } from '../pages/worker/workerApi';
 import { getSmartBrowserLocation } from '../utils/geolocationHelper';
 import { connectRealtime, unlockAlertAudio } from '../utils/realtimeClient';
+import { AlertBanner, GlassButton, StatusPill } from './ui';
 
 export default function WorkerDutySwitch({
   token,
   currentStatus = 'offline',
   lastUpdated,
   isVerified = true,
-  workerStatus,
   onStatusChange,
 }) {
   const [loading, setLoading] = useState(false);
@@ -47,14 +47,10 @@ export default function WorkerDutySwitch({
       }
     };
     window.addEventListener('servecircle:worker-gps-updated', handleGpsEvent);
-    if (!canToggleDuty) {
-    return null;
-  }
+    if (!canToggleDuty) return undefined;
+    return () => window.removeEventListener('servecircle:worker-gps-updated', handleGpsEvent);
+  }, [canToggleDuty]);
 
-  return () => window.removeEventListener('servecircle:worker-gps-updated', handleGpsEvent);
-  }, []);
-
-  // Synchronize if duty changed from top Navbar or another component
   React.useEffect(() => {
     const handleSync = (e) => {
       if (e.detail?.dutyStatus && e.detail.dutyStatus.toLowerCase() !== status) {
@@ -64,12 +60,9 @@ export default function WorkerDutySwitch({
       }
     };
     window.addEventListener('servecircle:duty-changed', handleSync);
-    if (!canToggleDuty) {
-    return null;
-  }
-
-  return () => window.removeEventListener('servecircle:duty-changed', handleSync);
-  }, [status, onStatusChange]);
+    if (!canToggleDuty) return undefined;
+    return () => window.removeEventListener('servecircle:duty-changed', handleSync);
+  }, [status, onStatusChange, canToggleDuty]);
 
   const handleToggle = async (targetStatus) => {
     if (loading || status === targetStatus) return;
@@ -118,10 +111,26 @@ export default function WorkerDutySwitch({
     }
 
     try {
-      const updatedUser = await updateDutyStatus(token, {
-        dutyStatus: targetStatus,
-        ...coords,
-      });
+      const isCoarse = typeof coords.accuracyMeters === 'number' && coords.accuracyMeters > 5000;
+      let updatedUser;
+      try {
+        updatedUser = await updateDutyStatus(token, {
+          dutyStatus: targetStatus,
+          ...coords,
+          ...(isCoarse ? { isReadyToGo: false } : {}),
+        });
+      } catch (dutyErr) {
+        if (dutyErr?.code === 'INACCURATE_LOCATION' && targetStatus === 'online') {
+          updatedUser = await updateDutyStatus(token, {
+            dutyStatus: targetStatus,
+            ...coords,
+            isReadyToGo: false,
+          });
+          setLocationNote('Duty ON (ADVANCE & B2B active; coarse desktop GPS paused FAST radar).');
+        } else {
+          throw dutyErr;
+        }
+      }
       if (onStatusChange) {
         onStatusChange(targetStatus, updatedUser);
       }
@@ -139,25 +148,19 @@ export default function WorkerDutySwitch({
 
   const statusConfig = {
     online: {
-      label: 'Online & Available',
+      tone: 'ok',
+      dotColor: '#2B8663',
       desc: 'You are eligible to receive customer booking dispatches.',
-      color: '#536D57',
-      bg: 'rgba(83, 109, 87, 0.12)',
-      border: '#C7D7CA',
     },
     paused: {
-      label: 'On Break / Paused',
+      tone: 'wn',
+      dotColor: '#98691F',
       desc: 'Temporarily paused. You will not receive new jobs until resumed.',
-      color: '#B87B2E',
-      bg: '#FEF3C7',
-      border: '#FDE68A',
     },
     offline: {
-      label: 'Off Duty',
+      tone: 'sl',
+      dotColor: '#56668B',
       desc: 'You are offline. Toggle online when you are ready to work.',
-      color: '#475569',
-      bg: '#F1F5F9',
-      border: '#E2E8F0',
     },
   };
 
@@ -169,13 +172,12 @@ export default function WorkerDutySwitch({
 
   return (
     <div
-      className="worker-duty-switch-card glass"
+      className="worker-duty-switch-card gl gl-static"
       style={{
-        borderRadius: '20px',
-        padding: '16px 18px',
+        borderRadius: '24px',
+        padding: '18px 20px',
         marginBottom: '20px',
         maxWidth: '100%',
-        boxSizing: 'border-box',
       }}
     >
       <div
@@ -184,146 +186,82 @@ export default function WorkerDutySwitch({
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '12px',
+          gap: '14px',
           minWidth: 0,
         }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0, flex: '1 1 200px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '12px', minWidth: 0, flex: '1 1 220px' }}>
           <div
             style={{
-              width: '14px',
-              height: '14px',
+              width: '12px',
+              height: '12px',
               borderRadius: '50%',
-              backgroundColor: currentCfg.color,
-              boxShadow: status === 'online' ? `0 0 0 4px ${currentCfg.bg}` : 'none',
+              backgroundColor: currentCfg.dotColor,
+              boxShadow: status === 'online' ? '0 0 0 5px rgba(54, 160, 122, 0.2)' : 'none',
+              flexShrink: 0,
             }}
           />
           <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontWeight: '800', fontSize: '1rem', color: 'var(--sc-dark-accent, #1E40AF)' }}>
-                Duty Status:
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <span style={{ fontWeight: 700, fontSize: '15px', color: 'var(--ink)' }}>
+                Duty Status
               </span>
-              <span
-                style={{
-                  fontWeight: '800',
-                  fontSize: '0.82rem',
-                  padding: '3px 12px',
-                  borderRadius: '20px',
-                  backgroundColor: currentCfg.bg,
-                  color: currentCfg.color,
-                  textTransform: 'uppercase',
-                  letterSpacing: '0.5px',
-                }}
-              >
-                {status}
-              </span>
+              <StatusPill status={status} label={status.toUpperCase()} tone={currentCfg.tone} />
             </div>
-            <p style={{ margin: '4px 0 0', fontSize: '0.8rem', color: 'var(--sc-text-secondary, #475569)' }}>
+            <p style={{ margin: '3px 0 0', fontSize: '13px', color: 'var(--sub)' }}>
               {currentCfg.desc}
             </p>
           </div>
         </div>
 
-        {/* Action Toggle Buttons */}
-        <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap', maxWidth: '100%' }}>
+        <div className="seg sk" style={{ minWidth: 'min(100%, 320px)' }}>
           <button
             type="button"
+            className={status === 'online' ? 'on' : ''}
             onClick={() => handleToggle('online')}
             disabled={loading || status === 'online'}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '5px',
-              padding: '7px 12px',
-              borderRadius: '20px',
-              fontSize: '0.8rem',
-              whiteSpace: 'nowrap',
-              fontWeight: '700',
-              cursor: status === 'online' || loading ? 'default' : 'pointer',
-              border: status === 'online' ? '1.5px solid #16a34a' : '1px solid #CBD5E1',
-              backgroundColor: status === 'online' ? '#16a34a' : '#ffffff',
-              color: status === 'online' ? '#ffffff' : '#0F172A',
-              transition: 'all 0.2s ease',
-            }}
+            style={status === 'online' ? { color: '#2B8663' } : undefined}
           >
             <HiOutlineBolt /> Go Online
           </button>
-
           <button
             type="button"
+            className={status === 'paused' ? 'on' : ''}
             onClick={() => handleToggle('paused')}
             disabled={loading || status === 'paused'}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '5px',
-              padding: '7px 12px',
-              borderRadius: '20px',
-              fontSize: '0.8rem',
-              whiteSpace: 'nowrap',
-              fontWeight: '700',
-              cursor: status === 'paused' || loading ? 'default' : 'pointer',
-              border: status === 'paused' ? '1.5px solid #B87B2E' : '1px solid #CBD5E1',
-              backgroundColor: status === 'paused' ? '#B87B2E' : '#ffffff',
-              color: status === 'paused' ? '#ffffff' : '#0F172A',
-              transition: 'all 0.2s ease',
-            }}
+            style={status === 'paused' ? { color: '#98691F' } : undefined}
           >
             <HiOutlinePauseCircle /> Pause
           </button>
-
           <button
             type="button"
+            className={status === 'offline' ? 'on' : ''}
             onClick={() => handleToggle('offline')}
             disabled={loading || status === 'offline'}
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '5px',
-              padding: '7px 12px',
-              borderRadius: '20px',
-              fontSize: '0.8rem',
-              whiteSpace: 'nowrap',
-              fontWeight: '700',
-              cursor: status === 'offline' || loading ? 'default' : 'pointer',
-              border: status === 'offline' ? '1.5px solid #1E293B' : '1px solid #CBD5E1',
-              backgroundColor: status === 'offline' ? '#1E293B' : '#ffffff',
-              color: status === 'offline' ? '#ffffff' : '#0F172A',
-              transition: 'all 0.2s ease',
-            }}
           >
             <HiOutlinePower /> Go Offline
           </button>
         </div>
       </div>
 
-      {/* Status Info / Errors */}
       {error && (
-        <div
-          style={{
-            marginTop: '10px',
-            padding: '8px 12px',
-            borderRadius: '6px',
-            backgroundColor: '#fef2f2',
-            border: '1px solid #fecaca',
-            color: '#991b1b',
-            fontSize: '0.85rem',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
-          }}
-        >
-          <HiOutlineExclamationCircle />
-          <span style={{ flex: 1 }}>{error}</span>
-          <button type="button" className="btn btn-outline btn-sm" onClick={() => handleToggle('online')}>
-            Retry GPS
-          </button>
-        </div>
+        <AlertBanner
+          tone="er"
+          icon={HiOutlineExclamationCircle}
+          title="GPS / Duty Blocked"
+          message={error}
+          style={{ marginTop: '12px' }}
+          action={
+            <GlassButton size="s" onClick={() => handleToggle('online')}>
+              Retry GPS
+            </GlassButton>
+          }
+        />
       )}
 
-      <div style={{ marginTop: '8px', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', fontSize: '0.76rem', color: '#475569' }}>
+      <div style={{ marginTop: '10px', display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '8px', fontSize: '12px', color: 'var(--sub)' }}>
         <span>
-          GPS Permission: <strong style={{ textTransform: 'capitalize' }}>{gpsMeta.permission}</strong>
+          GPS Permission: <strong style={{ textTransform: 'capitalize', color: 'var(--ink)' }}>{gpsMeta.permission}</strong>
           {gpsMeta.lat !== null && gpsMeta.lng !== null
             ? ` · ${gpsMeta.lat.toFixed(4)}, ${gpsMeta.lng.toFixed(4)} (±${gpsMeta.accuracyM ?? '?'}m)`
             : ''}
@@ -331,27 +269,18 @@ export default function WorkerDutySwitch({
         <span>
           {gpsMeta.updatedAt
             ? `GPS updated: ${new Date(gpsMeta.updatedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' })}`
-            : 'Keep this worker tab open for live GPS updates (browsers throttle suspended background tabs).'}
+            : 'Keep this worker tab open for live GPS updates.'}
         </span>
       </div>
 
       {locationNote && (
-        <div
-          style={{
-            marginTop: '8px',
-            fontSize: '0.8rem',
-            color: '#059669',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '4px',
-          }}
-        >
+        <div style={{ marginTop: '8px', fontSize: '12.5px', fontWeight: 600, color: '#2B8663', display: 'flex', alignItems: 'center', gap: '5px' }}>
           <HiOutlineMapPin /> {locationNote}
         </div>
       )}
 
       {lastUpdated && (
-        <div style={{ marginTop: '6px', fontSize: '0.75rem', color: '#94a3b8', textAlign: 'right' }}>
+        <div style={{ marginTop: '6px', fontSize: '11.5px', color: 'var(--ink-3)', textAlign: 'right' }}>
           Status updated: {new Date(lastUpdated).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
         </div>
       )}

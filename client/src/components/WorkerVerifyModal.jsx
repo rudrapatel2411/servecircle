@@ -210,16 +210,16 @@ const WorkerVerifyModal = ({ isOpen, onClose, onVerificationSuccess = null }) =>
         }}
       >
         <motion.div
+          className="gl gl-modal"
           initial={{ opacity: 0, scale: 0.94, y: 14 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: 0.94, y: 14 }}
           style={{
-            background: 'white',
-            borderRadius: '22px',
+            background: 'rgba(255, 255, 255, 0.94)',
+            borderRadius: '28px',
             width: '100%',
             maxWidth: '460px',
             overflow: 'hidden',
-            boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.3)',
             maxHeight: '90dvh',
             overflowY: 'auto',
           }}
@@ -227,7 +227,7 @@ const WorkerVerifyModal = ({ isOpen, onClose, onVerificationSuccess = null }) =>
           {/* Header */}
           <div
             style={{
-              background: 'linear-gradient(135deg, #1e3a5f 0%, #0f172a 100%)',
+              background: 'linear-gradient(135deg, #0B1E4F 0%, #1646D6 100%)',
               color: 'white',
               padding: '16px 20px',
               display: 'flex',

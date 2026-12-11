@@ -224,13 +224,6 @@ export async function dispatchWorkerToBooking(bookingId, payload) {
   });
 }
 
-export async function pairJuniorToBooking(bookingId, juniorWorkerProfileId) {
-  return requestApi(`/api/admin/bookings/${encodeURIComponent(bookingId)}/pair-junior`, {
-    method: 'POST',
-    body: { juniorWorkerProfileId },
-  });
-}
-
 export async function fetchAdminCatalogConfig() {
   return requestApi('/api/admin/catalog-config');
 }

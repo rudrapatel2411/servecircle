@@ -1252,53 +1252,5 @@ describe('ServeCircle Complete Booking, Subscription, Matching, Concurrency & Re
     expect(
       workers.wAcNear2.events!.some((e) => e.event === 'booking:quote_decided' && e.data?.bookingId === bookingId)
     ).toBe(true);
-
-    // Verify S7b supervised Junior progression on Electrician booking
-    const elecBook = await request(baseUrl)
-      .post('/api/bookings')
-      .set('Authorization', `Bearer ${freeCustToken}`)
-      .send({
-        serviceSlugOrId: 'electrician-visit',
-        bookingMode: 'FAST',
-        city: 'Pune',
-        address: 'Camp Area, Pune',
-        latitude: CUSTOMER_LAT,
-        longitude: CUSTOMER_LNG,
-        problemDescription: 'MCB tripping for Junior supervision test',
-      });
-    expect(elecBook.status).toBe(201);
-    const elecId = elecBook.body.booking.id as string;
-
-    const elecAcc = await request(baseUrl)
-      .post(`/api/worker/requests/${elecId}/accept`)
-      .set('Authorization', `Bearer ${workers.wElecSenior.token}`);
-    expect(elecAcc.status).toBe(200);
-
-    const pairRes = await request(baseUrl)
-      .post(`/api/admin/bookings/${elecId}/pair-junior`)
-      .set('Authorization', `Bearer ${adminToken}`)
-      .send({ juniorWorkerProfileId: workers.wElecJunior.profileId });
-    expect(pairRes.status).toBe(200);
-
-    await request(baseUrl).post(`/api/worker/bookings/${elecId}/arrived`).set('Authorization', `Bearer ${workers.wElecSenior.token}`);
-    const elecView = await request(baseUrl).get(`/api/bookings/${elecId}`).set('Authorization', `Bearer ${freeCustToken}`);
-    await request(baseUrl)
-      .post(`/api/worker/bookings/${elecId}/verify-otp`)
-      .set('Authorization', `Bearer ${workers.wElecSenior.token}`)
-      .send({ otp: elecView.body.booking.otpRecord.otp });
-    await request(baseUrl).post(`/api/worker/bookings/${elecId}/start`).set('Authorization', `Bearer ${workers.wElecSenior.token}`);
-    await request(baseUrl)
-      .post(`/api/worker/bookings/${elecId}/proofs`)
-      .set('Authorization', `Bearer ${workers.wElecSenior.token}`)
-      .send({ stage: 'AFTER_SERVICE', imageUrl: 'https://demo.servecircle.in/proofs/mcb.jpg' });
-    const elecComp = await request(baseUrl)
-      .post(`/api/worker/bookings/${elecId}/complete`)
-      .set('Authorization', `Bearer ${workers.wElecSenior.token}`);
-    expect(elecComp.status).toBe(200);
-
-    const junSkillAfter = await prisma.workerApprovedSkill.findUniqueOrThrow({
-      where: { workerProfileId_skillId: { workerProfileId: workers.wElecJunior.profileId, skillId: elecSkillId } },
-    });
-    expect(junSkillAfter.supervisedJobsCompleted).toBe(1);
   });
 });

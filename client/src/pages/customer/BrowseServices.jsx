@@ -21,28 +21,27 @@ import '../Dashboard.css';
 import './CustomerPages.css';
 
 const CATEGORY_IMAGES = {
-  'home-repairs': 'https://images.unsplash.com/photo-1581092160607-ee22621dd758?auto=format&fit=crop&w=360&q=75',
-  'vehicle-services': 'https://images.unsplash.com/photo-1619642751034-765dfdf7c58e?auto=format&fit=crop&w=360&q=75',
-  cleaning: 'https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=360&q=75',
-  'home-it': 'https://images.unsplash.com/photo-1544197150-b99a580bb7a8?auto=format&fit=crop&w=360&q=75',
-  'care-family': 'https://images.unsplash.com/photo-1576765608535-5f04d1e3f289?auto=format&fit=crop&w=360&q=75',
-  'utility-daily': 'https://images.unsplash.com/photo-1581092921461-eab62e97a780?auto=format&fit=crop&w=360&q=75',
-  'learning-support': 'https://images.unsplash.com/photo-1522202176988-66273c2fd55f?auto=format&fit=crop&w=360&q=75',
-  'property-services': 'https://images.unsplash.com/photo-1560518883-ce09059eeffa?auto=format&fit=crop&w=360&q=75',
-  'festive-seasonal': 'https://images.unsplash.com/photo-1513151233558-d860c5398176?auto=format&fit=crop&w=360&q=75',
-  'furniture-decor': 'https://images.unsplash.com/photo-1538688525198-9b88f6f53126?auto=format&fit=crop&w=360&q=75',
-  'garden-outdoor': 'https://images.unsplash.com/photo-1585320806297-9794b3e4eeae?auto=format&fit=crop&w=360&q=75',
-  relocation: 'https://images.unsplash.com/photo-1524413840807-0c3cb6fa808d?auto=format&fit=crop&w=360&q=75',
-  'health-wellness': 'https://images.unsplash.com/photo-1544367567-0f2fcb009e0b?auto=format&fit=crop&w=360&q=75',
-  'kids-elderly': 'https://images.unsplash.com/photo-1516627145497-ae6968895b74?auto=format&fit=crop&w=360&q=75',
+  'home-repairs': '/ac-repair-uploaded.png',
+  'vehicle-services': '/car-wash-uploaded.png',
+  cleaning: '/sofa-cleaning-uploaded.jpg',
+  'home-it': '/wifi-setup-uploaded.jpg',
+  'care-family': '/elder-care-uploaded.jpg',
+  'utility-daily': '/ironing-help-uploaded.jpg',
+  'learning-support': '/home-tuition-uploaded.jpg',
+  'property-services': '/tenant-ready-uploaded.jpg',
+  'festive-seasonal': '/diwali-prep-uploaded.png',
+  'furniture-decor': '/furniture-assembly-uploaded.jpg',
+  'garden-outdoor': '/garden-design-uploaded.jpg',
+  relocation: '/packers-helper-uploaded.jpg',
+  'health-wellness': '/yoga-instructor-uploaded.jpg',
+  'kids-elderly': '/elder-care-uploaded.jpg',
   'pet-services': 'https://images.unsplash.com/photo-1541599540903-216a46ca1dc0?auto=format&fit=crop&w=360&q=75',
-  'food-kitchen': 'https://images.unsplash.com/photo-1556910103-1c02745aae4d?auto=format&fit=crop&w=360&q=75',
-  'travel-commute': 'https://images.unsplash.com/photo-1449965408869-eaa3f722e40d?auto=format&fit=crop&w=360&q=75',
-  'society-management': 'https://images.unsplash.com/photo-1545324418-cc1a3fa10c00?auto=format&fit=crop&w=360&q=75',
+  'food-kitchen': '/cook-for-day-uploaded.jpg',
+  'travel-commute': '/driver-demand-uploaded.jpg',
+  'society-management': '/key-management-uploaded.jpg',
 };
 
-const DEFAULT_SVC_IMAGE =
-  'https://images.unsplash.com/photo-1581578731548-c64695cc6952?auto=format&fit=crop&w=360&q=75';
+const DEFAULT_SVC_IMAGE = '/ac-repair-uploaded.png';
 
 const bundlesData = [
   {
@@ -159,23 +158,13 @@ const BrowseServices = () => {
         padding: '8px 4px 32px',
       }}
     >
-      {/* ===== NORMAL SMART SERVICE SEARCH BAR ===== */}
+      {/* ===== GLASS TEMPLATE SEARCH BAR (.fw.sk) ===== */}
       <div style={{ position: 'relative', marginBottom: '26px' }}>
-        <div
-          className="sunken"
-          style={{
-            padding: '8px 16px',
-            borderRadius: '999px',
-            display: 'flex',
-            alignItems: 'center',
-            gap: '10px',
-          }}
-        >
-          <span style={{ fontSize: '1.2rem', color: 'var(--blue)', display: 'flex', alignItems: 'center' }}>
-            <HiOutlineMagnifyingGlass />
-          </span>
+        <div className="fw sk" style={{ borderRadius: '9999px', paddingRight: '8px', height: '54px' }}>
+          <HiOutlineMagnifyingGlass className="ti" style={{ color: 'var(--primary, #1646D6)', fontSize: '1.15rem' }} />
           <input
             type="text"
+            className="fld"
             placeholder={t(
               'browseServices.searchPlaceholder',
               'Search any service (e.g. AC repair, plumber, safai, pankha, locksmith)...'
@@ -184,61 +173,38 @@ const BrowseServices = () => {
             onChange={(e) => setSearchQuery(e.target.value)}
             onFocus={() => setIsSearchFocused(true)}
             onBlur={() => setTimeout(() => setIsSearchFocused(false), 200)}
-            style={{
-              flex: 1,
-              border: 'none',
-              background: 'transparent',
-              fontSize: '0.94rem',
-              outline: 'none',
-              color: 'var(--ink)',
-              minWidth: 0,
-            }}
           />
           {hasQuery && (
             <button
               type="button"
               onClick={() => setSearchQuery('')}
-              className="glass-sm"
-              style={{
-                width: '34px',
-                height: '34px',
-                borderRadius: '50%',
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'center',
-                color: 'var(--ink2)',
-                border: 'none',
-                cursor: 'pointer',
-              }}
+              className="xb"
               aria-label="Clear search"
             >
-              <HiOutlineXMark size={16} />
+              <HiOutlineXMark size={15} />
             </button>
           )}
           <button
             type="button"
             onClick={handleVoiceSearch}
-            className="glass-sm"
+            className="nt gl sm"
             style={{
               width: '38px',
               height: '38px',
-              borderRadius: '50%',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              fontSize: '1.1rem',
-              color: isListening ? '#B64D47' : 'var(--blue)',
+              color: isListening ? '#E0352B' : 'var(--primary, #1646D6)',
               flexShrink: 0,
             }}
             title={t('browseServices.speakToSearchTitle', 'Search by speaking')}
+            aria-label={t('browseServices.speakToSearchTitle', 'Search by speaking')}
           >
-            <HiOutlineMicrophone />
+            <HiOutlineMicrophone size={17} />
           </button>
         </div>
 
         {/* Popular Search Suggestions */}
         {isSearchFocused && !hasQuery && (
           <div
+            className="gl gl-static"
             style={{
               position: 'absolute',
               top: 'calc(100% + 10px)',
@@ -246,10 +212,7 @@ const BrowseServices = () => {
               right: 0,
               padding: '18px 20px',
               zIndex: 100,
-              borderRadius: '20px',
-              background: '#FFFFFF',
-              border: '1px solid rgba(22, 70, 214, 0.14)',
-              boxShadow: '0 18px 42px rgba(11, 30, 79, 0.15)',
+              borderRadius: '24px',
             }}
           >
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
@@ -257,7 +220,7 @@ const BrowseServices = () => {
                 style={{
                   margin: 0,
                   fontSize: '0.94rem',
-                  color: 'var(--ink)',
+                  color: 'var(--navy, #0B1E4F)',
                   fontWeight: 700,
                   fontFamily: 'Outfit, sans-serif',
                   display: 'flex',
@@ -274,20 +237,11 @@ const BrowseServices = () => {
                 <button
                   key={text}
                   type="button"
+                  className="chip gl sm"
                   onMouseDown={(e) => {
                     e.preventDefault();
                     setSearchQuery(text);
                     setIsSearchFocused(false);
-                  }}
-                  style={{
-                    padding: '7px 14px',
-                    borderRadius: '999px',
-                    fontSize: '0.82rem',
-                    fontWeight: 600,
-                    cursor: 'pointer',
-                    background: 'rgba(22, 70, 214, 0.06)',
-                    border: '1px solid rgba(22, 70, 214, 0.14)',
-                    color: 'var(--ink)',
                   }}
                 >
                   {text}
@@ -302,12 +256,12 @@ const BrowseServices = () => {
       {hasQuery && (
         <div style={{ marginBottom: '32px' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px', flexWrap: 'wrap', gap: '8px' }}>
-            <h3 style={{ fontSize: '1.15rem', color: 'var(--ink)', fontWeight: 800, fontFamily: 'Outfit, sans-serif', margin: 0 }}>
+            <h3 style={{ fontSize: '1.15rem', color: 'var(--navy, #0B1E4F)', fontWeight: 800, fontFamily: 'Outfit, sans-serif', margin: 0 }}>
               Matching Services ({matchedServices.length})
             </h3>
             <button
               type="button"
-              className="btn btn-outline btn-sm"
+              className="sb gl sm sz-s"
               onClick={() => setSearchQuery('')}
             >
               Clear Search
@@ -326,13 +280,13 @@ const BrowseServices = () => {
                   <Link
                     key={svc.id || svc.slug}
                     to={`/customer/services/${catSlug}/${svc.slug}`}
-                    className="express-card glass is-clickable"
+                    className="express-card gl"
                     style={{
                       textDecoration: 'none',
                       display: 'flex',
                       flexDirection: 'column',
                       overflow: 'hidden',
-                      borderRadius: '22px',
+                      borderRadius: '24px',
                       minWidth: 0,
                     }}
                   >
@@ -387,7 +341,7 @@ const BrowseServices = () => {
                   <button
                     key={chip}
                     type="button"
-                    className="btn btn-outline btn-sm"
+                    className="chip gl sm"
                     onClick={() => setSearchQuery(chip)}
                   >
                     {chip}
@@ -533,8 +487,8 @@ const BrowseServices = () => {
                 </div>
                 <Link
                   to={`/customer/book?service=${encodeURIComponent(b.title)}&category=home-repairs&price=${b.price}`}
-                  className="btn-primary"
-                  style={{ textDecoration: 'none', padding: '10px 20px', fontSize: '0.86rem' }}
+                  className="pb sz-s"
+                  style={{ textDecoration: 'none' }}
                 >
                   Book Combo Bundle
                 </Link>

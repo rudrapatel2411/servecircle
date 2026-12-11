@@ -27,7 +27,6 @@ import { createNotification } from '../services/notificationService.js';
 import { recordAdminAudit } from '../services/auditService.js';
 import { getMatchingConfig, updatePlatformConfig } from '../services/configService.js';
 import { evaluateWorkerFastEligibility } from '../services/presenceService.js';
-import { pairSupervisedJunior } from '../services/executionService.js';
 import {
   listWarrantyClaimsForAdmin,
   resolveWarrantyClaim,
@@ -1269,9 +1268,6 @@ adminRouter.get(
             approvedSkills: { include: { skill: true } },
           },
         },
-        supervisedJunior: {
-          include: { user: { select: { id: true, fullName: true } } },
-        },
         matchingSession: true,
         workerRequests: {
           include: {
@@ -1306,6 +1302,19 @@ adminRouter.get(
     const matchingCfg = await getMatchingConfig();
     const now = new Date();
     const allWorkers = await prisma.workerProfile.findMany({
+      where: {
+        OR: [
+          ...(booking.assignedWorkerId ? [{ id: booking.assignedWorkerId }] : []),
+          {
+            approvedSkills: {
+              some: {
+                approvalStatus: SkillApprovalStatus.ACTIVE,
+                currentLevel: WorkerLevel.SENIOR,
+              },
+            },
+          },
+        ],
+      },
       include: {
         user: { select: { id: true, fullName: true, phone: true, email: true, accountStatus: true } },
         approvedSkills: {
@@ -1416,27 +1425,6 @@ adminRouter.post(
       },
     });
     res.json({ booking: withEmergencyMeta(updated) });
-  })
-);
-
-adminRouter.post(
-  '/bookings/:id/pair-junior',
-  asyncHandler(async (req, res) => {
-    const schema = z.object({ juniorWorkerProfileId: z.string().uuid() });
-    const { juniorWorkerProfileId } = schema.parse(req.body);
-    const updated = await pairSupervisedJunior({
-      adminId: req.auth!.userId,
-      bookingId: String(req.params.id),
-      juniorWorkerProfileId,
-    });
-    await recordAdminAudit({
-      adminId: req.auth!.userId,
-      action: 'BOOKING_JUNIOR_PAIRED',
-      targetType: 'Booking',
-      targetId: updated.id,
-      newState: { supervisedJuniorId: juniorWorkerProfileId },
-    });
-    res.json({ booking: updated });
   })
 );
 

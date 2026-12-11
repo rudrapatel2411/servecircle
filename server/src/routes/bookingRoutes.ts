@@ -324,9 +324,6 @@ bookingRouter.get(
         assignedWorker: {
           include: { user: { select: { id: true, fullName: true, phone: true } } },
         },
-        supervisedJunior: {
-          include: { user: { select: { id: true, fullName: true } } },
-        },
         matchingSession: true,
         otpRecord: true,
         quotations: { orderBy: { version: 'desc' } },

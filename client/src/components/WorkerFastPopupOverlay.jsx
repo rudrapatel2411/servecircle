@@ -184,36 +184,6 @@ export default function WorkerFastPopupOverlay() {
       window.dispatchEvent(new CustomEvent('servecircle:worker-job-updated'));
     });
 
-    const unsubJuniorAssigned = subscribeRealtimeEvent('booking:junior_assigned', (payload) => {
-      if (!payload?.bookingId) return;
-      if (!payload.removed) {
-        playAlertSound('URGENT');
-        triggerAlertVibration('URGENT');
-        showBrowserNotification(
-          `Supervised Job Assigned by ${payload.seniorName || 'Senior Mentor'}`,
-          `${payload.serviceName || 'Field Job'} · ${payload.siteSummary || ''}`,
-          () => navigate('/worker/jobs?tab=supervised')
-        );
-        showNotice(
-          `🤝 Senior ${payload.seniorName || ''} assigned you to ${payload.serviceName || 'a supervised job'} (${payload.bookingCode || ''}) — Open Supervised Jobs!`
-        );
-      } else {
-        showNotice(`Supervised companion assignment updated for ${payload.bookingCode || 'booking'}.`);
-      }
-      syncBundle();
-      window.dispatchEvent(new CustomEvent('servecircle:worker-job-updated'));
-    });
-
-    const unsubJuniorAck = subscribeRealtimeEvent('booking:junior_acknowledged', (payload) => {
-      if (!payload?.bookingId) return;
-      playAlertSound('NORMAL');
-      showNotice(
-        `✅ ${payload.juniorName || 'Junior'} confirmed (${payload.ackStatus === 'WITH_SENIOR' ? 'Joined on Site' : 'Ready to Accompany'}) for ${payload.bookingCode || ''}.`
-      );
-      syncBundle();
-      window.dispatchEvent(new CustomEvent('servecircle:worker-job-updated'));
-    });
-
     return () => {
       window.removeEventListener('servecircle:duty-changed', onDutyEvt);
       window.removeEventListener('servecircle:worker-job-updated', syncBundle);
@@ -221,8 +191,6 @@ export default function WorkerFastPopupOverlay() {
       unsubNew();
       unsubRemoved();
       unsubEmergency();
-      unsubJuniorAssigned();
-      unsubJuniorAck();
     };
   }, [token, canOperate]);
 
@@ -402,7 +370,7 @@ export default function WorkerFastPopupOverlay() {
       style={{
         position: 'fixed',
         right: '16px',
-        bottom: '84px',
+        bottom: 'calc(var(--bottom-nav-height, 68px) + var(--safe-bottom, 0px) + 18px)',
         zIndex: 1500,
         width: 'min(390px, calc(100vw - 28px))',
         display: 'flex',
@@ -411,50 +379,31 @@ export default function WorkerFastPopupOverlay() {
       }}
     >
       {gpsWarning && (
-        <div
-          style={{
-            background: '#fef2f2',
-            color: '#991b1b',
-            border: '1px solid #fecaca',
-            padding: '10px 14px',
-            borderRadius: '14px',
-            fontSize: '0.8rem',
-            fontWeight: 700,
-            boxShadow: '0 10px 24px rgba(0,0,0,0.12)',
-          }}
-        >
+        <div className="gl gl-static al er" style={{ padding: '12px 14px', borderRadius: '20px', fontSize: '12.5px', fontWeight: 600 }}>
           {gpsWarning}
         </div>
       )}
       {audioBlocked && (
         <div
+          className="gl gl-static"
           style={{
-            background: '#1e293b',
+            background: 'rgba(11, 30, 79, 0.92)',
             color: '#fff',
             padding: '10px 14px',
-            borderRadius: '14px',
-            boxShadow: '0 14px 30px rgba(15, 23, 42, 0.28)',
+            borderRadius: '20px',
             display: 'flex',
             justifyContent: 'space-between',
             alignItems: 'center',
             gap: '10px',
-            fontSize: '0.8rem',
+            fontSize: '12.5px',
           }}
         >
           <span>Browser muted job chimes until first click.</span>
           <button
             type="button"
             onClick={handleEnableAudio}
-            style={{
-              background: '#f59e0b',
-              color: '#0f172a',
-              border: 'none',
-              borderRadius: '8px',
-              padding: '6px 10px',
-              fontWeight: 800,
-              cursor: 'pointer',
-              flexShrink: 0,
-            }}
+            className="pb am sz-s"
+            style={{ padding: '6px 12px', flexShrink: 0 }}
           >
             Enable Chime
           </button>
@@ -462,19 +411,8 @@ export default function WorkerFastPopupOverlay() {
       )}
 
       {feedback && (
-        <div
-          style={{
-            background: '#ecfdf5',
-            color: '#065f46',
-            border: '1px solid #a7f3d0',
-            padding: '10px 14px',
-            borderRadius: '14px',
-            fontSize: '0.84rem',
-            fontWeight: 700,
-            boxShadow: '0 10px 24px rgba(0,0,0,0.12)',
-          }}
-        >
-          <HiOutlineCheckCircle style={{ verticalAlign: 'middle', marginRight: '6px' }} />
+        <div className="gl gl-static al ok" style={{ padding: '12px 14px', borderRadius: '20px', fontSize: '13px', fontWeight: 600, color: '#2B8663' }}>
+          <HiOutlineCheckCircle style={{ verticalAlign: 'middle', marginRight: '6px', flexShrink: 0 }} />
           {feedback}
         </div>
       )}
@@ -482,65 +420,54 @@ export default function WorkerFastPopupOverlay() {
       {requests.map((req) => (
         <div
           key={req.bookingId}
+          className="gl gl-static"
           style={{
-            background: '#ffffff',
-            borderRadius: '18px',
-            border: '2px solid #2563eb',
-            boxShadow: '0 20px 44px rgba(15, 23, 42, 0.22)',
-            padding: '16px',
-            animation: 'fadeInUp 0.2s ease',
+            background: 'rgba(255, 255, 255, 0.94)',
+            borderRadius: '26px',
+            border: '1.5px solid rgba(22, 70, 214, 0.35)',
+            boxShadow: '0 22px 44px -14px rgba(22, 70, 214, 0.45), inset 0 1px 0 #fff',
+            padding: '18px',
+            animation: 'up 0.35s var(--ez) forwards',
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-            <span
-              style={{
-                display: 'inline-flex',
-                alignItems: 'center',
-                gap: '5px',
-                background: '#dbeafe',
-                color: '#1d4ed8',
-                padding: '4px 10px',
-                borderRadius: '999px',
-                fontSize: '0.72rem',
-                fontWeight: 800,
-              }}
-            >
+            <span className="pl inf" style={{ gap: '5px', fontWeight: 700 }}>
               <HiOutlineBolt /> URGENT FAST REQUEST
             </span>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-              <span style={{ fontSize: '0.78rem', fontWeight: 800, color: '#dc2626', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+              <span className="pl er" style={{ gap: '4px', fontWeight: 700 }}>
                 <HiOutlineClock /> {formatCountdown(req.expiresAt)}
               </span>
               <button
                 type="button"
                 onClick={handleToggleSound}
                 title={prefs.soundEnabled ? 'Mute alert chime' : 'Enable alert chime'}
-                style={{ background: 'none', border: 'none', cursor: 'pointer', color: '#475569', fontSize: '1.05rem', padding: 0 }}
+                className="xb"
               >
                 {prefs.soundEnabled ? <HiOutlineSpeakerWave /> : <HiOutlineSpeakerXMark />}
               </button>
             </div>
           </div>
 
-          <h4 style={{ margin: '0 0 4px 0', fontSize: '1.05rem', fontWeight: 800, color: '#0f172a' }}>
+          <h4 style={{ margin: '0 0 4px 0', fontSize: '16px', fontWeight: 700, color: 'var(--ink)' }}>
             {req.serviceName}
           </h4>
-          <div style={{ fontSize: '0.78rem', color: '#475569', marginBottom: '8px' }}>
-            {req.categoryName} · Est. Take-Home <strong style={{ color: '#047857' }}>₹{req.estimatedEarning}</strong>
+          <div style={{ fontSize: '12.5px', color: 'var(--sub)', marginBottom: '10px' }}>
+            {req.categoryName} · Est. Take-Home <strong style={{ color: '#2B8663' }}>₹{req.estimatedEarning}</strong>
           </div>
 
-          <div style={{ fontSize: '0.82rem', color: '#334155', background: '#f8fafc', padding: '10px', borderRadius: '10px', marginBottom: '12px' }}>
+          <div className="sk" style={{ fontSize: '12.5px', color: 'var(--ink)', padding: '10px 12px', borderRadius: '16px', marginBottom: '12px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px', fontWeight: 600 }}>
-              <HiOutlineMapPin /> {req.approxLocation}
+              <HiOutlineMapPin style={{ color: 'var(--bl)' }} /> {req.approxLocation}
               {typeof req.distanceKm === 'number' ? ` (${req.distanceKm.toFixed(1)} km away)` : ''}
             </div>
-            <div style={{ color: '#475569' }}>{req.workDescription}</div>
+            <div style={{ color: 'var(--sub)' }}>{req.workDescription}</div>
           </div>
 
           <div style={{ display: 'flex', gap: '8px' }}>
             <button
               type="button"
-              className="btn btn-outline btn-sm"
+              className="sb gl sm sz-s"
               style={{ flex: 1 }}
               disabled={busyId === req.bookingId}
               onClick={() => handleIgnore(req)}
@@ -549,13 +476,13 @@ export default function WorkerFastPopupOverlay() {
             </button>
             <button
               type="button"
-              className="btn btn-primary btn-sm"
+              className="pb sz-s"
               style={{ flex: 1.8 }}
               disabled={busyId === req.bookingId || !canAcceptIndependent}
               onClick={() => handleAccept(req)}
             >
               <HiOutlineBellAlert />{' '}
-              {busyId === req.bookingId ? 'Claiming...' : canAcceptIndependent ? 'Accept Job' : 'Senior Required'}
+              {busyId === req.bookingId ? 'Claiming…' : canAcceptIndependent ? 'Accept Job' : 'Senior Required'}
             </button>
           </div>
         </div>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { motion } from 'framer-motion';
 import { Link, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
   HiOutlineArrowRight,
@@ -17,6 +18,7 @@ import { useTranslation } from 'react-i18next';
 import { requestAuth, roleHome, saveSession } from '../../utils/authSession.js';
 import { setWorkerSession } from '../worker/workerApi.js';
 import LanguageToggle from '../../components/LanguageToggle';
+import { AlertBanner, IconTile } from '../../components/ui';
 import JUNIOR_WORKER_OPTIONS from '../../data/juniorWorkers.json';
 import './AuthPages.css';
 
@@ -249,19 +251,19 @@ const LoginPage = () => {
       {/* ── Standalone Auth Header (Clean & Separated) ── */}
       <header className="auth-top-bar">
         <div className="container auth-top-bar-inner">
-          <Link to="/" className="navbar-logo" style={{ textDecoration: 'none' }}>
-            <div className="navbar-logo-icon" style={{ width: '34px', height: '34px', borderRadius: '10px', background: 'var(--sc-dark-accent, #1E40AF)', color: 'white', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round">
+          <Link to="/" className="navbar-logo" style={{ textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '10px' }}>
+            <div className="auth-brand-mark" aria-hidden="true">
+              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
                 <circle cx="12" cy="12" r="9" />
                 <path d="M12 7v10" />
                 <path d="M8 12h8" />
               </svg>
             </div>
-            <span className="logo-text" style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--sc-dark-accent, #1E40AF)' }}>ServeCircle</span>
+            <span className="logo-text" style={{ fontSize: '1.22rem', fontWeight: 900, color: 'var(--navy, #0B1E4F)', letterSpacing: '-0.02em' }}>ServeCircle</span>
           </Link>
-          <div className="auth-top-bar-actions" style={{ display: 'flex', alignItems: 'center', gap: '12px' }}>
+          <div className="auth-top-bar-actions" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
             <LanguageToggle />
-            <Link to="/" className="btn btn-outline btn-sm" style={{ borderRadius: '20px', padding: '6px 14px', fontWeight: 600, fontSize: '0.82rem', whiteSpace: 'nowrap' }}>
+            <Link to="/" className="sb gl sm sz-s">
               ← <span className="sc-hide-phone">Back to </span>Home
             </Link>
           </div>
@@ -269,34 +271,36 @@ const LoginPage = () => {
       </header>
 
       <div className="container auth-grid">
-        {/* ── Left: Smart Login Form ── */}
-        <section className="auth-panel">
+        {/* Left: Frosted Glass Sign-In Card */}
+        <section className="auth-panel gl gl-static">
           {sessionExpiredNotice && (
-            <div style={{
-              background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b',
-              padding: '12px 16px', borderRadius: '10px', marginBottom: '16px',
-              fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '8px',
-            }}>
-              <HiOutlineExclamationCircle style={{ fontSize: '1.2rem', flexShrink: 0 }} />
-              <span>Your session has expired. Please sign in again to continue.</span>
-            </div>
+            <AlertBanner
+              tone="er"
+              title="Session expired"
+              message="Your session has expired. Please sign in again to continue."
+            />
           )}
 
-          <span className="auth-kicker">{t('login.kicker', 'ServeCircle Access')}</span>
+          <span className="auth-kicker">
+            {role === 'worker'
+              ? t('login.kickerWorker', 'Worker Portal Login')
+              : role === 'admin'
+                ? t('login.kickerAdmin', 'Admin Portal Login')
+                : role === 'b2b'
+                  ? t('login.kickerB2b', 'Society B2B Portal Login')
+                  : t('login.kickerCustomer', 'Customer Portal Login')}
+          </span>
           <h1 className="auth-title">{t('login.title', 'Welcome back')}</h1>
           <p className="auth-subtitle">Select your portal role to quickly log in with demo credentials or enter custom details.</p>
 
-          <form onSubmit={handleSubmit} style={{ marginTop: '20px' }}>
-            {/* Smart Segmented Role Selector */}
-            <div className="auth-role-tabs" style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(4, 1fr)',
-              gap: '6px',
-              background: 'var(--sc-surface-secondary, #E2E8F0)',
-              padding: '5px',
-              borderRadius: '16px',
-              marginBottom: '20px',
-            }}>
+          <form onSubmit={handleSubmit} style={{ marginTop: '18px' }}>
+            {/* Template Segmented Tabs (.seg.sk) */}
+            <div
+              className="seg sk auth-role-tabs"
+              role="tablist"
+              aria-label="Portal Role"
+              style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', marginBottom: '18px' }}
+            >
               {[
                 { id: 'customer', label: 'Customer', icon: HiOutlineUser },
                 { id: 'worker', label: 'Worker', icon: HiOutlineBriefcase },
@@ -309,300 +313,255 @@ const LoginPage = () => {
                   <button
                     key={item.id}
                     type="button"
-                    className="auth-role-tab"
+                    role="tab"
+                    aria-selected={active}
+                    className={active ? 'on' : ''}
                     onClick={() => handleSelectPanel(item.id)}
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      gap: '5px',
-                      padding: '9px 4px',
-                      borderRadius: '12px',
-                      border: 'none',
-                      cursor: 'pointer',
-                      fontSize: '0.82rem',
-                      fontWeight: active ? 700 : 600,
-                      background: active ? 'var(--sc-dark-accent, #1E40AF)' : 'transparent',
-                      color: active ? '#FFFFFF' : 'var(--sc-text-secondary, #6B665C)',
-                      boxShadow: active ? '0 2px 8px rgba(15, 23, 42, 0.16)' : 'none',
-                      transition: 'all 0.2s ease',
-                    }}
                   >
-                    <Icon size={16} />
-                    <span>{item.label}</span>
+                    {active && (
+                      <motion.span
+                        layoutId="login-role-pill"
+                        className="auth-role-pill-bg"
+                        transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                        aria-hidden="true"
+                      />
+                    )}
+                    <span className="auth-tab-content">
+                      <Icon size={15} />
+                      <span>{item.label}</span>
+                    </span>
                   </button>
                 );
               })}
             </div>
 
-            {/* Smart Demo Profiles Switcher */}
-            <div style={{
-              background: 'rgba(226, 232, 240, 0.4)',
-              border: '1px solid var(--sc-surface-secondary, #E2E8F0)',
-              borderRadius: '14px',
-              padding: '14px',
-              marginBottom: '20px',
-            }}>
-              {role === 'customer' && (
-                <>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                    <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--sc-dark-accent, #1E40AF)' }}>
-                      1-Click Customer Profiles:
-                    </span>
-                    <span style={{ fontSize: '0.72rem', color: 'var(--sc-text-secondary, #6B665C)', fontWeight: 600 }}>
-                      Pass: <code style={{ color: 'var(--sc-primary-accent, #536D57)', fontWeight: 700 }}>customer123</code>
-                    </span>
-                  </div>
-                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
-                    {CUSTOMER_OPTIONS.map((c) => {
-                      const selected = email === c.email;
-                      return (
-                        <button
-                          key={c.email}
-                          type="button"
-                          onClick={() => handleCustomerOptionChange(c.email)}
-                          style={{
-                            padding: '5px 12px',
-                            borderRadius: '20px',
-                            fontSize: '0.75rem',
-                            fontWeight: selected ? 700 : 600,
-                            border: `1px solid ${selected ? 'var(--sc-dark-accent, #1E40AF)' : 'var(--sc-surface-tertiary, #CBD5E1)'}`,
-                            background: selected ? 'var(--sc-dark-accent, #1E40AF)' : '#FFFFFF',
-                            color: selected ? '#FFFFFF' : 'var(--sc-text-main, #0F172A)',
-                            cursor: 'pointer',
-                            transition: 'all 0.15s ease',
-                          }}
-                        >
-                          {c.name}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </>
-              )}
+            {/* Demo Quick Switcher — Collapsible Accordion (.ac) so mobile stays compact */}
+            <details
+              className="ac gl gl-static auth-demo-accordion"
+              open={typeof window !== 'undefined' ? window.innerWidth >= 640 : true}
+              style={{ borderRadius: '20px', marginBottom: '18px' }}
+            >
+              <summary style={{ padding: '12px 16px', fontSize: '0.84rem' }}>
+                <span>
+                  1-Click Demo Profiles ({role === 'customer' ? '5 Customers' : role === 'worker' ? `${workerTier} workers` : role.toUpperCase()})
+                </span>
+                <span className="chev" aria-hidden="true">▾</span>
+              </summary>
+              <div className="ac-b" style={{ padding: '0 16px 14px' }}>
+                {role === 'customer' && (
+                  <>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
+                      <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--navy, #0B1E4F)' }}>
+                        Select Customer Account:
+                      </span>
+                      <span className="pl inf" style={{ height: '24px', fontSize: '11px' }}>
+                        Pass: customer123
+                      </span>
+                    </div>
+                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: '7px' }}>
+                      {CUSTOMER_OPTIONS.map((c) => {
+                        const selected = email === c.email;
+                        return (
+                          <button
+                            key={c.email}
+                            type="button"
+                            className={`chip gl sm ${selected ? 'active' : ''}`}
+                            onClick={() => handleCustomerOptionChange(c.email)}
+                          >
+                            {c.name}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </>
+                )}
 
-              {role === 'worker' && (
-                <>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px' }}>
-                    <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--sc-dark-accent, #1E40AF)' }}>
-                      {workerTier === 'junior'
-                        ? `Select Junior Worker (${JUNIOR_WORKER_OPTIONS.length} Across All 19 Categories):`
-                        : 'Select Senior Worker (19 Services):'}
-                    </span>
-                    <span style={{ fontSize: '0.72rem', color: 'var(--sc-text-secondary, #6B665C)', fontWeight: 600 }}>
-                      Pass: <code style={{ color: 'var(--sc-primary-accent, #536D57)', fontWeight: 700 }}>worker123</code>
-                    </span>
-                  </div>
-                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px', marginBottom: '8px' }}>
-                    {[
-                      { id: 'senior', label: `Senior (${WORKER_OPTIONS.length})` },
-                      { id: 'junior', label: `Junior (${JUNIOR_WORKER_OPTIONS.length})` },
-                      { id: 'rookie', label: `Rookie (${ROOKIE_WORKER_OPTIONS.length})` },
-                    ].map((tierOption) => {
-                      const active = workerTier === tierOption.id;
-                      return (
-                        <button
-                          key={tierOption.id}
-                          type="button"
-                          onClick={() => handleWorkerTierChange(tierOption.id)}
-                          style={{
-                            padding: '6px 10px',
-                            borderRadius: '8px',
-                            fontSize: '0.75rem',
-                            fontWeight: 700,
-                            cursor: 'pointer',
-                            border: `1px solid ${active ? 'var(--sc-dark-accent, #1E40AF)' : 'var(--sc-surface-secondary, #E2E8F0)'}`,
-                            background: active ? 'var(--sc-dark-accent, #1E40AF)' : '#FFFFFF',
-                            color: active ? '#FFFFFF' : 'var(--sc-text-secondary, #6B665C)',
-                            transition: 'all 0.15s ease',
-                          }}
-                        >
-                          {tierOption.label}
-                        </button>
-                      );
-                    })}
-                  </div>
-                  {workerTier === 'junior' && (
-                    <select
-                      className="input-field"
-                      value={juniorCategoryFilter}
-                      onChange={(e) => handleJuniorCategoryChange(e.target.value)}
-                      style={{ background: '#FFFFFF', fontWeight: 600, fontSize: '0.8rem', borderColor: 'var(--sc-surface-secondary, #E2E8F0)', borderRadius: '10px', marginBottom: '8px' }}
-                    >
-                      <option value="ALL">All Categories ({JUNIOR_WORKER_OPTIONS.length} Juniors)</option>
-                      {JUNIOR_CATEGORIES.map((c) => (
-                        <option key={c.slug} value={c.slug}>
-                          {c.name} ({c.count} Juniors)
-                        </option>
-                      ))}
-                    </select>
-                  )}
-                  <select
-                    className="input-field"
-                    value={email}
-                    onChange={(e) => handleWorkerOptionChange(e.target.value, workerTier)}
-                    style={{ background: '#FFFFFF', fontWeight: 600, fontSize: '0.82rem', borderColor: 'var(--sc-surface-secondary, #E2E8F0)', borderRadius: '10px' }}
-                  >
-                    {(workerTier === 'junior' ? filteredJuniorWorkers : workerTier === 'rookie' ? ROOKIE_WORKER_OPTIONS : WORKER_OPTIONS).map((w) => (
-                      <option key={w.email} value={w.email}>
+                {role === 'worker' && (
+                  <>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
+                      <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--navy, #0B1E4F)' }}>
                         {workerTier === 'junior'
-                          ? `${w.num}. ${w.name} (${w.skill} · ${w.area}) — ${w.email}`
+                          ? `Select Junior (${JUNIOR_WORKER_OPTIONS.length}):`
                           : workerTier === 'rookie'
-                          ? `${w.num}. ${w.name} (${w.skill}) — ${w.email}`
-                          : `${w.num}. ${w.service} — ${w.email}`}
-                      </option>
-                    ))}
-                  </select>
-                </>
-              )}
+                          ? `Select Rookie (${ROOKIE_WORKER_OPTIONS.length}):`
+                          : 'Select Senior Worker (19):'}
+                      </span>
+                      <span className="pl inf" style={{ height: '24px', fontSize: '11px' }}>
+                        Pass: worker123
+                      </span>
+                    </div>
+                    <div className="seg sk auth-tier-tabs" style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', marginBottom: '8px' }}>
+                      {[
+                        { id: 'senior', label: `Senior (${WORKER_OPTIONS.length})` },
+                        { id: 'junior', label: `Junior (${JUNIOR_WORKER_OPTIONS.length})` },
+                        { id: 'rookie', label: `Rookie (${ROOKIE_WORKER_OPTIONS.length})` },
+                      ].map((tierOption) => {
+                        const active = workerTier === tierOption.id;
+                        return (
+                          <button
+                            key={tierOption.id}
+                            type="button"
+                            className={active ? 'on' : ''}
+                            onClick={() => handleWorkerTierChange(tierOption.id)}
+                          >
+                            {active && (
+                              <motion.span
+                                layoutId="login-tier-pill-left"
+                                className="auth-tier-pill-bg"
+                                transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                                aria-hidden="true"
+                              />
+                            )}
+                            <span className="auth-tab-content">{tierOption.label}</span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                    {workerTier === 'junior' && (
+                      <div className="fw sk" style={{ marginBottom: '8px', height: '42px' }}>
+                        <select
+                          className="fld"
+                          value={juniorCategoryFilter}
+                          onChange={(e) => handleJuniorCategoryChange(e.target.value)}
+                          aria-label="Filter junior worker category"
+                        >
+                          <option value="ALL">All Categories ({JUNIOR_WORKER_OPTIONS.length} Juniors)</option>
+                          {JUNIOR_CATEGORIES.map((c) => (
+                            <option key={c.slug} value={c.slug}>
+                              {c.name} ({c.count} Juniors)
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    )}
+                    <div className="fw sk" style={{ height: '42px' }}>
+                      <select
+                        className="fld"
+                        value={email}
+                        onChange={(e) => handleWorkerOptionChange(e.target.value, workerTier)}
+                        aria-label="Select worker account"
+                      >
+                        {(workerTier === 'junior' ? filteredJuniorWorkers : workerTier === 'rookie' ? ROOKIE_WORKER_OPTIONS : WORKER_OPTIONS).map((w) => (
+                          <option key={w.email} value={w.email}>
+                            {workerTier === 'junior'
+                              ? `${w.num}. ${w.name} (${w.skill} · ${w.area}) — ${w.email}`
+                              : workerTier === 'rookie'
+                              ? `${w.num}. ${w.name} (${w.skill}) — ${w.email}`
+                              : `${w.num}. ${w.service} — ${w.email}`}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                  </>
+                )}
 
-              {role === 'admin' && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: '0.82rem', color: 'var(--sc-dark-accent, #1E40AF)' }}>
-                      {ADMIN_OPTION.name}
+                {role === 'admin' && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <div>
+                      <div style={{ fontWeight: 800, fontSize: '0.84rem', color: 'var(--navy, #0B1E4F)' }}>
+                        {ADMIN_OPTION.name}
+                      </div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--ink-2, #4E5F85)' }}>
+                        admin2@gmail.com (Password: Admin@123)
+                      </div>
                     </div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--sc-text-secondary, #6B665C)' }}>
-                      admin2@gmail.com (Password: Admin@123)
-                    </div>
+                    <button
+                      type="button"
+                      className="pb sz-s"
+                      onClick={() => { setEmail(ADMIN_OPTION.email); setPassword(ADMIN_OPTION.password); setError(''); }}
+                    >
+                      Autofill
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => { setEmail(ADMIN_OPTION.email); setPassword(ADMIN_OPTION.password); setError(''); }}
-                    style={{
-                      padding: '5px 14px',
-                      borderRadius: '16px',
-                      background: 'var(--sc-dark-accent, #1E40AF)',
-                      color: '#ffffff',
-                      border: 'none',
-                      fontSize: '0.75rem',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    Autofill
-                  </button>
-                </div>
-              )}
+                )}
 
-              {role === 'b2b' && (
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                  <div>
-                    <div style={{ fontWeight: 700, fontSize: '0.82rem', color: 'var(--sc-dark-accent, #1E40AF)' }}>
-                      {B2B_OPTION.name}
+                {role === 'b2b' && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <div>
+                      <div style={{ fontWeight: 800, fontSize: '0.84rem', color: 'var(--navy, #0B1E4F)' }}>
+                        {B2B_OPTION.name}
+                      </div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--ink-2, #4E5F85)' }}>
+                        b2b@gmail.com (Password: B2B@123)
+                      </div>
                     </div>
-                    <div style={{ fontSize: '0.75rem', color: 'var(--sc-text-secondary, #6B665C)' }}>
-                      b2b@gmail.com (Password: B2B@123)
-                    </div>
+                    <button
+                      type="button"
+                      className="pb sz-s"
+                      onClick={() => { setEmail(B2B_OPTION.email); setPassword(B2B_OPTION.password); setError(''); }}
+                    >
+                      Autofill
+                    </button>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => { setEmail(B2B_OPTION.email); setPassword(B2B_OPTION.password); setError(''); }}
-                    style={{
-                      padding: '5px 14px',
-                      borderRadius: '16px',
-                      background: 'var(--sc-dark-accent, #1E40AF)',
-                      color: '#ffffff',
-                      border: 'none',
-                      fontSize: '0.75rem',
-                      fontWeight: 700,
-                      cursor: 'pointer',
-                    }}
-                  >
-                    Autofill
-                  </button>
-                </div>
-              )}
+                )}
+              </div>
+            </details>
+
+            <div style={{ marginBottom: '14px' }}>
+              <label className="lb" htmlFor="login-email">{t('login.email', 'Email')}</label>
+              <div className="fw sk">
+                <HiOutlineEnvelope className="ti" />
+                <input
+                  id="login-email"
+                  type="email"
+                  className="fld"
+                  placeholder="you@example.com"
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  autoComplete="username"
+                />
+              </div>
             </div>
 
-            <div className="input-group">
-              <label htmlFor="login-email"><HiOutlineEnvelope style={{ verticalAlign: 'middle' }} /> {t('login.email', 'Email')}</label>
-              <input
-                id="login-email"
-                type="email"
-                className="input-field"
-                placeholder="you@example.com"
-                value={email}
-                onChange={(event) => setEmail(event.target.value)}
-                autoComplete="username"
-              />
-            </div>
-
-            <div className="input-group">
-              <label htmlFor="login-password"><HiOutlineLockClosed style={{ verticalAlign: 'middle' }} /> {t('login.password', 'Password')}</label>
-              <div style={{ position: 'relative' }}>
+            <div style={{ marginBottom: '14px' }}>
+              <label className="lb" htmlFor="login-password">{t('login.password', 'Password')}</label>
+              <div className="fw sk">
+                <HiOutlineLockClosed className="ti" />
                 <input
                   id="login-password"
                   type={showPassword ? 'text' : 'password'}
-                  className="input-field"
+                  className="fld"
                   placeholder={t('login.enterPassword', 'Enter password')}
                   value={password}
                   onChange={(event) => setPassword(event.target.value)}
                   autoComplete="current-password"
-                  style={{ paddingRight: '40px' }}
                 />
                 <button
                   type="button"
+                  className="xb"
                   onClick={() => setShowPassword((prev) => !prev)}
                   aria-label="Toggle password visibility"
-                  style={{
-                    position: 'absolute',
-                    right: '10px',
-                    top: '50%',
-                    transform: 'translateY(-50%)',
-                    background: 'none',
-                    border: 'none',
-                    cursor: 'pointer',
-                    color: '#64748b',
-                    display: 'flex',
-                    alignItems: 'center',
-                    padding: '4px',
-                  }}
                 >
-                  {showPassword ? <HiOutlineEyeSlash size={18} /> : <HiOutlineEye size={18} />}
+                  {showPassword ? <HiOutlineEyeSlash size={15} /> : <HiOutlineEye size={15} />}
                 </button>
               </div>
             </div>
 
-            {error && <p className="auth-error">{error}</p>}
+            {error && <AlertBanner tone="er" message={error} />}
 
-            <div style={{ marginTop: '24px' }}>
+            <div style={{ marginTop: '20px' }}>
               <button
-                className="btn btn-primary auth-submit-btn"
+                className="pb sz-l auth-submit-btn"
                 type="submit"
                 disabled={isSubmitting}
-                style={{
-                  width: '100%',
-                  padding: '14px',
-                  borderRadius: '14px',
-                  fontSize: '0.95rem',
-                  fontWeight: 700,
-                  background: 'var(--sc-dark-accent, #1E40AF)',
-                  color: '#FFFFFF',
-                  boxShadow: '0 4px 14px rgba(15, 23, 42, 0.18)',
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'center',
-                  gap: '8px',
-                  cursor: 'pointer',
-                }}
+                style={{ width: '100%' }}
               >
                 {isSubmitting ? t('login.signingIn', 'Signing in...') : `Sign In to ${role === 'b2b' ? 'Society B2B' : role.charAt(0).toUpperCase() + role.slice(1)} Dashboard`}
                 <HiOutlineArrowRight />
               </button>
 
-              <div style={{ marginTop: '16px', textAlign: 'center', fontSize: '0.84rem', color: 'var(--sc-text-secondary, #6B665C)' }}>
+              <div style={{ marginTop: '16px', textAlign: 'center', fontSize: '0.84rem', color: 'var(--ink-2, #4E5F85)' }}>
                 {role === 'worker' ? (
-                  <>Want to join as a service partner? <Link to="/worker-register" style={{ fontWeight: 700, color: 'var(--sc-primary-accent, #536D57)', textDecoration: 'none' }}>Register as Worker →</Link></>
+                  <>Want to join as a service partner? <Link to="/worker-register" className="auth-alt-link">Register as Worker →</Link></>
                 ) : (
-                  <>New to ServeCircle? <Link to="/register" style={{ fontWeight: 700, color: 'var(--sc-primary-accent, #536D57)', textDecoration: 'none' }}>Create an Account →</Link></>
+                  <>New to ServeCircle? <Link to="/register" className="auth-alt-link">Create an Account →</Link></>
                 )}
               </div>
             </div>
 
-            <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid #e2e8f0', textAlign: 'center', fontSize: '0.76rem', color: '#64748b', lineHeight: 1.6 }}>
+            <div style={{ marginTop: '16px', paddingTop: '14px', borderTop: '1px solid rgba(11, 30, 79, 0.08)', textAlign: 'center', fontSize: '0.76rem', color: 'var(--ink-2, #4E5F85)', lineHeight: 1.6 }}>
               By continuing, you agree to ServeCircle&apos;s{' '}
-              <Link to="/policies" style={{ color: '#1d4ed8', fontWeight: 700, textDecoration: 'underline' }}>
+              <Link to="/policies" style={{ color: 'var(--primary, #1646D6)', fontWeight: 700, textDecoration: 'underline' }}>
                 Platform Rules, Hygiene, Safety &amp; Privacy Policy
               </Link>
               {' '}(including the mandatory 5-job Junior mentorship &amp; accident safety norms).
@@ -610,12 +569,12 @@ const LoginPage = () => {
           </form>
         </section>
 
-        {/* ── Right: Context-Aware Smart Sidecard ── */}
-        <aside className="auth-panel">
+        {/* Right: Context-Aware Glass Sidecard */}
+        <aside className="auth-panel gl gl-static">
           {role === 'customer' && (
             <div>
               <h2 className="auth-side-title">Customer Demo Profiles</h2>
-              <p style={{ fontSize: '0.82rem', color: 'var(--sc-text-secondary, #6B665C)', marginBottom: '14px' }}>
+              <p style={{ fontSize: '0.82rem', color: 'var(--ink-2, #4E5F85)', marginBottom: '14px' }}>
                 Click any profile to immediately preview bookings, live tracking, and wallet features:
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
@@ -625,39 +584,33 @@ const LoginPage = () => {
                     <div
                       key={c.email}
                       onClick={() => handleCustomerOptionChange(c.email)}
-                      style={{
-                        padding: '10px 14px',
-                        borderRadius: '12px',
-                        background: active ? 'var(--sc-surface-secondary, #E2E8F0)' : '#FFFFFF',
-                        border: `1.5px solid ${active ? 'var(--sc-dark-accent, #1E40AF)' : 'var(--sc-surface-secondary, #E2E8F0)'}`,
-                        cursor: 'pointer',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        transition: 'all 0.15s ease',
-                      }}
+                      className={`auth-profile-row ${active ? 'active' : ''}`}
                     >
-                      <div>
-                        <div style={{ fontWeight: 700, fontSize: '0.85rem', color: 'var(--sc-dark-accent, #1E40AF)' }}>
+                      <div style={{ minWidth: 0 }}>
+                        <div style={{ fontWeight: 800, fontSize: '0.86rem', color: 'var(--navy, #0B1E4F)' }}>
                           {c.name}
                         </div>
-                        <div style={{ fontSize: '0.72rem', color: 'var(--sc-text-secondary, #6B665C)', fontFamily: 'monospace' }}>
+                        <div style={{ fontSize: '0.72rem', color: 'var(--ink-2, #4E5F85)', fontFamily: 'monospace', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                           {c.email}
                         </div>
                       </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                        <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--sc-primary-accent, #536D57)' }}>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexShrink: 0 }}>
+                        <span className="pl ok" style={{ height: '24px', fontSize: '11px' }}>
                           {c.balance}
                         </span>
-                        {active && <HiOutlineCheckCircle style={{ color: 'var(--sc-dark-accent, #1E40AF)', fontSize: '1.1rem' }} />}
+                        {active && <HiOutlineCheckCircle style={{ color: 'var(--primary, #1646D6)', fontSize: '1.15rem' }} />}
                       </div>
                     </div>
                   );
                 })}
               </div>
 
-              <div style={{ marginTop: '18px', padding: '12px 14px', background: 'rgba(226, 232, 240, 0.45)', borderRadius: '12px', border: '1px solid var(--sc-surface-secondary, #E2E8F0)', fontSize: '0.78rem', color: 'var(--sc-text-main, #0F172A)' }}>
-                <strong>Full Access</strong>: All 5 profiles have pre-loaded bookings, warranty items, and wallet credits ready for testing.
+              <div style={{ marginTop: '16px' }}>
+                <AlertBanner
+                  tone="inf"
+                  title="Full Access Preview"
+                  message="All 5 profiles include pre-loaded bookings, warranty items, and wallet credits ready for testing."
+                />
               </div>
             </div>
           )}
@@ -671,15 +624,15 @@ const LoginPage = () => {
                   ? `${ROOKIE_WORKER_OPTIONS.length} Rookie Trainees (Training Academy)`
                   : '19 Senior Worker Services Network'}
               </h2>
-              <p style={{ fontSize: '0.82rem', color: 'var(--sc-text-secondary, #6B665C)', marginBottom: '10px' }}>
+              <p style={{ fontSize: '0.82rem', color: 'var(--ink-2, #4E5F85)', marginBottom: '12px' }}>
                 {workerTier === 'junior'
                   ? `Direct access for ${JUNIOR_WORKER_OPTIONS.length} Junior apprentice accounts across 82 skills (Password: `
                   : workerTier === 'rookie'
                   ? 'Direct access for Rookie trainees learning at hubs (Password: '
                   : 'Direct access for all 19 Senior service domains (Password: '}
-                <code style={{ color: 'var(--sc-primary-accent, #536D57)', fontWeight: 800 }}>worker123</code>):
+                <code style={{ color: 'var(--primary, #1646D6)', fontWeight: 800 }}>worker123</code>):
               </p>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '6px', marginBottom: '10px' }}>
+              <div className="seg sk auth-tier-tabs" style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', marginBottom: '10px' }}>
                 {[
                   { id: 'senior', label: `Senior (${WORKER_OPTIONS.length})` },
                   { id: 'junior', label: `Junior (${JUNIOR_WORKER_OPTIONS.length})` },
@@ -690,78 +643,71 @@ const LoginPage = () => {
                     <button
                       key={tierOption.id}
                       type="button"
+                      className={active ? 'on' : ''}
                       onClick={() => handleWorkerTierChange(tierOption.id)}
-                      style={{
-                        padding: '6px 10px',
-                        borderRadius: '8px',
-                        fontSize: '0.75rem',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        border: `1px solid ${active ? 'var(--sc-dark-accent, #1E40AF)' : 'var(--sc-surface-secondary, #E2E8F0)'}`,
-                        background: active ? 'var(--sc-dark-accent, #1E40AF)' : '#FFFFFF',
-                        color: active ? '#FFFFFF' : 'var(--sc-text-secondary, #6B665C)',
-                        transition: 'all 0.15s ease',
-                      }}
                     >
-                      {tierOption.label}
+                      {active && (
+                        <motion.span
+                          layoutId="login-tier-pill-right"
+                          className="auth-tier-pill-bg"
+                          transition={{ type: 'spring', stiffness: 420, damping: 32 }}
+                          aria-hidden="true"
+                        />
+                      )}
+                      <span className="auth-tab-content">{tierOption.label}</span>
                     </button>
                   );
                 })}
               </div>
               {workerTier === 'junior' && (
-                <select
-                  className="input-field"
-                  value={juniorCategoryFilter}
-                  onChange={(e) => handleJuniorCategoryChange(e.target.value)}
-                  style={{ background: '#FFFFFF', fontWeight: 600, fontSize: '0.78rem', borderColor: 'var(--sc-surface-secondary, #E2E8F0)', borderRadius: '10px', marginBottom: '8px' }}
-                >
-                  <option value="ALL">All Categories ({JUNIOR_WORKER_OPTIONS.length})</option>
-                  {JUNIOR_CATEGORIES.map((c) => (
-                    <option key={c.slug} value={c.slug}>
-                      {c.name} ({c.count})
-                    </option>
-                  ))}
-                </select>
+                <div className="fw sk" style={{ marginBottom: '10px', height: '42px' }}>
+                  <select
+                    className="fld"
+                    value={juniorCategoryFilter}
+                    onChange={(e) => handleJuniorCategoryChange(e.target.value)}
+                  >
+                    <option value="ALL">All Categories ({JUNIOR_WORKER_OPTIONS.length})</option>
+                    {JUNIOR_CATEGORIES.map((c) => (
+                      <option key={c.slug} value={c.slug}>
+                        {c.name} ({c.count})
+                      </option>
+                    ))}
+                  </select>
+                </div>
               )}
-              <div style={{ maxHeight: '300px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '6px', paddingRight: '4px' }}>
+              <div style={{ maxHeight: '300px', overflowY: 'auto', display: 'flex', flexDirection: 'column', gap: '7px', paddingRight: '4px' }}>
                 {(workerTier === 'junior' ? filteredJuniorWorkers : workerTier === 'rookie' ? ROOKIE_WORKER_OPTIONS : WORKER_OPTIONS).map((w) => {
                   const active = email === w.email;
                   return (
                     <div
                       key={w.email}
                       onClick={() => handleWorkerOptionChange(w.email, workerTier)}
-                      style={{
-                        padding: '8px 12px',
-                        borderRadius: '10px',
-                        background: active ? 'var(--sc-surface-secondary, #E2E8F0)' : '#FFFFFF',
-                        border: `1px solid ${active ? 'var(--sc-dark-accent, #1E40AF)' : 'var(--sc-surface-secondary, #E2E8F0)'}`,
-                        cursor: 'pointer',
-                        fontSize: '0.78rem',
-                        display: 'flex',
-                        justifyContent: 'space-between',
-                        alignItems: 'center',
-                        transition: 'all 0.15s ease',
-                      }}
+                      className={`auth-profile-row ${active ? 'active' : ''}`}
+                      style={{ padding: '9px 12px' }}
                     >
-                      <div>
-                        <strong style={{ color: 'var(--sc-dark-accent, #1E40AF)' }}>
+                      <div style={{ minWidth: 0 }}>
+                        <strong style={{ color: 'var(--navy, #0B1E4F)', fontSize: '0.8rem' }}>
                           {workerTier === 'junior' || workerTier === 'rookie' ? `${w.num}. ${w.name}` : `${w.num}. ${w.service}`}
                         </strong>
                         {(workerTier === 'junior' || workerTier === 'rookie') && (
-                          <span style={{ display: 'block', fontSize: '0.7rem', color: 'var(--sc-primary-accent, #536D57)', fontWeight: 600 }}>
+                          <span style={{ display: 'block', fontSize: '0.7rem', color: 'var(--primary, #1646D6)', fontWeight: 700 }}>
                             {w.skill}{w.area ? ` · ${w.area}` : ''}
                           </span>
                         )}
-                        <span style={{ display: 'block', fontSize: '0.7rem', color: 'var(--sc-text-secondary, #6B665C)', fontFamily: 'monospace' }}>{w.email}</span>
+                        <span style={{ display: 'block', fontSize: '0.7rem', color: 'var(--ink-2, #4E5F85)', fontFamily: 'monospace' }}>{w.email}</span>
                       </div>
-                      {active && <HiOutlineCheckCircle style={{ color: 'var(--sc-dark-accent, #1E40AF)', fontSize: '1.05rem' }} />}
+                      {active && <HiOutlineCheckCircle style={{ color: 'var(--primary, #1646D6)', fontSize: '1.08rem', flexShrink: 0 }} />}
                     </div>
                   );
                 })}
               </div>
 
-              <div style={{ marginTop: '14px', padding: '10px 12px', background: 'rgba(226, 232, 240, 0.45)', borderRadius: '10px', border: '1px solid var(--sc-surface-secondary, #E2E8F0)', fontSize: '0.75rem', color: 'var(--sc-text-main, #0F172A)' }}>
-                <strong>Golden Worker Rule</strong>: Zero platform commission on pass-throughs (parts, tolls, stairs carry) + instant UPI payouts.
+              <div style={{ marginTop: '14px' }}>
+                <AlertBanner
+                  tone="ok"
+                  title="Golden Worker Rule"
+                  message="Zero platform commission on pass-throughs (parts, tolls, stairs carry) + instant UPI payouts."
+                />
               </div>
             </div>
           )}
@@ -769,81 +715,63 @@ const LoginPage = () => {
           {role === 'admin' && (
             <div>
               <h2 className="auth-side-title">Administrator Command Center</h2>
-              <p style={{ fontSize: '0.82rem', color: 'var(--sc-text-secondary, #6B665C)', marginBottom: '16px' }}>
+              <p style={{ fontSize: '0.82rem', color: 'var(--ink-2, #4E5F85)', marginBottom: '16px' }}>
                 Full system oversight with role-based governance across all platform operations:
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <div style={{ padding: '12px', borderRadius: '12px', background: '#FFFFFF', border: '1px solid var(--sc-surface-secondary, #E2E8F0)' }}>
-                  <div style={{ fontWeight: 700, fontSize: '0.84rem', color: 'var(--sc-dark-accent, #1E40AF)', marginBottom: '2px' }}>
-                    1. Worker Verification Desk
+                {[
+                  { title: '1. Worker Verification Desk', desc: 'In-person interview logs, skill testing, and Rookie-to-Senior Pro badge promotions.', tone: 'inf' },
+                  { title: '2. Dynamic Pricing Engine', desc: '7 mathematical models with anti-tampering verification and 0% commission pass-through rules.', tone: 'tl' },
+                  { title: '3. Live Dispatch Oversight', desc: 'Real-time citywide tracking of assigned workers, routes, and OTP handoffs.', tone: 'ok' },
+                ].map((item) => (
+                  <div key={item.title} className="auth-role-card" style={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
+                    <IconTile icon={HiOutlineShieldCheck} tone={item.tone} />
+                    <div>
+                      <div className="auth-role-name" style={{ fontSize: '0.86rem' }}>{item.title}</div>
+                      <div className="auth-role-text">{item.desc}</div>
+                    </div>
                   </div>
-                  <div style={{ fontSize: '0.76rem', color: 'var(--sc-text-secondary, #6B665C)' }}>
-                    In-person interview logs, skill testing, and Rookie-to-Senior Pro badge promotions.
-                  </div>
-                </div>
-
-                <div style={{ padding: '12px', borderRadius: '12px', background: '#FFFFFF', border: '1px solid var(--sc-surface-secondary, #E2E8F0)' }}>
-                  <div style={{ fontWeight: 700, fontSize: '0.84rem', color: 'var(--sc-dark-accent, #1E40AF)', marginBottom: '2px' }}>
-                    2. Dynamic Pricing Engine
-                  </div>
-                  <div style={{ fontSize: '0.76rem', color: 'var(--sc-text-secondary, #6B665C)' }}>
-                    7 mathematical models with anti-tampering verification and 0% commission pass-through rules.
-                  </div>
-                </div>
-
-                <div style={{ padding: '12px', borderRadius: '12px', background: '#FFFFFF', border: '1px solid var(--sc-surface-secondary, #E2E8F0)' }}>
-                  <div style={{ fontWeight: 700, fontSize: '0.84rem', color: 'var(--sc-dark-accent, #1E40AF)', marginBottom: '2px' }}>
-                    3. Live Dispatch Oversight
-                  </div>
-                  <div style={{ fontSize: '0.76rem', color: 'var(--sc-text-secondary, #6B665C)' }}>
-                    Real-time citywide tracking of assigned workers, routes, and OTP handoffs.
-                  </div>
-                </div>
+                ))}
               </div>
 
-              <div style={{ marginTop: '16px', padding: '10px 12px', background: 'rgba(226, 232, 240, 0.45)', borderRadius: '10px', border: '1px solid var(--sc-surface-secondary, #E2E8F0)', fontSize: '0.75rem', color: 'var(--sc-text-main, #0F172A)' }}>
-                <strong>Admin Credentials</strong>: <code>admin2@gmail.com</code> / <code>Admin@123</code>
+              <div style={{ marginTop: '16px' }}>
+                <AlertBanner
+                  tone="inf"
+                  title="Admin Credentials"
+                  message="admin2@gmail.com / Admin@123"
+                />
               </div>
             </div>
           )}
 
           {role === 'b2b' && (
             <div>
-              <h2 className="auth-side-title">Society & B2B Partner Portal</h2>
-              <p style={{ fontSize: '0.82rem', color: 'var(--sc-text-secondary, #6B665C)', marginBottom: '16px' }}>
+              <h2 className="auth-side-title">Society &amp; B2B Partner Portal</h2>
+              <p style={{ fontSize: '0.82rem', color: 'var(--ink-2, #4E5F85)', marginBottom: '16px' }}>
                 Dedicated management portal for residential societies, commercial complexes, and enterprises:
               </p>
               <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-                <div style={{ padding: '12px', borderRadius: '12px', background: '#FFFFFF', border: '1px solid var(--sc-surface-secondary, #E2E8F0)' }}>
-                  <div style={{ fontWeight: 700, fontSize: '0.84rem', color: 'var(--sc-dark-accent, #1E40AF)', marginBottom: '2px' }}>
-                    1. Society AMC & Preventative Care
+                {[
+                  { title: '1. Society AMC & Preventative Care', desc: 'Annual maintenance contracts for water tanks, elevators, CCTV, and pest control.', tone: 'inf' },
+                  { title: '2. Security & Facility Staffing', desc: 'Deploy verified security guards, housekeeping, and facility attendants with digital attendance.', tone: 'vi' },
+                  { title: '3. Consolidated Billing & Invoices', desc: 'Monthly corporate billing with GST compliant invoicing and detailed work logs.', tone: 'ok' },
+                ].map((item) => (
+                  <div key={item.title} className="auth-role-card" style={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
+                    <IconTile icon={HiOutlineBuildingOffice2} tone={item.tone} />
+                    <div>
+                      <div className="auth-role-name" style={{ fontSize: '0.86rem' }}>{item.title}</div>
+                      <div className="auth-role-text">{item.desc}</div>
+                    </div>
                   </div>
-                  <div style={{ fontSize: '0.76rem', color: 'var(--sc-text-secondary, #6B665C)' }}>
-                    Annual maintenance contracts for water tanks, elevators, CCTV, and pest control.
-                  </div>
-                </div>
-
-                <div style={{ padding: '12px', borderRadius: '12px', background: '#FFFFFF', border: '1px solid var(--sc-surface-secondary, #E2E8F0)' }}>
-                  <div style={{ fontWeight: 700, fontSize: '0.84rem', color: 'var(--sc-dark-accent, #1E40AF)', marginBottom: '2px' }}>
-                    2. Security & Facility Staffing
-                  </div>
-                  <div style={{ fontSize: '0.76rem', color: 'var(--sc-text-secondary, #6B665C)' }}>
-                    Deploy verified security guards, housekeeping, and facility attendants with digital attendance.
-                  </div>
-                </div>
-
-                <div style={{ padding: '12px', borderRadius: '12px', background: '#FFFFFF', border: '1px solid var(--sc-surface-secondary, #E2E8F0)' }}>
-                  <div style={{ fontWeight: 700, fontSize: '0.84rem', color: 'var(--sc-dark-accent, #1E40AF)', marginBottom: '2px' }}>
-                    3. Consolidated Billing & Invoices
-                  </div>
-                  <div style={{ fontSize: '0.76rem', color: 'var(--sc-text-secondary, #6B665C)' }}>
-                    Monthly corporate billing with GST compliant invoicing and detailed work logs.
-                  </div>
-                </div>
+                ))}
               </div>
 
-              <div style={{ marginTop: '16px', padding: '10px 12px', background: 'rgba(226, 232, 240, 0.45)', borderRadius: '10px', border: '1px solid var(--sc-surface-secondary, #E2E8F0)', fontSize: '0.75rem', color: 'var(--sc-text-main, #0F172A)' }}>
-                <strong>B2B Credentials</strong>: <code>b2b@gmail.com</code> / <code>B2B@123</code>
+              <div style={{ marginTop: '16px' }}>
+                <AlertBanner
+                  tone="inf"
+                  title="B2B Credentials"
+                  message="b2b@gmail.com / B2B@123"
+                />
               </div>
             </div>
           )}

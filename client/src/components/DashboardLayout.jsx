@@ -6,7 +6,7 @@ import CallMeBackWidget from './CallMeBackWidget';
 import WorkerCallWidget from './WorkerCallWidget';
 import WorkerFastPopupOverlay from './WorkerFastPopupOverlay';
 import GlobalServiceSearch from './GlobalServiceSearch';
-import MobileSearchOverlay from './MobileSearchOverlay';
+import AiChatbotModal from './AiChatbotModal';
 import ErrorBoundary from './ErrorBoundary';
 import { getSession, roleHome } from '../utils/authSession.js';
 import './DashboardLayout.css';
@@ -28,12 +28,11 @@ const DashboardLayout = ({ panel }) => {
   const contentRef = useRef(null);
   const hamburgerBtnRef = useRef(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
-  const [isSearchOpen, setIsSearchOpen] = useState(false);
+  const [isAiChatOpen, setIsAiChatOpen] = useState(false);
 
-  // Reset scroll to top and close overlays/drawers on every route change
+  // Reset scroll to top and close drawer on every route change
   useEffect(() => {
     setIsDrawerOpen(false);
-    setIsSearchOpen(false);
     if (contentRef.current) {
       contentRef.current.scrollTop = 0;
     }
@@ -44,15 +43,15 @@ const DashboardLayout = ({ panel }) => {
     }
   }, [location.pathname]);
 
-  // Lock body scroll while drawer or mobile search overlay is open
+  // Lock body scroll while drawer is open
   useEffect(() => {
-    if (!isDrawerOpen && !isSearchOpen) return undefined;
+    if (!isDrawerOpen) return undefined;
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
     return () => {
       document.body.style.overflow = prevOverflow;
     };
-  }, [isDrawerOpen, isSearchOpen]);
+  }, [isDrawerOpen]);
 
   if (!session) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
@@ -107,7 +106,7 @@ const DashboardLayout = ({ panel }) => {
           isDrawerOpen={isDrawerOpen}
           onToggleDrawer={() => setIsDrawerOpen((prev) => !prev)}
           hamburgerBtnRef={hamburgerBtnRef}
-          onOpenSearch={() => setIsSearchOpen(true)}
+          onOpenAiChat={() => setIsAiChatOpen(true)}
         />
 
         {/* Content row: optional desktop category sidebar + page outlet */}
@@ -131,12 +130,14 @@ const DashboardLayout = ({ panel }) => {
       ) : (
         <PanelBottomNav panel={panel} onOpenMenu={() => setIsDrawerOpen((prev) => !prev)} />
       )}
-      {panel === 'customer' && (
-        <MobileSearchOverlay isOpen={isSearchOpen} onClose={() => setIsSearchOpen(false)} />
-      )}
       {panel === 'customer' && <CallMeBackWidget />}
       {panel === 'worker' && <WorkerCallWidget />}
       {panel === 'worker' && <WorkerFastPopupOverlay />}
+      <AiChatbotModal
+        isOpen={isAiChatOpen}
+        onClose={() => setIsAiChatOpen(false)}
+        panel={panel}
+      />
     </div>
   );
 };

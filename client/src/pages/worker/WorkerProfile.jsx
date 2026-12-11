@@ -182,30 +182,30 @@ const WorkerProfile = () => {
           <div style={{ fontSize: '0.86rem', fontWeight: 600 }}>
             <strong>Test Passed!</strong> Upload your real profile photo below to activate your Official ServeCircle Encrypted ID Card.
           </div>
-          <label htmlFor="worker-photo-upload" className="btn btn-primary btn-sm" style={{ cursor: 'pointer' }}>
+          <label htmlFor="worker-photo-upload" className="pb sz-s" style={{ cursor: 'pointer' }}>
             <HiOutlineCamera size={16} /> {photoBusy ? 'Uploading...' : 'Upload Photo Now'}
           </label>
         </div>
       )}
 
-      <div className="card" style={{ padding: '22px', maxWidth: '720px' }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '14px', marginBottom: '20px', paddingBottom: '16px', borderBottom: '1px solid #e2e8f0' }}>
+      <div className="gl gl-static" style={{ padding: '22px', maxWidth: '720px', borderRadius: '24px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: '14px', marginBottom: '20px', paddingBottom: '16px', borderBottom: '1px solid var(--gb2)' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
             {profile?.avatarUrl ? (
               <img
                 src={profile.avatarUrl}
                 alt={profile.fullName}
-                style={{ width: '64px', height: '64px', borderRadius: '16px', objectFit: 'cover', border: '2px solid #1E40AF', flexShrink: 0 }}
+                style={{ width: '64px', height: '64px', borderRadius: '18px', objectFit: 'cover', border: '2px solid var(--blue)', flexShrink: 0 }}
               />
             ) : (
-              <HiOutlineUserCircle size={56} style={{ color: '#1E40AF', flexShrink: 0 }} />
+              <HiOutlineUserCircle size={56} style={{ color: 'var(--blue)', flexShrink: 0 }} />
             )}
             <div>
-              <div style={{ fontWeight: 800, fontSize: '1.05rem' }}>{profile?.fullName}</div>
-              <div style={{ fontSize: '0.82rem', color: '#64748b' }}>
+              <div style={{ fontWeight: 700, fontSize: '1.05rem', color: 'var(--ink)' }}>{profile?.fullName}</div>
+              <div style={{ fontSize: '0.82rem', color: 'var(--sub)' }}>
                 {profile?.email} ·{' '}
                 {profile?.isApprovedWorker ? (
-                  <span style={{ color: '#16a34a', fontWeight: 700 }}>
+                  <span style={{ color: 'var(--ok)', fontWeight: 700 }}>
                     <HiOutlineCheckBadge style={{ verticalAlign: 'middle' }} /> Verified Worker
                   </span>
                 ) : (
@@ -213,7 +213,7 @@ const WorkerProfile = () => {
                 )}
               </div>
               {idCard?.eligible && idCard?.encryptedQrPayload && (
-                <div style={{ fontSize: '0.74rem', color: '#1d4ed8', fontWeight: 700, marginTop: '3px', display: 'flex', alignItems: 'center', gap: '4px' }}>
+                <div style={{ fontSize: '0.74rem', color: 'var(--blue)', fontWeight: 700, marginTop: '3px', display: 'flex', alignItems: 'center', gap: '4px' }}>
                   <HiOutlineLockClosed size={12} /> Encrypted ServeCircle ID Card Active
                 </div>
               )}
@@ -223,7 +223,7 @@ const WorkerProfile = () => {
           <div>
             <label
               htmlFor="worker-photo-upload"
-              className="btn btn-outline btn-sm"
+              className="sb gl sm sz-s"
               style={{ cursor: photoBusy ? 'wait' : 'pointer' }}
             >
               <HiOutlineCamera size={16} /> {photoBusy ? 'Saving Photo...' : profile?.avatarUrl ? 'Change Photo' : 'Add Profile Photo'}
