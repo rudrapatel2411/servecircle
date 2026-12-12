@@ -4,6 +4,7 @@ import cors from 'cors';
 import helmet from 'helmet';
 import { env } from './config/env.js';
 import { errorHandler } from './lib/errors.js';
+import { prisma } from './lib/prisma.js';
 import { authRouter } from './routes/authRoutes.js';
 import { catalogRouter } from './routes/catalogRoutes.js';
 import { workerRouter } from './routes/workerRoutes.js';
@@ -21,7 +22,7 @@ export function createApp() {
   app.use(helmet());
   app.use(
     cors({
-      origin: env.clientOrigin,
+      origin: env.allowedOrigins.length === 1 ? env.allowedOrigins[0] : env.allowedOrigins,
       credentials: true,
     })
   );
@@ -29,6 +30,25 @@ export function createApp() {
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'servecircle-api', timestamp: new Date().toISOString() });
+  });
+
+  app.get('/api/health/db', async (_req, res) => {
+    try {
+      await prisma.$queryRaw`SELECT 1`;
+      res.json({
+        ok: true,
+        service: 'servecircle-api',
+        db: 'connected',
+        timestamp: new Date().toISOString(),
+      });
+    } catch {
+      res.status(503).json({
+        ok: false,
+        service: 'servecircle-api',
+        db: 'unreachable',
+        timestamp: new Date().toISOString(),
+      });
+    }
   });
 
   app.use('/api/auth', authRouter);

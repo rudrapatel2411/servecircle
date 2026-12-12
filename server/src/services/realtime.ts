@@ -116,7 +116,7 @@ export async function getValidPendingWorkerRequests(workerProfileId: string) {
 export function initRealtimeServer(httpServer: HttpServer): SocketIOServer {
   const io = new SocketIOServer(httpServer, {
     cors: {
-      origin: env.clientOrigin,
+      origin: env.allowedOrigins.length === 1 ? env.allowedOrigins[0] : env.allowedOrigins,
       credentials: true,
     },
     path: '/socket.io',

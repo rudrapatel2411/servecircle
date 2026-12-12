@@ -580,3 +580,12 @@
 - **Verification**:
   - `npm --prefix client run build` (`vite build`, 719 modules): **passed (`exit code 0`)**.
   - Headless Chrome verification on `http://localhost:5173/login`: verified clicking `Customer`, `Worker`, `Admin`, `B2B` activates `.on` + single `.auth-role-pill-bg`, updates `.auth-kicker` and submit CTA, switches Worker Tier tabs (`Senior`/`Junior`/`Rookie`), produces `0` horizontal overflow at `360px` mobile and `1280px` desktop, and has `0` console/page errors.
+
+
+## Deployment Prep — `main`-Only Auto-Deploy & Supabase Keep-Alive
+- Added `GET /api/health/db` (`prisma.$queryRaw\`SELECT 1\`` returning `200 { ok: true, db: 'connected' }` or `503` on failure) in `server/src/app.ts`.
+- Added comma-separated `allowedOrigins` parsing in `server/src/config/env.ts` and applied it to Express CORS (`server/src/app.ts`) and Socket.IO CORS (`server/src/services/realtime.ts`).
+- Wired optional `VITE_API_URL` / `VITE_SOCKET_URL` in `client/src/utils/authSession.js` (`resolveApiUrl`) and `client/src/utils/realtimeClient.js` while keeping local relative `/api` & `/socket.io` Vite proxy behavior unchanged.
+- Added `client/vercel.json` (SPA rewrite + `git.deploymentEnabled`: only `main` deploys), `render.yaml` (`branch: main`, `autoDeploy: true`, Prisma generate/migrate/build), `.github/workflows/keep-alive.yml` (runs every 2 days using `secrets.KEEP_ALIVE_URL`), `client/.env.example`, and `server/.env.example`.
+- Verification: `npm --prefix server run build` (`tsc`) exited `0`; `npm --prefix client run build` (`vite build`, 719 modules) exited `0`.
+- Switched gitignored `server/.env` `DATABASE_URL` to the cloud Supabase PostgreSQL Session Pooler (keeping the local PostgreSQL URL commented out as fallback) and verified `npx prisma migrate status` (`6 migrations`, `Database schema is up to date!`) and `git status -s` (`server/.env` ignored).

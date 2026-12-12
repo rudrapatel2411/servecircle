@@ -222,7 +222,10 @@ export function connectRealtime() {
   disconnectRealtime();
 
   connectedToken = session.token;
-  socketInstance = io('/', {
+  const socketUrl = (import.meta.env?.VITE_SOCKET_URL || import.meta.env?.VITE_API_URL || '')
+    .trim()
+    .replace(/\/+$/, '');
+  socketInstance = io(socketUrl || '/', {
     path: '/socket.io',
     auth: { token: session.token },
     transports: ['websocket', 'polling'],
