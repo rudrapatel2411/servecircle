@@ -13,3 +13,5 @@ tools
 scratch
 *.pdf
 *.zip
+*PRIVATE*.md
+*.secret*
