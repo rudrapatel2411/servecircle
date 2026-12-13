@@ -86,12 +86,9 @@ const FoodKitchenHub = () => {
  }}>
  
  {/* Tiffin Meal Plan Builder */}
- <div style={{
- background: 'white',
- border: '1px solid var(--gray-200)',
+ <div className="gl gl-static" style={{
  borderRadius: '26px',
- padding: '28px',
- boxShadow: 'var(--sh-card)',
+ padding: '26px',
  display: 'flex',
  flexDirection: 'column',
  justifyContent: 'space-between'

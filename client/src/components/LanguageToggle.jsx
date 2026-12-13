@@ -41,12 +41,11 @@ const LanguageToggle = () => {
 
       {isOpen && (
         <div
-          className="gl gl-static"
+          className="gl gl-static sc-dropdown-surface"
           style={{
             position: 'absolute',
             top: 'calc(100% + 8px)',
             right: 0,
-            background: 'rgba(255, 255, 255, 0.94)',
             borderRadius: '22px',
             padding: '8px',
             minWidth: '148px',

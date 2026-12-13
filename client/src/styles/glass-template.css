@@ -128,6 +128,19 @@
   border: 1px solid rgba(255, 255, 255, .7);
 }
 
+/* Elevated opaque-frosted popovers & search suggestion surfaces (never bleed-through) */
+.sc-dropdown-surface,
+.sc-search-popover {
+  background: rgba(255, 255, 255, 0.97) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(165%) !important;
+  backdrop-filter: blur(22px) saturate(165%) !important;
+  border: 1px solid rgba(22, 70, 214, 0.14) !important;
+  box-shadow:
+    0 22px 48px -12px rgba(11, 30, 79, 0.24),
+    0 4px 12px rgba(11, 30, 79, 0.08),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95) !important;
+}
+
 /* Stagger Entrance (.in) */
 .in {
   opacity: 0;

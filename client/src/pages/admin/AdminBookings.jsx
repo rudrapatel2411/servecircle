@@ -318,8 +318,7 @@ const AdminBookings = () => {
                 }}
               />
             </div>
-            <div className="filter-group">
-              <HiOutlineFunnel />
+            <div className="filter-group" style={{ flexWrap: 'wrap' }}>
               <button
                 type="button"
                 className={emergencyOnly ? 'pb sos sz-s' : 'sb gl sm sz-s'}
@@ -329,7 +328,7 @@ const AdminBookings = () => {
                   setCurrentPage(1);
                 }}
               >
-                🚨 Emergency Only
+                <HiOutlineFunnel size={14} /> 🚨 Emergency Only
               </button>
               <select className="filter-select" value={modeFilter} onChange={(e) => setModeFilter(e.target.value)}>
                 <option value="ALL">All Modes</option>
@@ -349,7 +348,7 @@ const AdminBookings = () => {
           </div>
 
           <div className="admin-table-wrap">
-            <table className="data-table">
+            <table className="data-table sc-table-cards">
               <thead>
                 <tr>
                   <th>Code</th>
@@ -368,7 +367,7 @@ const AdminBookings = () => {
                   filteredBookings.slice((currentPage - 1) * pageSize, currentPage * pageSize).map((b) => (
                     <Fragment key={b.id}>
                       <tr className={expandedId === b.id ? 'row-expanded' : ''} style={b.isEmergency ? { background: '#fff5f5' } : undefined}>
-                        <td>
+                        <td data-label="Code">
                           <strong>{b.bookingCode}</strong>
                           {b.isEmergency && (
                             <div style={{ fontSize: '0.68rem', fontWeight: 800, color: '#dc2626' }}>
@@ -376,23 +375,23 @@ const AdminBookings = () => {
                             </div>
                           )}
                         </td>
-                        <td>
+                        <td data-label="Mode / Plan">
                           {b.bookingMode}
                           <div style={{ fontSize: '0.72rem', color: '#64748b' }}>
                             {b.subscriptionSnapshot?.planCode || 'FREE'}
                             {b.subscriptionSnapshot?.ultraFastUnlocked ? ' (Ultra FAST)' : ''}
                           </div>
                         </td>
-                        <td>
+                        <td data-label="Service">
                           <div>{b.service?.name}</div>
                           <small style={{ color: '#64748b' }}>{b.category?.name}</small>
                         </td>
-                        <td>{b.customer?.fullName}</td>
-                        <td>{b.assignedWorker?.user?.fullName || '—'}</td>
-                        <td><strong>₹{b.totalAmount}</strong></td>
-                        <td><span className="badge badge-primary">{b.status}</span></td>
-                        <td><span className="badge badge-warning">{b.paymentStatus}</span></td>
-                        <td>
+                        <td data-label="Customer">{b.customer?.fullName}</td>
+                        <td data-label="Worker">{b.assignedWorker?.user?.fullName || '—'}</td>
+                        <td data-label="Total"><strong>₹{b.totalAmount}</strong></td>
+                        <td data-label="Status"><span className="pl pill s-in">{b.status}</span></td>
+                        <td data-label="Payment"><span className={`pl pill ${b.paymentStatus === 'PAID' || b.paymentStatus === 'CASH_COLLECTED' ? 's-ok' : 's-wn'}`}>{b.paymentStatus}</span></td>
+                        <td data-label="Inspect">
                           <button type="button" className="btn-icon-sm" onClick={() => handleExpandBooking(b.id)}>
                             <HiOutlineEye />
                           </button>
@@ -637,7 +636,7 @@ const AdminBookings = () => {
             <SkeletonTable rows={5} columns={5} />
           ) : (
             <div style={{ overflowX: 'auto' }}>
-              <table className="data-table">
+              <table className="data-table sc-table-cards">
                 <thead>
                   <tr>
                     <th>Service</th>
@@ -656,13 +655,13 @@ const AdminBookings = () => {
 
                     return (
                       <tr key={svc.id}>
-                        <td>
+                        <td data-label="Service">
                           <strong>{svc.name}</strong>
                           <div style={{ fontSize: '0.72rem', color: '#64748b' }}>{svc.slug} · ₹{svc.basePrice}</div>
                         </td>
-                        <td>{svc.category?.name}</td>
-                        <td>{svc.defaultBookingMode}</td>
-                        <td>
+                        <td data-label="Category">{svc.category?.name}</td>
+                        <td data-label="Default">{svc.defaultBookingMode}</td>
+                        <td data-label="FAST">
                           <button
                             type="button"
                             className={`btn btn-sm ${svc.allowFast ? 'btn-primary' : 'btn-outline'}`}
@@ -675,7 +674,7 @@ const AdminBookings = () => {
                             {svc.allowFast ? 'Enabled' : 'Disabled'}
                           </button>
                         </td>
-                        <td>
+                        <td data-label="ADVANCE">
                           <button
                             type="button"
                             className={`btn btn-sm ${svc.allowAdvance ? 'btn-primary' : 'btn-outline'}`}
@@ -688,7 +687,7 @@ const AdminBookings = () => {
                             {svc.allowAdvance ? 'Enabled' : 'Disabled'}
                           </button>
                         </td>
-                        <td>
+                        <td data-label="Plan Override">
                           {ultraPlan && (
                             <button
                               type="button"
@@ -765,7 +764,7 @@ const AdminBookings = () => {
           <div className="card" style={{ padding: '20px' }}>
             <h3 style={{ marginTop: 0 }}>Demo Payments & Refunds</h3>
             <div className="sc-table-scroll">
-            <table className="data-table">
+            <table className="data-table sc-table-cards">
               <thead>
                 <tr>
                   <th>Reference</th>
@@ -779,12 +778,12 @@ const AdminBookings = () => {
               <tbody>
                 {payments.map((p) => (
                   <tr key={p.id}>
-                    <td><strong>{p.referenceCode}</strong></td>
-                    <td>{p.booking?.bookingCode}</td>
-                    <td>{p.method} · {p.purpose}</td>
-                    <td>₹{p.amount}</td>
-                    <td>{p.status}</td>
-                    <td>
+                    <td data-label="Reference"><strong>{p.referenceCode}</strong></td>
+                    <td data-label="Booking">{p.booking?.bookingCode}</td>
+                    <td data-label="Method">{p.method} · {p.purpose}</td>
+                    <td data-label="Amount">₹{p.amount}</td>
+                    <td data-label="Status"><span className={`pl pill ${p.status === 'SUCCEEDED' ? 's-ok' : 's-wn'}`}>{p.status}</span></td>
+                    <td data-label="Action">
                       {p.status === 'SUCCEEDED' && (
                         <button
                           type="button"
@@ -816,7 +815,7 @@ const AdminBookings = () => {
           <div className="card" style={{ padding: '20px' }}>
             <h3 style={{ marginTop: 0 }}>Booking Reviews Moderation</h3>
             <div className="sc-table-scroll">
-            <table className="data-table">
+            <table className="data-table sc-table-cards">
               <thead>
                 <tr>
                   <th>Booking</th>
@@ -829,11 +828,11 @@ const AdminBookings = () => {
               <tbody>
                 {reviews.map((r) => (
                   <tr key={r.id}>
-                    <td>{r.booking?.bookingCode}</td>
-                    <td>{r.customer?.fullName} → {r.workerProfile?.user?.fullName}</td>
-                    <td><strong>{r.rating} ★</strong></td>
-                    <td>{r.comment || '—'}</td>
-                    <td>
+                    <td data-label="Booking">{r.booking?.bookingCode}</td>
+                    <td data-label="Participants">{r.customer?.fullName} → {r.workerProfile?.user?.fullName}</td>
+                    <td data-label="Rating"><strong>{r.rating} ★</strong></td>
+                    <td data-label="Comment">{r.comment || '—'}</td>
+                    <td data-label="Moderation">
                       <button
                         type="button"
                         className="btn btn-outline btn-sm"

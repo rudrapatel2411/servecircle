@@ -1229,7 +1229,7 @@ const AdminTraining = () => {
                 </div>
               ) : (
                 <div className="ta-table-scroll">
-                  <table className="data-table">
+                  <table className="data-table sc-table-cards">
                     <thead>
                       <tr>
                         <th>Rookie</th>
@@ -1245,19 +1245,19 @@ const AdminTraining = () => {
                         const dayRec = (e.attendances || []).find((a) => String(a.attendanceDate).slice(0, 10) === selectedAttDate);
                         return (
                           <tr key={e.id}>
-                            <td>
+                            <td data-label="Rookie">
                               <div style={{ fontWeight: 700 }}>{e.workerProfile?.user?.fullName}</div>
                               <div style={{ fontSize: '0.74rem', color: '#64748b' }}>{e.enrollmentCode}</div>
                             </td>
-                            <td>
+                            <td data-label="Service & Slot">
                               <div style={{ fontWeight: 600 }}>{e.skill?.name}</div>
                               <div style={{ fontSize: '0.74rem', color: '#475569' }}>{e.centre?.name} · {e.dailyStartTime}–{e.dailyEndTime}</div>
                             </td>
-                            <td>
+                            <td data-label="Attendance">
                               <strong style={{ color: e.metrics?.attendanceMet ? '#16a34a' : '#dc2626' }}>{e.metrics?.attendancePct}%</strong>
                               <span style={{ fontSize: '0.74rem', color: '#64748b', marginLeft: '6px' }}>({e.metrics?.presentDays}P/{e.metrics?.absentDays}A)</span>
                             </td>
-                            <td>
+                            <td data-label="Status">
                               {dayRec ? (
                                 <span className={`pill ${dayRec.status === 'PRESENT' ? 's-ok' : dayRec.status === 'ABSENT' ? 's-bad' : 's-warn'}`}>
                                   {dayRec.status}
@@ -1266,8 +1266,8 @@ const AdminTraining = () => {
                                 <span style={{ fontSize: '0.78rem', color: '#94a3b8' }}>Not marked</span>
                               )}
                             </td>
-                            <td>
-                              <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap' }}>
+                            <td data-label="Quick Mark">
+                              <div style={{ display: 'flex', gap: '4px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
                                 {[
                                   { st: 'PRESENT', label: 'P' },
                                   { st: 'LATE', label: 'L' },
@@ -1287,7 +1287,7 @@ const AdminTraining = () => {
                                 ))}
                               </div>
                             </td>
-                            <td>
+                            <td data-label="Profile">
                               <button
                                 type="button"
                                 className="btn btn-outline btn-sm"
@@ -1389,7 +1389,7 @@ const AdminTraining = () => {
                   <input type="text" value={skillSearch} onChange={(e) => setSkillSearch(e.target.value)} placeholder="Search skill or category..." className="input-field" style={{ maxWidth: '260px' }} />
                 </div>
                 <div className="ta-table-scroll">
-                  <table className="data-table">
+                  <table className="data-table sc-table-cards">
                     <thead>
                       <tr>
                         <th>Category</th>
@@ -1405,9 +1405,9 @@ const AdminTraining = () => {
                         const isEdit = editingSkill === s.id;
                         return (
                           <tr key={s.id}>
-                            <td style={{ fontSize: '0.78rem', color: '#64748b' }}>{s.category?.name}</td>
-                            <td style={{ fontWeight: 700 }}>{s.name}</td>
-                            <td>
+                            <td data-label="Category" style={{ fontSize: '0.78rem', color: '#64748b' }}>{s.category?.name}</td>
+                            <td data-label="Skill" style={{ fontWeight: 700 }}>{s.name}</td>
+                            <td data-label="Status">
                               {isEdit ? (
                                 <select value={skillDraft.isTrainingAvailable ? 'YES' : 'NO'} onChange={(e) => setSkillDraft({ ...skillDraft, isTrainingAvailable: e.target.value === 'YES' })} className="input-field" style={{ padding: '4px 8px', minHeight: '32px' }}>
                                   <option value="YES">Training Available</option>
@@ -1419,21 +1419,21 @@ const AdminTraining = () => {
                                 <span className="pill s-bad" title={s.trainingUnavailableReason || ''}>No Training</span>
                               )}
                             </td>
-                            <td>
+                            <td data-label="Days">
                               {isEdit ? (
                                 <input type="number" min={0} max={120} disabled={!skillDraft.isTrainingAvailable} value={skillDraft.isTrainingAvailable ? skillDraft.trainingDays : 0} onChange={(e) => setSkillDraft({ ...skillDraft, trainingDays: Number(e.target.value) })} className="input-field" style={{ width: '76px', padding: '4px 8px', minHeight: '32px' }} />
                               ) : (
                                 <strong>{s.isTrainingAvailable ? `${s.trainingDays}d` : '—'}</strong>
                               )}
                             </td>
-                            <td>
+                            <td data-label="Min Attendance">
                               {isEdit ? (
                                 <input type="number" min={50} max={100} value={skillDraft.minAttendancePct} onChange={(e) => setSkillDraft({ ...skillDraft, minAttendancePct: Number(e.target.value) })} className="input-field" style={{ width: '76px', padding: '4px 8px', minHeight: '32px' }} />
                               ) : (
                                 `${s.minAttendancePct}%`
                               )}
                             </td>
-                            <td>
+                            <td data-label="Edit">
                               {isEdit ? (
                                 <div style={{ display: 'flex', gap: '6px' }}>
                                   <button type="button" className="btn btn-primary btn-sm" onClick={() => handleSaveSkillConfig(s.id)} disabled={submitting}>Save</button>

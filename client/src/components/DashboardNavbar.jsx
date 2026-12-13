@@ -22,6 +22,7 @@ import {
  HiOutlineChatBubbleLeftRight,
  HiOutlinePhone,
  HiCheckCircle,
+ HiOutlineCheckCircle,
  HiOutlineBriefcase,
  HiOutlineChartBar,
  HiOutlineDocumentText,
@@ -48,6 +49,22 @@ import {
 import { getSmartBrowserLocation } from '../utils/geolocationHelper';
 import { fetchAdminBookings, fetchCustomerBookings, fetchMySubscription } from '../utils/bookingApi';
 import './DashboardNavbar.css';
+
+export const GENERAL_SERVICES_ROUTES = [
+  '/customer/general-services',
+  '/customer/travel-commute',
+  '/customer/food-kitchen',
+  '/customer/pet-services',
+  '/customer/pet-care',
+  '/customer/health-wellness',
+  '/customer/society-management',
+  '/customer/society-life',
+  '/customer/relocation',
+  '/customer/relocation-hub',
+];
+
+export const isGeneralServicesPath = (pathname = '') =>
+  GENERAL_SERVICES_ROUTES.some((route) => pathname.startsWith(route));
 
 export const customerTopNavLinks = [
   {
@@ -88,25 +105,31 @@ export const customerTopNavLinks = [
   },
 ];
 
-export const CustomerBottomNav = () => (
-  <nav className="sc-bottom-nav" aria-label="Mobile bottom navigation">
-    {customerTopNavLinks.map((link) => (
-      <NavLink
-        key={link.path}
-        to={link.path}
-        end={link.end}
-        title={link.label}
-        aria-label={link.label}
-        className={({ isActive }) =>
-          `sc-bottom-nav-link${isActive ? ' sc-bottom-nav-link--active' : ''}${link.isEmergency ? ' sc-bottom-nav-link--emergency' : ''}`
-        }
-      >
-        <span className="sc-bottom-nav-icon">{link.icon}</span>
-        <span className="sc-bottom-nav-label">{link.shortLabel}</span>
-      </NavLink>
-    ))}
-  </nav>
-);
+export const CustomerBottomNav = () => {
+  const location = useLocation();
+  const inGeneralHub = isGeneralServicesPath(location.pathname);
+
+  return (
+    <nav className="sc-bottom-nav" aria-label="Mobile bottom navigation">
+      {customerTopNavLinks.map((link) => (
+        <NavLink
+          key={link.path}
+          to={link.path}
+          end={link.end}
+          title={link.label}
+          aria-label={link.label}
+          className={({ isActive }) => {
+            const active = isActive || (link.path === '/customer/general-services' && inGeneralHub);
+            return `sc-bottom-nav-link${active ? ' sc-bottom-nav-link--active' : ''}${link.isEmergency ? ' sc-bottom-nav-link--emergency' : ''}`;
+          }}
+        >
+          <span className="sc-bottom-nav-icon">{link.icon}</span>
+          <span className="sc-bottom-nav-label">{link.shortLabel}</span>
+        </NavLink>
+      ))}
+    </nav>
+  );
+};
 
 const panelBottomNavMap = {
   worker: [
@@ -716,9 +739,10 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
               end={link.end}
               title={link.label}
               aria-label={link.label}
-              className={({ isActive }) =>
-                `customer-top-nav-link${isActive ? ' customer-top-nav-link--active' : ''}${link.isEmergency ? ' customer-top-nav-link--emergency' : ''}`
-              }
+              className={({ isActive }) => {
+                const active = isActive || (link.path === '/customer/general-services' && isGeneralServicesPath(location.pathname));
+                return `customer-top-nav-link${active ? ' customer-top-nav-link--active' : ''}${link.isEmergency ? ' customer-top-nav-link--emergency' : ''}`;
+              }}
             >
               <span className="customer-top-nav-icon">{link.icon}</span>
               <span className="customer-top-nav-label">{link.label}</span>
@@ -822,7 +846,7 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
  width: '360px',
  maxHeight: '480px',
  overflowY: 'auto',
- background: 'rgba(255, 255, 255, 0.94)',
+ background: 'rgba(255, 255, 255, 0.97)',
  borderRadius: '26px',
  zIndex: 9998,
  }}
@@ -837,7 +861,7 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
  alignItems: 'center',
  position: 'sticky',
  top: 0,
- background: 'rgba(255, 255, 255, 0.96)',
+ background: 'rgba(255, 255, 255, 0.98)',
  borderRadius: '26px 26px 0 0',
  zIndex: 1,
  }}
@@ -1088,15 +1112,15 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
  className="dropdown-link"
  onClick={() => setIsProfileOpen(false)}
  >
- <HiOutlineShieldCheck className="dropdown-link-icon" style={{ color: 'var(--bl)' }} />
+ <HiOutlineHome className="dropdown-link-icon" style={{ color: 'var(--bl)' }} />
  <span>{t('customer.myHome')}</span>
  </Link>
 
-                        <Link
-                          to="/customer/bookings"
-                          className="dropdown-link"
-                          onClick={() => setIsProfileOpen(false)}
-                        >
+ <Link
+ to="/customer/bookings"
+ className="dropdown-link"
+ onClick={() => setIsProfileOpen(false)}
+ >
  <HiOutlineCalendarDays className="dropdown-link-icon" />
  <span>{t('customer.myBookings', 'Booking History')}</span>
  </Link>
@@ -1117,6 +1141,42 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
  >
  <HiOutlineStar className="dropdown-link-icon" />
  <span>{t('customer.subscriptions')}</span>
+ </Link>
+
+ <Link
+ to="/customer/homefixr"
+ className="dropdown-link"
+ onClick={() => setIsProfileOpen(false)}
+ >
+ <HiOutlineShieldCheck className="dropdown-link-icon" />
+ <span>HomeFixr Warranty</span>
+ </Link>
+
+ <Link
+ to="/customer/reviews"
+ className="dropdown-link"
+ onClick={() => setIsProfileOpen(false)}
+ >
+ <HiOutlineChatBubbleLeftRight className="dropdown-link-icon" />
+ <span>My Reviews</span>
+ </Link>
+
+ <Link
+ to="/customer/group-booking"
+ className="dropdown-link"
+ onClick={() => setIsProfileOpen(false)}
+ >
+ <HiOutlineUsers className="dropdown-link-icon" />
+ <span>Group Booking</span>
+ </Link>
+
+ <Link
+ to="/customer/trust-safety"
+ className="dropdown-link"
+ onClick={() => setIsProfileOpen(false)}
+ >
+ <HiOutlineCheckCircle className="dropdown-link-icon" style={{ color: 'var(--ok-tx)' }} />
+ <span>Trust &amp; Safety</span>
  </Link>
  </>
  )}

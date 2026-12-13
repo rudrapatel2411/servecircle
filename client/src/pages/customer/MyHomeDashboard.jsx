@@ -735,45 +735,45 @@ Doorstep Claim Helpline: 1800-SERVE-CIRCLE
 
  {/* Active Live Booking Doorstep Banner */}
  {activeBooking && (
- <div className="card animate-fade-in-up" style={{
- background: 'linear-gradient(90deg, var(--ink) 0%, var(--ink) 100%)',
- border: '1px solid var(--ink)',
- borderRadius: '16px',
- padding: '20px 24px',
+ <div className="gl gl-static animate-fade-in-up" style={{
+ background: 'linear-gradient(135deg, rgba(255, 255, 255, 0.92), rgba(235, 243, 255, 0.88))',
+ border: '1px solid rgba(22, 70, 214, 0.16)',
+ borderRadius: '22px',
+ padding: '18px 22px',
  marginBottom: '24px',
  display: 'flex',
  alignItems: 'center',
- gap: '20px',
+ gap: '16px',
  justifyContent: 'space-between',
  flexWrap: 'wrap',
- boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.25)'
+ boxShadow: '0 14px 30px -14px rgba(22, 70, 214, 0.24)'
  }}>
- <div style={{ display: 'flex', alignItems: 'center', gap: '16px' }}>
- <div style={{ width: '52px', height: '52px', borderRadius: '50%', background: 'rgba(59, 130, 246, 0.2)', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '2px solid var(--blue)', color: 'var(--blue-hi)', fontSize: '1.6rem' }}>
+ <div style={{ display: 'flex', alignItems: 'center', gap: '14px', minWidth: 0, flex: '1 1 260px' }}>
+ <div style={{ width: '48px', height: '48px', borderRadius: '50%', background: 'rgba(22, 70, 214, 0.1)', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '1.5px solid rgba(22, 70, 214, 0.25)', color: 'var(--blue)', fontSize: '1.45rem', flexShrink: 0 }}>
  <HiOutlineTruck />
  </div>
- <div>
- <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginBottom: '4px' }}>
- <span style={{ background: 'var(--blue)', color: 'white', fontSize: '0.65rem', padding: '2px 8px', borderRadius: '12px', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.5px' }}>
+ <div style={{ minWidth: 0 }}>
+ <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '4px' }}>
+ <span className="pl pill s-in">
  Live Doorstep Order
  </span>
- <span style={{ color: 'var(--ink-3)', fontSize: '0.8rem', fontWeight: 600 }}>{activeBooking.displayId || `#${activeBooking.id}`}</span>
- <span style={{ color: 'var(--status-success-text)', fontSize: '0.75rem', fontWeight: 700, display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
- <span style={{ width: '8px', height: '8px', borderRadius: '50%', background: 'var(--status-success-text)', display: 'inline-block' }} /> {activeBooking.status || 'In Progress'}
+ <span style={{ color: 'var(--ink-2)', fontSize: '0.8rem', fontWeight: 700 }}>{activeBooking.displayId || `#${activeBooking.id}`}</span>
+ <span className="pl pill s-ok">
+ {activeBooking.status || 'In Progress'}
  </span>
  </div>
- <h4 style={{ color: 'white', margin: 0, fontSize: '1.15rem', fontWeight: 800 }}>{activeBooking.serviceName}</h4>
- <p style={{ color: 'var(--glass-edge)', margin: '4px 0 0 0', fontSize: '0.85rem' }}>
- Assigned Expert: <strong style={{ color: 'white' }}>{activeBooking.workerName || 'Rajesh Kumar'}</strong> • Doorstep Start OTP: <strong style={{ color: 'var(--blue-hi)', letterSpacing: '2px', fontSize: '1.15rem', fontWeight: 900, background: 'rgba(56, 189, 248, 0.15)', padding: '2px 8px', borderRadius: '6px', border: '1px solid rgba(56, 189, 248, 0.3)' }}>{activeBooking.startOtp || '4821'}</strong>
+ <h4 style={{ color: 'var(--ink)', margin: 0, fontSize: '1.1rem', fontWeight: 800 }}>{activeBooking.serviceName}</h4>
+ <p style={{ color: 'var(--ink-2)', margin: '4px 0 0 0', fontSize: '0.84rem' }}>
+ Assigned Expert: <strong style={{ color: 'var(--ink)' }}>{activeBooking.workerName || 'Rajesh Kumar'}</strong> · Doorstep Start OTP: <strong style={{ color: 'var(--blue)', letterSpacing: '2px', fontSize: '1.05rem', fontWeight: 900, background: 'rgba(22, 70, 214, 0.1)', padding: '2px 8px', borderRadius: '8px', border: '1px solid rgba(22, 70, 214, 0.2)' }}>{activeBooking.startOtp || '4821'}</strong>
  </p>
  </div>
  </div>
 
-              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-                <Link to="/customer/services" className="btn btn-primary" style={{ padding: '8px 18px', fontSize: '0.85rem', fontWeight: 700, textDecoration: 'none' }}>
-                  Explore Services
-                </Link>
-              </div>
+ <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
+ <Link to="/customer/services" className="pb sz-s" style={{ textDecoration: 'none' }}>
+ Explore Services
+ </Link>
+ </div>
  </div>
  )}
 

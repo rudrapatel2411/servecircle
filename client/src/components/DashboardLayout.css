@@ -101,9 +101,9 @@
   }
 }
 
-/* Smooth Page & Content Transition */
+/* Smooth Page & Content Transition (opacity only — no transform so fixed children anchor to viewport) */
 .page-transition-wrapper {
-  animation: pageSmoothFadeSlide 0.24s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  animation: pageSmoothFadeSlide 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   width: 100%;
   min-width: 0;
   min-height: 100%;
@@ -113,12 +113,10 @@
 
 @keyframes pageSmoothFadeSlide {
   0% {
-    opacity: 0.65;
-    transform: translateY(6px);
+    opacity: 0.55;
   }
 
   100% {
     opacity: 1;
-    transform: none;
   }
 }

@@ -399,6 +399,17 @@ const EventsHub = () => {
  display: block !important;
  }
  }
+ @media (max-width: 639px) {
+ .mobile-sticky-footer {
+ bottom: calc(82px + env(safe-area-inset-bottom, 0px)) !important;
+ left: 10px !important;
+ right: 10px !important;
+ border-radius: 20px !important;
+ border: 1px solid rgba(22, 70, 214, 0.14) !important;
+ padding: 10px 14px !important;
+ box-shadow: 0 14px 32px rgba(11, 30, 79, 0.16) !important;
+ }
+ }
  @media print {
  /* Hide navigation, headers, and the left configurator panel */
  .page-header, .tabs-container, .left-panel, .mobile-sticky-footer, .print-hide {
@@ -1193,15 +1204,13 @@ const EventsHub = () => {
  {/* Click backdrop to close */}
  <div style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }} onClick={() => setShowMobileSummary(false)} />
  
- <div className="animate-slide-up" style={{
+ <div className="animate-slide-up sc-dropdown-surface" style={{
  width: '100%',
- background: 'var(--glass)',
  borderTopLeftRadius: '24px',
  borderTopRightRadius: '24px',
- padding: '24px 20px 36px 20px',
+ padding: '24px 20px calc(28px + var(--safe-bottom, 0px)) 20px',
  position: 'relative',
  zIndex: 10000,
- boxShadow: '0 -15px 30px rgba(0,0,0,0.15)',
  maxHeight: '85vh',
  overflowY: 'auto'
  }}>
@@ -1215,9 +1224,10 @@ const EventsHub = () => {
  <button 
  type="button" 
  onClick={() => setShowMobileSummary(false)}
- style={{ background: 'none', border: 'none', fontSize: '1.2rem', color: 'var(--gray-400)', cursor: 'pointer' }}
+ aria-label="Close summary"
+ style={{ background: 'rgba(22, 70, 214, 0.08)', border: 'none', borderRadius: '50%', width: '34px', height: '34px', display: 'inline-flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.2rem', color: 'var(--ink)', cursor: 'pointer' }}
  >
- 
+ <HiOutlineXMark />
  </button>
  </div>
 

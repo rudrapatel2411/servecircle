@@ -159,7 +159,7 @@ const BrowseServices = () => {
       }}
     >
       {/* ===== GLASS TEMPLATE SEARCH BAR (.fw.sk) ===== */}
-      <div style={{ position: 'relative', marginBottom: '26px' }}>
+      <div style={{ position: 'relative', marginBottom: '26px', zIndex: isSearchFocused ? 870 : 1 }}>
         <div className="fw sk" style={{ borderRadius: '9999px', paddingRight: '8px', height: '54px' }}>
           <HiOutlineMagnifyingGlass className="ti" style={{ color: 'var(--primary, #1646D6)', fontSize: '1.15rem' }} />
           <input
@@ -204,14 +204,14 @@ const BrowseServices = () => {
         {/* Popular Search Suggestions */}
         {isSearchFocused && !hasQuery && (
           <div
-            className="gl gl-static"
+            className="gl gl-static sc-search-popover"
             style={{
               position: 'absolute',
               top: 'calc(100% + 10px)',
               left: 0,
               right: 0,
               padding: '18px 20px',
-              zIndex: 100,
+              zIndex: 880,
               borderRadius: '24px',
             }}
           >
@@ -251,6 +251,22 @@ const BrowseServices = () => {
           </div>
         )}
       </div>
+
+      {/* Quick 1-Tap Popular Tags Strip (horizontal scroll on phone, clean wrap on desktop) */}
+      {!hasQuery && (
+        <div className="sc-chip-scroll" style={{ marginTop: '-12px', marginBottom: '22px' }}>
+          {SUGGESTION_CHIPS.map((text) => (
+            <button
+              key={text}
+              type="button"
+              className="chip gl sm"
+              onClick={() => setSearchQuery(text)}
+            >
+              {text}
+            </button>
+          ))}
+        </div>
+      )}
 
       {/* ===== LIVE SERVICE SEARCH RESULTS (SERVICES ONLY, NO CATEGORIES) ===== */}
       {hasQuery && (
@@ -436,6 +452,7 @@ const BrowseServices = () => {
           <span style={{ fontSize: '0.82rem', color: 'var(--blue)', fontWeight: 600 }}>Flat discounts applied</span>
         </div>
         <div
+          className="sc-combo-bundles-grid sc-mobile-hscroll"
           style={{
             display: 'grid',
             gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))',

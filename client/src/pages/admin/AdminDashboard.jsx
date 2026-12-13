@@ -197,7 +197,7 @@ const AdminDashboard = () => {
           <SkeletonTable rows={5} columns={5} />
         ) : (
           <div className="sc-table-scroll">
-            <table className="data-table">
+            <table className="data-table sc-table-cards">
             <thead>
               <tr>
                 <th>Code</th>
@@ -211,12 +211,12 @@ const AdminDashboard = () => {
             <tbody>
               {recentBookings.map((b) => (
                 <tr key={b.id}>
-                  <td><strong>{b.bookingCode}</strong></td>
-                  <td>{b.bookingMode}</td>
-                  <td>{b.service?.name}</td>
-                  <td>{b.customer?.fullName}</td>
-                  <td>{b.assignedWorker?.user?.fullName || 'Matching'}</td>
-                  <td><span className="badge badge-primary">{b.status}</span></td>
+                  <td data-label="Code"><strong>{b.bookingCode}</strong></td>
+                  <td data-label="Mode">{b.bookingMode}</td>
+                  <td data-label="Service">{b.service?.name}</td>
+                  <td data-label="Customer">{b.customer?.fullName}</td>
+                  <td data-label="Worker">{b.assignedWorker?.user?.fullName || 'Matching'}</td>
+                  <td data-label="Status"><span className="pl pill s-in">{b.status}</span></td>
                 </tr>
               ))}
               {recentBookings.length === 0 && (

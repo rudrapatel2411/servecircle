@@ -393,7 +393,7 @@ const WorkerEarnings = () => {
  <div className="dash-section">
  <h3 className="dash-section-title">Monthly Performance</h3>
  <div className="sc-table-scroll">
- <table className="data-table">
+ <table className="data-table sc-table-cards">
  <thead>
  <tr>
  <th>Month</th>
@@ -404,9 +404,9 @@ const WorkerEarnings = () => {
  <tbody>
  {monthlyRows.map((row) => (
  <tr key={row.month}>
- <td>{row.month}</td>
- <td>{row.count}</td>
- <td>{formatInr(row.amount)}</td>
+ <td data-label="Month">{row.month}</td>
+ <td data-label="Completed Jobs">{row.count}</td>
+ <td data-label="Total Amount">{formatInr(row.amount)}</td>
  </tr>
  ))}
  </tbody>
@@ -419,7 +419,7 @@ const WorkerEarnings = () => {
  <div className="dash-section">
  <h3 className="dash-section-title">Recent Completed Jobs</h3>
  <div className="sc-table-scroll">
- <table className="data-table">
+ <table className="data-table sc-table-cards">
  <thead>
  <tr>
  <th>Booking</th>
@@ -432,12 +432,12 @@ const WorkerEarnings = () => {
  <tbody>
           {completedJobs.slice(0, 8).map((job) => (
             <tr key={job._id || job.id}>
-              <td>{job.bookingId}</td>
-              <td>{job.service}</td>
-              <td>{formatDate(job.scheduledDate)}</td>
-              <td><HiOutlineCurrencyRupee style={{ verticalAlign: 'middle' }} /> {formatInr(job.amount)}</td>
-              <td>
-                <span className={`badge ${job.paymentStatus === 'PAID' ? 'badge-success' : 'badge-warning'}`}>
+              <td data-label="Booking">{job.bookingId}</td>
+              <td data-label="Service">{job.service}</td>
+              <td data-label="Date">{formatDate(job.scheduledDate)}</td>
+              <td data-label="Amount"><HiOutlineCurrencyRupee style={{ verticalAlign: 'middle' }} /> {formatInr(job.amount)}</td>
+              <td data-label="Payment">
+                <span className={`pl pill ${job.paymentStatus === 'PAID' || job.paymentStatus === 'CASH_COLLECTED' ? 's-ok' : 's-wn'}`}>
                   {job.paymentStatus}
                 </span>
               </td>

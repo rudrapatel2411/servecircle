@@ -496,7 +496,7 @@ const EmergencyHub = () => {
               </div>
 
               {searchResults.length > 0 && (
-                <div className="gl gl-static" style={{ maxHeight: '110px', overflowY: 'auto', borderRadius: '14px' }}>
+                <div className="gl gl-static sc-search-popover" style={{ maxHeight: '140px', overflowY: 'auto', borderRadius: '14px', padding: '4px', zIndex: 870 }}>
                   {searchResults.map((sr, i) => (
                     <button
                       key={i}

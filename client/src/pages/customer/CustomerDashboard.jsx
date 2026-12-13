@@ -47,7 +47,12 @@ const CATEGORY_IMAGES = {
 };
 
 const DEFAULT_CAT_IMAGE = '/ac-repair-uploaded.png';
-const CATEGORIES_PER_PAGE = 12;
+const getCategoriesPerPage = () => {
+  if (typeof window === 'undefined') return 12;
+  if (window.innerWidth <= 639) return 6;
+  if (window.innerWidth <= 899) return 9;
+  return 12;
+};
 
 const CustomerDashboard = () => {
   const { t } = useTranslation();
@@ -57,7 +62,14 @@ const CustomerDashboard = () => {
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [selectedCategorySlug, setSelectedCategorySlug] = useState(null);
   const [catPage, setCatPage] = useState(1);
+  const [categoriesPerPage, setCategoriesPerPage] = useState(getCategoriesPerPage);
   const servicesDrawerRef = useRef(null);
+
+  useEffect(() => {
+    const onResize = () => setCategoriesPerPage(getCategoriesPerPage());
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
 
   const loadDashboardData = () => {
     fetchCustomerBookings().then(setRealBookings).catch(() => {});
@@ -129,7 +141,7 @@ const CustomerDashboard = () => {
           slug: cat.slug,
           name: cat.name,
           sortOrder: cat.sortOrder ?? 99,
-          img: CATEGORY_IMAGES[cat.slug] || DEFAULT_CAT_IMAGE,
+          img: CATEGORY_IMAGES[cat.slug] || getServiceImage(svc, DEFAULT_CAT_IMAGE),
           services: [],
           minPrice: svc.basePrice ?? 299,
         });
@@ -148,12 +160,12 @@ const CustomerDashboard = () => {
     [categories, selectedCategorySlug]
   );
 
-  const totalCatPages = Math.max(1, Math.ceil(categories.length / CATEGORIES_PER_PAGE));
+  const totalCatPages = Math.max(1, Math.ceil(categories.length / categoriesPerPage));
   const safeCatPage = Math.min(catPage, totalCatPages);
   const pagedCategories = useMemo(() => {
-    const start = (safeCatPage - 1) * CATEGORIES_PER_PAGE;
-    return categories.slice(start, start + CATEGORIES_PER_PAGE);
-  }, [categories, safeCatPage]);
+    const start = (safeCatPage - 1) * categoriesPerPage;
+    return categories.slice(start, start + categoriesPerPage);
+  }, [categories, safeCatPage, categoriesPerPage]);
 
   const handleSelectCategory = (slug) => {
     setSelectedCategorySlug((prev) => {
@@ -748,8 +760,8 @@ const CustomerDashboard = () => {
                 }}
               >
                 <span style={{ fontSize: '0.8rem', color: 'var(--ink2)', fontWeight: 600 }}>
-                  Showing {(safeCatPage - 1) * CATEGORIES_PER_PAGE + 1}–
-                  {Math.min(safeCatPage * CATEGORIES_PER_PAGE, categories.length)} of {categories.length} categories
+                  Showing {(safeCatPage - 1) * categoriesPerPage + 1}–
+                  {Math.min(safeCatPage * categoriesPerPage, categories.length)} of {categories.length} categories
                 </span>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexWrap: 'wrap' }}>
                   <button

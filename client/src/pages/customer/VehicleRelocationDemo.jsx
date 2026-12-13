@@ -53,7 +53,7 @@ const VehicleRelocationDemo = () => {
  };
 
  return (
- <div className="page-content" style={{ minHeight: '92vh', background: 'var(--gray-50)', paddingBottom: '100px' }}>
+ <div className="page-content" style={{ minHeight: '92vh', paddingBottom: '150px' }}>
  
  {/* Header */}
  <div style={{ background: 'linear-gradient(135deg, var(--status-info-tint) 0%, var(--status-info-tint) 100%)', padding: '40px 24px', borderRadius: '0 0 24px 24px', marginBottom: '24px', borderBottom: '1px solid var(--status-info-ring)' }}>
@@ -195,7 +195,7 @@ const VehicleRelocationDemo = () => {
  </div>
 
  {/* Footer Navigation */}
- <div style={{ position: 'fixed', bottom: 0, left: 0, right: 0, background: 'rgba(255, 255, 255, 0.85)', backdropFilter: 'blur(18px)', padding: '16px', borderTop: '1px solid rgba(22, 70, 214, 0.08)', display: 'flex', justifyContent: 'center', zIndex: 10 }}>
+ <div className="sc-flow-footer">
  <div style={{ maxWidth: '800px', width: '100%', display: 'flex', flexDirection: 'column' }}>
  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
  <button className="btn" onClick={() => step === 1 ? navigate(-1) : setStep(1)} style={{ padding: '12px 24px', fontWeight: 800, color: 'var(--gray-600)' }}>

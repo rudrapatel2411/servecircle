@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
-import DashboardNavbar, { CustomerBottomNav, PanelBottomNav } from './DashboardNavbar';
+import DashboardNavbar, { CustomerBottomNav, PanelBottomNav, isGeneralServicesPath } from './DashboardNavbar';
 import CallMeBackWidget from './CallMeBackWidget';
 import WorkerCallWidget from './WorkerCallWidget';
 import WorkerFastPopupOverlay from './WorkerFastPopupOverlay';
@@ -10,17 +10,6 @@ import AiChatbotModal from './AiChatbotModal';
 import ErrorBoundary from './ErrorBoundary';
 import { getSession, roleHome } from '../utils/authSession.js';
 import './DashboardLayout.css';
-
-/* Routes where the General Services category sidebar should appear on desktop/laptop */
-const GENERAL_SERVICES_ROUTES = [
-  '/customer/general-services',
-  '/customer/travel-commute',
-  '/customer/food-kitchen',
-  '/customer/pet-services',
-  '/customer/health-wellness',
-  '/customer/society-management',
-  '/customer/relocation',
-];
 
 const DashboardLayout = ({ panel }) => {
   const location = useLocation();
@@ -61,15 +50,14 @@ const DashboardLayout = ({ panel }) => {
     return <Navigate to={roleHome[session.user.role] || '/login'} replace />;
   }
 
-  // Show the inline category sidebar on desktop/laptop + General Services routes
+  // Show the category sidebar ONLY on General Services / hub routes (desktop inline + phone/tablet drawer)
   const isGeneralServicesRoute =
-    panel === 'customer' &&
-    GENERAL_SERVICES_ROUTES.some((route) => location.pathname.startsWith(route));
+    panel === 'customer' && isGeneralServicesPath(location.pathname);
 
-  // Non-customer panels always show the standard persistent sidebar on >=1024px (and 76px Rail on tablet 640-1023px)
+  // Non-customer panels always show the persistent sidebar (rail on tablet, drawer on phone)
   const showStandardSidebar = panel !== 'customer';
-  // Allow mobile/tablet drawer button on all panels & customer routes (CSS hides hamburger on >=1024px)
-  const hasSidebar = true;
+  // Show hamburger drawer button ONLY on routes that actually have a sidebar
+  const hasSidebar = showStandardSidebar || isGeneralServicesRoute;
 
   return (
     <div
@@ -87,8 +75,8 @@ const DashboardLayout = ({ panel }) => {
         />
       )}
 
-      {/* Off-canvas navigation drawer for Customer panel across all customer routes on <1024px */}
-      {panel === 'customer' && (
+      {/* Off-canvas navigation drawer ONLY when Customer is inside a General Services sidebar route on <1024px */}
+      {isGeneralServicesRoute && (
         <Sidebar
           panel="customer"
           drawerOnly={true}
