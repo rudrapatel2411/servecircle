@@ -2,8 +2,6 @@ import { useEffect, useRef, useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import DashboardNavbar, { CustomerBottomNav, PanelBottomNav, isGeneralServicesPath } from './DashboardNavbar';
-import CallMeBackWidget from './CallMeBackWidget';
-import WorkerCallWidget from './WorkerCallWidget';
 import WorkerFastPopupOverlay from './WorkerFastPopupOverlay';
 import GlobalServiceSearch from './GlobalServiceSearch';
 import AiChatbotModal from './AiChatbotModal';
@@ -18,6 +16,22 @@ const DashboardLayout = ({ panel }) => {
   const hamburgerBtnRef = useRef(null);
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [isAiChatOpen, setIsAiChatOpen] = useState(false);
+  const [aiLaunchMeta, setAiLaunchMeta] = useState(null);
+
+  // Customer-only global trigger so customer pages (e.g. BrowseServices) can open the AI assistant
+  useEffect(() => {
+    if (panel !== 'customer') return undefined;
+    const handleOpenAi = (e) => {
+      setAiLaunchMeta({
+        nonce: Date.now(),
+        openPhoto: Boolean(e?.detail?.openPhoto),
+        prompt: typeof e?.detail?.prompt === 'string' ? e.detail.prompt : '',
+      });
+      setIsAiChatOpen(true);
+    };
+    window.addEventListener('servecircle:open-ai-chat', handleOpenAi);
+    return () => window.removeEventListener('servecircle:open-ai-chat', handleOpenAi);
+  }, [panel]);
 
   // Reset scroll to top and close drawer on every route change
   useEffect(() => {
@@ -94,7 +108,7 @@ const DashboardLayout = ({ panel }) => {
           isDrawerOpen={isDrawerOpen}
           onToggleDrawer={() => setIsDrawerOpen((prev) => !prev)}
           hamburgerBtnRef={hamburgerBtnRef}
-          onOpenAiChat={() => setIsAiChatOpen(true)}
+          onOpenAiChat={panel === 'customer' ? () => setIsAiChatOpen(true) : undefined}
         />
 
         {/* Content row: optional desktop category sidebar + page outlet */}
@@ -118,14 +132,18 @@ const DashboardLayout = ({ panel }) => {
       ) : (
         <PanelBottomNav panel={panel} onOpenMenu={() => setIsDrawerOpen((prev) => !prev)} />
       )}
-      {panel === 'customer' && <CallMeBackWidget />}
-      {panel === 'worker' && <WorkerCallWidget />}
       {panel === 'worker' && <WorkerFastPopupOverlay />}
-      <AiChatbotModal
-        isOpen={isAiChatOpen}
-        onClose={() => setIsAiChatOpen(false)}
-        panel={panel}
-      />
+      {panel === 'customer' && (
+        <AiChatbotModal
+          isOpen={isAiChatOpen}
+          onClose={() => {
+            setIsAiChatOpen(false);
+            setAiLaunchMeta(null);
+          }}
+          panel="customer"
+          launchMeta={aiLaunchMeta}
+        />
+      )}
     </div>
   );
 };

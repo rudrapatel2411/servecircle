@@ -143,6 +143,22 @@ const ServiceBookingPage = () => {
     loadServiceAndEligibility(selectedSlug, serviceTier, 0);
   }, [selectedSlug, serviceTier]);
 
+  // Keep booking state synchronized if user clicks another service link from AI assistant while on /customer/book
+  useEffect(() => {
+    const paramSlug = searchParams.get('serviceId') || searchParams.get('service');
+    const paramTier = searchParams.get('tier');
+    const paramProblem = searchParams.get('problem');
+    if (paramSlug && paramSlug !== selectedSlug) {
+      setSelectedSlug(paramSlug);
+    }
+    if (paramTier === 'premium' || paramTier === 'standard') {
+      if (paramTier !== serviceTier) setServiceTier(paramTier);
+    }
+    if (typeof paramProblem === 'string' && paramProblem.trim()) {
+      setProblemDescription(paramProblem.trim());
+    }
+  }, [searchParams]);
+
   useEffect(() => {
     if (!createdBooking?.id) return undefined;
     const unsub1 = subscribeRealtimeEvent('booking:matching_stage', (payload) => {
@@ -418,19 +434,18 @@ const ServiceBookingPage = () => {
           )}
 
           {createdBooking.status === 'AWAITING_PAYMENT' && (
-            <div className="gl gl-static al vi" style={{ padding: '18px', borderRadius: '20px', display: 'block' }}>
-              <h4 style={{ margin: '0 0 10px 0', color: '#4C1D95' }}>
-                Worker Accepted! Complete Demo Advance Deposit (₹{createdBooking.depositRequired}) to Confirm
-              </h4>
-              <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
-                <select className="input-field" style={{ maxWidth: '210px' }} value={payOutcome} onChange={(e) => setPayOutcome(e.target.value)}>
-                  <option value="SUCCESS">Demo Outcome: PASS</option>
-                  <option value="FAIL">Demo Outcome: FAIL (Guard Test)</option>
-                </select>
-                <button type="button" className="pb sz-s" disabled={actionBusy} onClick={handleDemoAdvancePay}>
-                  Pay ₹{createdBooking.depositRequired} (Demo Online)
-                </button>
+            <div className="gl gl-static al vi" style={{ padding: '16px', borderRadius: '20px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+              <div>
+                <h4 style={{ margin: '0 0 4px 0', color: '#4C1D95' }}>
+                  Slot Accepted — Pay Advance Deposit (₹{createdBooking.depositRequired})
+                </h4>
+                <p style={{ margin: 0, fontSize: '0.82rem', color: 'var(--ink-2)' }}>
+                  Complete payment to confirm your booking and unlock specialist contact.
+                </p>
               </div>
+              <Link to={`/customer/pay/${createdBooking.id}`} className="pb sz-s" style={{ textDecoration: 'none' }}>
+                Proceed to Pay ₹{createdBooking.depositRequired} →
+              </Link>
             </div>
           )}
 
@@ -513,7 +528,7 @@ const ServiceBookingPage = () => {
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
             <StatusPill tone="inf" label={`Active Plan: ${plan.name} (${plan.code})`} />
             <Link to="/customer/subscriptions" style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--primary, #1646D6)' }}>
-              Change Demo Plan →
+              Change Plan →
             </Link>
           </div>
         )}
@@ -539,14 +554,14 @@ const ServiceBookingPage = () => {
       ) : evalError ? (
         <AlertBanner tone="er" message={evalError} />
       ) : (
-        <form onSubmit={handleCreateBooking} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(340px, 100%), 1fr))', gap: '24px', alignItems: 'start' }}>
+        <form onSubmit={handleCreateBooking} style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(300px, 100%), 1fr))', gap: '20px', alignItems: 'start', width: '100%' }}>
           {/* LEFT COLUMN: Service Selection, Requirements & Compulsory Address */}
-          <div className="gl gl-static" style={{ padding: '24px', borderRadius: '26px', display: 'flex', flexDirection: 'column', gap: '18px' }}>
+          <div className="gl gl-static" style={{ padding: '20px', borderRadius: '24px', display: 'flex', flexDirection: 'column', gap: '16px', minWidth: 0, maxWidth: '100%' }}>
             {!isEmergencyMode ? (
               <>
                 <div>
                   <label style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--ink-3)', textTransform: 'uppercase' }}>
-                    Canonical Catalog Service (19 Categories)
+                    <span className="pill s-info" style={{ fontSize: '0.72rem' }}>Verified Service</span>
                   </label>
                   <select
                     className="input-field"
@@ -561,9 +576,8 @@ const ServiceBookingPage = () => {
                     ))}
                   </select>
                   {serviceDetail && (
-                    <p style={{ margin: '8px 0 0 0', fontSize: '0.84rem', color: 'var(--ink-2)' }}>
-                      Skill Matched: <strong>{serviceDetail.requiredSkill?.name}</strong> · Default Mode:{' '}
-                      <strong>{serviceDetail.defaultBookingMode}</strong> · Est. {serviceDetail.estimatedDurationMin} min
+                    <p style={{ margin: '6px 0 0 0', fontSize: '0.82rem', color: 'var(--ink-2)' }}>
+                      Est. {serviceDetail.estimatedDurationMin} min · Verified {serviceDetail.requiredSkill?.name || 'specialist'}
                     </p>
                   )}
                 </div>
@@ -627,12 +641,6 @@ const ServiceBookingPage = () => {
                       </div>
                     ))}
                   </div>
-                  {workflowSteps.length > 0 && (
-                    <div style={{ marginTop: '12px', fontSize: '0.76rem', color: 'var(--ink-3)' }}>
-                      Execution Steps: {workflowSteps.map((s) => s.label).join(' → ')}
-                      {serviceDetail?.workflowConfig?.requiresBeforePhoto ? ' · Before & After Photo Required' : ''}
-                    </div>
-                  )}
                 </div>
               </>
             ) : (
@@ -671,7 +679,7 @@ const ServiceBookingPage = () => {
           </div>
 
           {/* RIGHT COLUMN: Mode Rules, Pricing Breakdown & Confirm */}
-          <div className="gl gl-static" style={{ padding: '24px', borderRadius: '26px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+          <div className="gl gl-static" style={{ padding: '20px', borderRadius: '24px', display: 'flex', flexDirection: 'column', gap: '14px', minWidth: 0, maxWidth: '100%' }}>
             <h3 style={{ margin: 0, fontSize: '1.15rem', fontWeight: 800, color: 'var(--navy, #0B1E4F)' }}>
               {isEmergencyMode ? 'Emergency Direct Dispatch Summary' : 'Booking Mode & Plan Benefits'}
             </h3>
@@ -714,7 +722,7 @@ const ServiceBookingPage = () => {
                     </div>
                     <p style={{ margin: '6px 0 0 0', fontSize: '0.8rem', color: 'var(--ink-2, #4E5F85)' }}>
                       {entitlement?.allowFast
-                        ? 'Searches online Senior specialists in progressive radius (4 km → 8 km → 15 km max). Confirms upon worker acceptance.'
+                        ? 'Matches nearest online specialist right away.'
                         : entitlement?.fastDeniedReason}
                     </p>
                   </button>
@@ -740,7 +748,7 @@ const ServiceBookingPage = () => {
                     </div>
                     <p style={{ margin: '6px 0 0 0', fontSize: '0.8rem', color: 'var(--ink-2, #4E5F85)' }}>
                       {entitlement?.allowAdvance
-                        ? 'Pick a future slot. Specialist accepts first, then you complete the Demo confirmation payment.'
+                        ? 'Pick a future slot. Pay deposit once specialist confirms.'
                         : entitlement?.advanceDeniedReason}
                     </p>
                   </button>
@@ -760,96 +768,66 @@ const ServiceBookingPage = () => {
                   </div>
                 )}
 
-                <div>
-                  <label style={{ fontSize: '0.82rem', fontWeight: 700, display: 'block', marginBottom: '6px' }}>
-                    Worker Level Preference
-                  </label>
-                  <select
-                    className="input-field"
-                    disabled={!entitlement?.allowSeniorPreference}
-                    value={preferredLevel}
-                    onChange={(e) => setPreferredLevel(e.target.value)}
-                  >
-                    <option value="">Any Eligible Senior Specialist</option>
-                    <option value="SENIOR">Priority Senior Specialist Only</option>
-                  </select>
-                </div>
+                {entitlement?.allowSeniorPreference && (
+                  <div>
+                    <label style={{ fontSize: '0.82rem', fontWeight: 700, display: 'block', marginBottom: '6px' }}>
+                      Worker Level Preference
+                    </label>
+                    <select
+                      className="input-field"
+                      value={preferredLevel}
+                      onChange={(e) => setPreferredLevel(e.target.value)}
+                    >
+                      <option value="">Any Eligible Senior Specialist</option>
+                      <option value="SENIOR">Priority Senior Specialist Only</option>
+                    </select>
+                  </div>
+                )}
               </>
             )}
 
-            <div>
-              <label style={{ fontSize: '0.82rem', fontWeight: 700, display: 'block', marginBottom: '6px' }}>
-                Payment Mode (Wallet Balance: ₹{walletInfo.balance})
-              </label>
-              <div className="sc-pay-modes">
-                {[
-                  { id: 'WALLET_DEMO', label: 'Wallet' },
-                  { id: 'UPI_DEMO', label: 'UPI' },
-                  { id: 'CARD_DEMO', label: 'Card' },
-                  { id: 'CASH_DEMO', label: 'Cash' },
-                ].map((pm) => {
-                  const active = preferredPaymentMode === pm.id;
-                  return (
-                    <button
-                      key={pm.id}
-                      type="button"
-                      onClick={() => setPreferredPaymentMode(pm.id)}
-                      className={`chip gl sm ${active ? 'active' : ''}`}
-                      style={{ justifyContent: 'center' }}
-                    >
-                      {pm.label}
-                    </button>
-                  );
-                })}
+            {bookingMode === 'ADVANCE' ? (
+              <div>
+                <label style={{ fontSize: '0.82rem', fontWeight: 700, display: 'block', marginBottom: '6px' }}>
+                  Advance Confirmation Payment Mode (Wallet: ₹{walletInfo.balance})
+                </label>
+                <div className="sc-pay-modes">
+                  {[
+                    { id: 'WALLET_DEMO', label: 'Wallet' },
+                    { id: 'UPI_DEMO', label: 'UPI' },
+                    { id: 'CARD_DEMO', label: 'Card' },
+                  ].map((pm) => {
+                    const active = preferredPaymentMode === pm.id;
+                    return (
+                      <button
+                        key={pm.id}
+                        type="button"
+                        onClick={() => setPreferredPaymentMode(pm.id)}
+                        className={`chip gl sm ${active ? 'active' : ''}`}
+                        style={{ justifyContent: 'center' }}
+                      >
+                        {pm.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-            </div>
+            ) : (
+              <div style={{ padding: '10px 12px', borderRadius: '12px', background: '#f8fafc', border: '1px solid #e2e8f0', fontSize: '0.78rem', color: '#475569', lineHeight: 1.45 }}>
+                <strong style={{ color: '#0f172a', display: 'block', marginBottom: '2px' }}>Pay after service completion</strong>
+                ₹199 visiting fee applies only if cancelled after specialist arrival or inspection quote is declined. Final bill may update if you approve extra parts or labour.
+              </div>
+            )}
 
             {walletInfo.pendingDue > 0 && (
               <AlertBanner
                 tone="er"
                 title={`Pending Visiting Fee Due: ₹${walletInfo.pendingDue}`}
-                message="Settle your pending visiting fee before creating a new booking."
+                message="Clear your pending visiting fee to book another service."
                 action={
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                    <button
-                      type="button"
-                      className="pb sz-s"
-                      disabled={actionBusy}
-                      onClick={async () => {
-                        setActionBusy(true);
-                        try {
-                          const w = await settleWalletDue('UPI_DEMO');
-                          setWalletInfo({ balance: w.balance, pendingDue: w.pendingDue });
-                          setSubmitError('');
-                        } catch (err) {
-                          setSubmitError(err.message);
-                        } finally {
-                          setActionBusy(false);
-                        }
-                      }}
-                    >
-                      Pay ₹{walletInfo.pendingDue} via UPI
-                    </button>
-                    <button
-                      type="button"
-                      className="sb gl sm sz-s"
-                      disabled={actionBusy}
-                      onClick={async () => {
-                        setActionBusy(true);
-                        try {
-                          const w = await settleWalletDue('CARD_DEMO');
-                          setWalletInfo({ balance: w.balance, pendingDue: w.pendingDue });
-                          setSubmitError('');
-                        } catch (err) {
-                          setSubmitError(err.message);
-                        } finally {
-                          setActionBusy(false);
-                        }
-                      }}
-                    >
-                      Pay via Card
-                    </button>
-                  </div>
+                  <Link to="/customer/pay/visiting-fee" className="pb sz-s" style={{ textDecoration: 'none' }}>
+                    Pay ₹{walletInfo.pendingDue} Now →
+                  </Link>
                 }
               />
             )}
@@ -882,7 +860,7 @@ const ServiceBookingPage = () => {
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.76rem', color: 'var(--ink-2, #4E5F85)' }}>
                   <HiOutlineShieldCheck />
-                  <span>{entitlement?.warrantyDays}-day plan service warranty · Demo pricing &amp; simulated payment</span>
+                  <span>{entitlement?.warrantyDays}-day service warranty · Transparent upfront pricing</span>
                 </div>
               </div>
             )}

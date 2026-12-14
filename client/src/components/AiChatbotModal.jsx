@@ -1,12 +1,21 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
+  HiOutlineArrowPath,
+  HiOutlineArrowRight,
+  HiOutlineBolt,
+  HiOutlineCalendarDays,
+  HiOutlineCamera,
   HiOutlineChatBubbleLeftRight,
   HiOutlineClock,
+  HiOutlineExclamationTriangle,
+  HiOutlineInformationCircle,
   HiOutlineMicrophone,
   HiOutlinePaperAirplane,
+  HiOutlinePhoto,
   HiOutlinePlus,
+  HiOutlineShieldExclamation,
   HiOutlineSparkles,
   HiOutlineStopCircle,
   HiOutlineTrash,
@@ -14,66 +23,139 @@ import {
 } from 'react-icons/hi2';
 import MovingAiAvatar from './MovingAiAvatar';
 import { getSession } from '../utils/authSession.js';
+import { fetchSavedAddresses } from '../utils/bookingApi.js';
 import {
-  QUICK_PROMPTS,
+  AI_UI_TEXT,
   buildConversationTitle,
+  compressImageForAi,
   createNewConversation,
+  fetchAiStatus,
   formatRelativeTime,
   generateAiReply,
+  getQuickPrompts,
   loadConversations,
+  normalizeAiLang,
   saveConversations,
+  sendCustomerAiMessage,
 } from '../utils/aiChatbotEngine.js';
 import './AiChatbotModal.css';
 
-function renderFormattedText(text) {
-  const parts = String(text || '').split(/(\*\*[^*]+\*\*)/g);
+function renderInlineBold(line, keyPrefix) {
+  const parts = String(line || '').split(/(\*\*[^*]+\*\*)/g);
   return parts.map((part, idx) => {
     if (part.startsWith('**') && part.endsWith('**')) {
-      return <strong key={idx}>{part.slice(2, -2)}</strong>;
+      return <strong key={`${keyPrefix}-b-${idx}`}>{part.slice(2, -2)}</strong>;
     }
-    return <span key={idx}>{part}</span>;
+    return <span key={`${keyPrefix}-t-${idx}`}>{part}</span>;
   });
 }
 
-export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) {
+function renderFormattedText(text) {
+  const lines = String(text || '').split('\n');
+  return lines.map((line, lineIdx) => (
+    <Fragment key={`ln-${lineIdx}`}>
+      {renderInlineBold(line, `ln-${lineIdx}`)}
+      {lineIdx < lines.length - 1 && <br />}
+    </Fragment>
+  ));
+}
+
+export default function AiChatbotModal({ isOpen, onClose, panel = 'customer', launchMeta = null }) {
   const navigate = useNavigate();
   const { i18n } = useTranslation();
   const session = getSession();
   const userId = session?.user?.id || session?.user?.email || 'guest';
-  const userName = session?.user?.fullName?.split(' ')[0] || session?.user?.name?.split(' ')[0] || 'there';
+  const userName =
+    session?.user?.fullName?.split(' ')[0] || session?.user?.name?.split(' ')[0] || 'there';
 
-  const [conversations, setConversations] = useState(() => loadConversations(userId, panel));
-  const [activeId, setActiveId] = useState(() => loadConversations(userId, panel)[0]?.id || null);
+  const [chatLang, setChatLang] = useState(() => normalizeAiLang(i18n?.language));
+  const [conversations, setConversations] = useState(() => loadConversations(userId, 'customer'));
+  const [activeId, setActiveId] = useState(
+    () => loadConversations(userId, 'customer')[0]?.id || null
+  );
   const [inputValue, setInputValue] = useState('');
+  const [pendingImage, setPendingImage] = useState(null);
+  const [imageCompressing, setImageCompressing] = useState(false);
+  const [imageError, setImageError] = useState('');
   const [isThinking, setIsThinking] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [voiceError, setVoiceError] = useState('');
   const [isHistoryOpenMobile, setIsHistoryOpenMobile] = useState(false);
+  const [aiStatus, setAiStatus] = useState(null);
+  const [savedLocation, setSavedLocation] = useState(null);
 
   const messagesEndRef = useRef(null);
   const textareaRef = useRef(null);
+  const fileInputRef = useRef(null);
   const recognitionRef = useRef(null);
   const baseInputBeforeVoiceRef = useRef('');
   const latestInputRef = useRef('');
   const wantListeningRef = useRef(false);
   const voiceHadErrorRef = useRef(false);
+  const lastLaunchNonceRef = useRef(null);
+
+  const ui = AI_UI_TEXT[chatLang] || AI_UI_TEXT.en;
+  const quickPrompts = useMemo(() => getQuickPrompts(chatLang), [chatLang]);
 
   const speechSupported = useMemo(() => {
     if (typeof window === 'undefined') return false;
     return Boolean(window.SpeechRecognition || window.webkitSpeechRecognition);
   }, []);
 
+  // Sync chat language with global UI language when changed
+  useEffect(() => {
+    setChatLang(normalizeAiLang(i18n?.language));
+  }, [i18n?.language]);
+
   // Reload conversations if user changes
   useEffect(() => {
-    const loaded = loadConversations(userId, panel);
+    const loaded = loadConversations(userId, 'customer');
     setConversations(loaded);
     setActiveId((prev) => (loaded.some((c) => c.id === prev) ? prev : loaded[0]?.id || null));
-  }, [userId, panel]);
+  }, [userId]);
 
-  // Persist conversations
+  // Persist conversations (saveConversations strips any image preview base64 automatically)
   useEffect(() => {
     saveConversations(userId, conversations);
   }, [userId, conversations]);
+
+  // Fetch AI status & customer's saved default address (if any) when modal opens
+  useEffect(() => {
+    if (!isOpen || panel !== 'customer') return;
+    fetchAiStatus()
+      .then((res) => setAiStatus(res))
+      .catch(() => setAiStatus(null));
+
+    fetchSavedAddresses()
+      .then((list) => {
+        if (!Array.isArray(list) || list.length === 0) return;
+        const chosen = list.find((a) => a.isDefault) || list[0];
+        if (chosen && typeof chosen.latitude === 'number' && typeof chosen.longitude === 'number') {
+          setSavedLocation({
+            city: chosen.city || undefined,
+            latitude: chosen.latitude,
+            longitude: chosen.longitude,
+          });
+        } else if (chosen?.city) {
+          setSavedLocation({ city: chosen.city });
+        }
+      })
+      .catch(() => {});
+  }, [isOpen, panel]);
+
+  // Handle optional launch directives from customer pages (e.g. BrowseServices "Scan Problem Photo")
+  useEffect(() => {
+    if (!isOpen || !launchMeta?.nonce || lastLaunchNonceRef.current === launchMeta.nonce) return;
+    lastLaunchNonceRef.current = launchMeta.nonce;
+    if (launchMeta.prompt) {
+      setInputValue(launchMeta.prompt);
+    }
+    if (launchMeta.openPhoto) {
+      window.setTimeout(() => {
+        fileInputRef.current?.click();
+      }, 120);
+    }
+  }, [isOpen, launchMeta]);
 
   const activeConversation = useMemo(
     () => conversations.find((c) => c.id === activeId) || conversations[0] || null,
@@ -125,17 +207,20 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
     }
   }, [isOpen]);
 
-  useEffect(() => () => {
-    wantListeningRef.current = false;
-    if (recognitionRef.current) {
-      try {
-        recognitionRef.current.stop();
-      } catch {
-        // ignore
+  useEffect(
+    () => () => {
+      wantListeningRef.current = false;
+      if (recognitionRef.current) {
+        try {
+          recognitionRef.current.stop();
+        } catch {
+          // ignore
+        }
+        recognitionRef.current = null;
       }
-      recognitionRef.current = null;
-    }
-  }, []);
+    },
+    []
+  );
 
   // Auto-resize textarea & keep latestInputRef synced for voice typing
   useEffect(() => {
@@ -171,19 +256,16 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
     try {
       const recognition = new SpeechRecognition();
       const langMap = { hi: 'hi-IN', gu: 'gu-IN', en: 'en-IN' };
-      const chosenLang = langOverride || langMap[i18n?.language?.slice(0, 2)] || 'en-IN';
+      const chosenLang = langOverride || langMap[chatLang] || 'en-IN';
       recognition.lang = chosenLang;
       recognition.interimResults = true;
-      // Use continuous=false + auto-restart onend to avoid Android Chrome duplicate-text bugs
       recognition.continuous = false;
       recognition.maxAlternatives = 1;
 
       voiceHadErrorRef.current = false;
       baseInputBeforeVoiceRef.current = latestInputRef.current ? `${latestInputRef.current.trim()} ` : '';
 
-      recognition.onstart = () => {
-        setIsListening(true);
-      };
+      recognition.onstart = () => setIsListening(true);
 
       recognition.onresult = (event) => {
         let finalTranscript = '';
@@ -204,13 +286,12 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
       recognition.onerror = (event) => {
         const err = event?.error;
         if (err === 'language-not-supported' && chosenLang !== 'en-IN') {
+          recognition.onend = null;
+          recognitionRef.current = null;
           startRecognitionSession('en-IN');
           return;
         }
-        if (err === 'no-speech') {
-          // On quiet pause, let onend restart if user still wants to listen
-          return;
-        }
+        if (err === 'no-speech') return;
         voiceHadErrorRef.current = true;
         wantListeningRef.current = false;
         if (err === 'not-allowed' || err === 'service-not-allowed') {
@@ -218,7 +299,7 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
         } else if (err === 'audio-capture') {
           setVoiceError('No microphone found or mic is in use by another app.');
         } else if (err === 'network') {
-          setVoiceError('Speech recognition needs an active internet connection & Chrome/Edge/Safari.');
+          setVoiceError('Voice recognition needs internet access in Chrome/Edge/Safari.');
         } else if (err !== 'aborted') {
           setVoiceError('Could not capture voice clearly. Please try again.');
         }
@@ -229,10 +310,8 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
         recognitionRef.current = null;
         if (wantListeningRef.current && !voiceHadErrorRef.current) {
           window.setTimeout(() => {
-            if (wantListeningRef.current) {
-              startRecognitionSession(chosenLang);
-            }
-          }, 120);
+            if (wantListeningRef.current) startRecognitionSession(chosenLang);
+          }, 150);
         } else {
           setIsListening(false);
         }
@@ -248,7 +327,7 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
     }
   };
 
-  const toggleVoiceTyping = async () => {
+  const toggleVoiceTyping = () => {
     setVoiceError('');
     if (isListening || wantListeningRef.current) {
       stopVoiceTyping();
@@ -256,7 +335,7 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
     }
 
     if (typeof window !== 'undefined' && !window.isSecureContext) {
-      setVoiceError('Microphone requires HTTPS or localhost. Over local Wi-Fi IP on phone, use HTTPS.');
+      setVoiceError('Microphone requires HTTPS or localhost.');
       return;
     }
 
@@ -266,34 +345,35 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
       return;
     }
 
-    // Pre-flight microphone permission so browsers prompt cleanly before SpeechRecognition starts
-    if (navigator?.mediaDevices?.getUserMedia) {
-      try {
-        const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-        stream.getTracks().forEach((track) => track.stop());
-      } catch (err) {
-        const name = err?.name || '';
-        if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-          setVoiceError('Microphone permission denied. Please allow mic access in browser settings.');
-        } else if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-          setVoiceError('No microphone detected on this device.');
-        } else {
-          setVoiceError('Could not access microphone. Please check device audio permissions.');
-        }
-        return;
-      }
-    }
-
+    // Start SpeechRecognition synchronously inside the click gesture (no getUserMedia race/lock)
     wantListeningRef.current = true;
     startRecognitionSession();
   };
 
+  const handleImageSelected = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setImageError('');
+    setImageCompressing(true);
+    try {
+      const compressed = await compressImageForAi(file);
+      setPendingImage(compressed);
+    } catch (err) {
+      setImageError(err?.message || 'Unable to process selected photo.');
+    } finally {
+      setImageCompressing(false);
+    }
+  };
+
   const handleNewChat = () => {
-    const fresh = createNewConversation(panel);
+    const fresh = createNewConversation('customer');
     setConversations((prev) => [fresh, ...prev]);
     setActiveId(fresh.id);
     setIsHistoryOpenMobile(false);
     setInputValue('');
+    setPendingImage(null);
+    setImageError('');
     textareaRef.current?.focus();
   };
 
@@ -307,7 +387,7 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
     setConversations((prev) => {
       const filtered = prev.filter((c) => c.id !== id);
       if (filtered.length === 0) {
-        const fresh = createNewConversation(panel);
+        const fresh = createNewConversation('customer');
         setActiveId(fresh.id);
         return [fresh];
       }
@@ -318,33 +398,48 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
     });
   };
 
-  const sendMessage = (overrideText) => {
+  const sendMessage = async (overrideText, retryImage = null) => {
     const text = String(overrideText ?? inputValue).trim();
-    if (!text || isThinking) return;
+    const imageToSend = retryImage || pendingImage;
+    if ((!text && !imageToSend) || isThinking || imageCompressing) return;
 
-    if (isListening) {
-      stopVoiceTyping();
-    }
+    if (isListening) stopVoiceTyping();
 
     const targetId = activeConversation?.id;
     if (!targetId) return;
 
+    const priorHistory = (activeConversation?.messages || [])
+      .filter((m) => (m.role === 'user' || m.role === 'assistant') && !m.isError)
+      .slice(-8)
+      .map((m) => ({ role: m.role, text: m.text }));
+
     const userMsg = {
       id: `msg_${Date.now()}_u`,
       role: 'user',
-      text,
+      text: text || (chatLang === 'hi' ? 'इस फोटो की जांच करें' : chatLang === 'gu' ? 'આ ફોટોની તપાસ કરો' : 'Please analyze this photo'),
+      ...(imageToSend
+        ? {
+            imagePreviewUrl: imageToSend.previewDataUrl,
+            imageMeta: { fileName: imageToSend.fileName, sizeKb: imageToSend.sizeKb },
+          }
+        : {}),
       timestamp: Date.now(),
     };
 
-    setInputValue('');
+    if (!retryImage) {
+      setInputValue('');
+      setPendingImage(null);
+    }
     setVoiceError('');
+    setImageError('');
+
     setConversations((prev) =>
       prev.map((conv) => {
         if (conv.id !== targetId) return conv;
         const isFirst = conv.messages.length === 0;
         return {
           ...conv,
-          title: isFirst ? buildConversationTitle(text) : conv.title,
+          title: isFirst ? buildConversationTitle(text || imageToSend?.fileName) : conv.title,
           updatedAt: Date.now(),
           messages: [...conv.messages, userMsg],
         };
@@ -352,15 +447,36 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
     );
 
     setIsThinking(true);
-    window.setTimeout(() => {
-      const reply = generateAiReply(text, { panel, userName });
+    try {
+      const apiRes = await sendCustomerAiMessage({
+        message: text,
+        history: priorHistory,
+        language: chatLang,
+        location: savedLocation,
+        image: imageToSend,
+      });
+
+      if (apiRes?.quota) {
+        setAiStatus((prev) => ({
+          ...(prev || {}),
+          ...apiRes.quota,
+          modelConfigured: apiRes.provider === 'gemini' ? true : prev?.modelConfigured,
+        }));
+      }
+
       const aiMsg = {
         id: `msg_${Date.now()}_a`,
         role: 'assistant',
-        text: reply.text,
-        actions: reply.actions || [],
+        text: apiRes.replyText,
+        photoAnalysis: apiRes.photoAnalysis || null,
+        recommendations: Array.isArray(apiRes.recommendations) ? apiRes.recommendations : [],
+        actions: Array.isArray(apiRes.actions) ? apiRes.actions : [],
+        provider: apiRes.provider || 'gemini',
+        fallbackNotice: apiRes.fallbackNotice || null,
+        quotaExhausted: Boolean(apiRes.quotaExhausted),
         timestamp: Date.now(),
       };
+
       setConversations((prev) =>
         prev.map((conv) => {
           if (conv.id !== targetId) return conv;
@@ -371,8 +487,34 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
           };
         })
       );
+    } catch (err) {
+      const isRateLimit = err?.status === 429;
+      const offline = generateAiReply(text, { userName, language: chatLang });
+      const errMsg = {
+        id: `msg_${Date.now()}_a`,
+        role: 'assistant',
+        text: isRateLimit ? err.message : offline.text,
+        actions: offline.actions || [],
+        fallbackNotice: isRateLimit
+          ? 'Rate limit reached — please wait a minute before sending another message.'
+          : err?.message || 'Backend AI temporarily unreachable.',
+        isError: true,
+        retryPayload: { text, hasPhoto: Boolean(imageToSend) },
+        timestamp: Date.now(),
+      };
+      setConversations((prev) =>
+        prev.map((conv) => {
+          if (conv.id !== targetId) return conv;
+          return {
+            ...conv,
+            updatedAt: Date.now(),
+            messages: [...conv.messages, errMsg],
+          };
+        })
+      );
+    } finally {
       setIsThinking(false);
-    }, 520);
+    }
   };
 
   const handleKeyDown = (e) => {
@@ -387,7 +529,8 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
     navigate(path);
   };
 
-  if (!isOpen) return null;
+  // Strictly customer-only assistant
+  if (!isOpen || panel !== 'customer') return null;
 
   const avatarState = isListening ? 'listening' : isThinking ? 'thinking' : 'idle';
   const messages = activeConversation?.messages || [];
@@ -403,7 +546,6 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
       }}
     >
       <div className="sc-ai-shell">
-        {/* Mobile backdrop when history drawer is open */}
         {isHistoryOpenMobile && (
           <div
             className="sc-ai-history-scrim"
@@ -413,11 +555,11 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
         )}
 
         {/* ── Left Sidebar: Chat History ── */}
-        <aside className={`sc-ai-sidebar${isHistoryOpenMobile ? ' open' : ''}`} aria-label="Chat history">
+        <aside className={`sc-ai-sidebar${isHistoryOpenMobile ? ' open' : ''}`} aria-label={ui.chatHistory}>
           <div className="sc-ai-sidebar-head">
             <div className="sc-ai-sidebar-title">
               <HiOutlineClock />
-              <span>Chat History</span>
+              <span>{ui.chatHistory}</span>
             </div>
             <button
               type="button"
@@ -431,7 +573,7 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
 
           <button type="button" className="sc-ai-new-chat-btn" onClick={handleNewChat}>
             <HiOutlinePlus />
-            <span>New Chat</span>
+            <span>{ui.newChat}</span>
           </button>
 
           <div className="sc-ai-history-list">
@@ -480,7 +622,6 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
 
         {/* ── Right Main Workspace ── */}
         <section className="sc-ai-main">
-          {/* Top Header with Moving AI Avatar */}
           <header className="sc-ai-header">
             <div className="sc-ai-header-left">
               <button
@@ -488,29 +629,29 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
                 className="sc-ai-header-btn sc-ai-history-toggle"
                 onClick={() => setIsHistoryOpenMobile(true)}
                 aria-label="Open chat history"
-                title="Chat history"
+                title={ui.history}
               >
                 <HiOutlineClock />
-                <span className="sc-ai-hide-xs">History</span>
+                <span className="sc-ai-hide-xs">{ui.history}</span>
               </button>
 
               <div className="sc-ai-brand">
-                <MovingAiAvatar size={52} state={avatarState} />
+                <MovingAiAvatar size={48} state={avatarState} />
                 <div className="sc-ai-brand-copy">
                   <div className="sc-ai-brand-name">
-                    <span>ServeCircle AI</span>
+                    <span>{ui.brand}</span>
                     <span className="sc-ai-badge">
-                      <HiOutlineSparkles /> Smart
+                      <HiOutlineSparkles /> {ui.badge}
                     </span>
                   </div>
                   <div className={`sc-ai-status sc-ai-status--${avatarState}`}>
                     <span className="sc-ai-status-dot" />
                     <span>
                       {isListening
-                        ? 'Listening to your voice...'
+                        ? ui.statusListening
                         : isThinking
-                          ? 'Thinking...'
-                          : 'Online · Interactive Assistant'}
+                        ? ui.statusThinking
+                        : ui.statusIdle}
                     </span>
                   </div>
                 </div>
@@ -522,8 +663,8 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
                 type="button"
                 className="sc-ai-header-btn sc-ai-new-mobile"
                 onClick={handleNewChat}
-                aria-label="New chat"
-                title="New chat"
+                aria-label={ui.newChat}
+                title={ui.newChat}
               >
                 <HiOutlinePlus />
               </button>
@@ -543,15 +684,22 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
           <div className="sc-ai-messages">
             {messages.length === 0 ? (
               <div className="sc-ai-welcome">
-                <MovingAiAvatar size={96} state={avatarState} />
-                <h3>Hi {userName}, how can I help today?</h3>
-                <p>
-                  Ask anything by typing or tapping the mic. Move your cursor or tap anywhere on
-                  screen — I&apos;m right here with you!
-                </p>
+                <MovingAiAvatar size={88} state={avatarState} />
+                <h3>{ui.welcomeTitle(userName)}</h3>
+                <p>{ui.welcomeSub}</p>
+
+                <button
+                  type="button"
+                  className="sc-ai-photo-cta"
+                  onClick={() => fileInputRef.current?.click()}
+                >
+                  <HiOutlineCamera />
+                  <span>{ui.uploadPhoto}</span>
+                </button>
+                <span className="sc-ai-photo-hint">{ui.photoHint}</span>
 
                 <div className="sc-ai-quick-grid">
-                  {QUICK_PROMPTS.map((item) => (
+                  {quickPrompts.map((item) => (
                     <button
                       key={item.label}
                       type="button"
@@ -572,7 +720,178 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
                     className={`sc-ai-msg-row sc-ai-msg-row--${msg.role === 'user' ? 'user' : 'assistant'}`}
                   >
                     <div className="sc-ai-msg-bubble">
+                      {msg.imagePreviewUrl && (
+                        <img
+                          src={msg.imagePreviewUrl}
+                          alt={msg.imageMeta?.fileName || 'Uploaded issue'}
+                          className="sc-ai-user-img"
+                        />
+                      )}
+                      {!msg.imagePreviewUrl && msg.imageMeta?.fileName && (
+                        <div className="sc-ai-img-meta-chip">
+                          <HiOutlinePhoto />
+                          <span>{msg.imageMeta.fileName}</span>
+                        </div>
+                      )}
+
+                      {msg.fallbackNotice && (
+                        <div className="sc-ai-notice-pill">
+                          <HiOutlineInformationCircle />
+                          <span>
+                            <strong>{ui.fallbackBannerPrefix}</strong> {msg.fallbackNotice}
+                          </span>
+                        </div>
+                      )}
+
+                      {msg.photoAnalysis?.safetyWarning && (
+                        <div className="sc-ai-safety-card" role="alert">
+                          <div className="sc-ai-safety-title">
+                            <HiOutlineShieldExclamation />
+                            <span>{ui.safetyTitle}</span>
+                          </div>
+                          <p>{msg.photoAnalysis.safetyWarning}</p>
+                        </div>
+                      )}
+
                       <div className="sc-ai-msg-text">{renderFormattedText(msg.text)}</div>
+
+                      {/* Structured Photo Assessment Card */}
+                      {msg.photoAnalysis && (
+                        <div className="sc-ai-analysis-card">
+                          <div className="sc-ai-analysis-head">
+                            <span className="sc-ai-analysis-title">{ui.photoAnalysisTitle}</span>
+                            <span className={`sc-ai-clarity-pill clarity-${msg.photoAnalysis.clarity?.toLowerCase()}`}>
+                              {ui.clarityLabels[msg.photoAnalysis.clarity] || msg.photoAnalysis.clarity}
+                            </span>
+                          </div>
+
+                          {Array.isArray(msg.photoAnalysis.visibleObservations) &&
+                            msg.photoAnalysis.visibleObservations.length > 0 && (
+                              <div className="sc-ai-analysis-sec">
+                                <strong>{ui.observationsLabel}:</strong>
+                                <ul>
+                                  {msg.photoAnalysis.visibleObservations.map((obs, idx) => (
+                                    <li key={idx}>{obs}</li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+
+                          {Array.isArray(msg.photoAnalysis.possibleCauses) &&
+                            msg.photoAnalysis.possibleCauses.length > 0 && (
+                              <div className="sc-ai-analysis-sec">
+                                <strong>{ui.causesLabel}:</strong>
+                                <ul>
+                                  {msg.photoAnalysis.possibleCauses.map((cause, idx) => (
+                                    <li key={idx}>{cause}</li>
+                                  ))}
+                                </ul>
+                              </div>
+                            )}
+
+                          {msg.photoAnalysis.uncertaintyNote && (
+                            <p className="sc-ai-analysis-note">{msg.photoAnalysis.uncertaintyNote}</p>
+                          )}
+
+                          {Array.isArray(msg.photoAnalysis.clarificationQuestions) &&
+                            msg.photoAnalysis.clarificationQuestions.length > 0 && (
+                              <div className="sc-ai-analysis-sec">
+                                <strong>{ui.questionsLabel}:</strong>
+                                <div className="sc-ai-clarify-chips">
+                                  {msg.photoAnalysis.clarificationQuestions.map((q, idx) => (
+                                    <button
+                                      key={idx}
+                                      type="button"
+                                      className="sc-ai-clarify-chip"
+                                      onClick={() => sendMessage(q)}
+                                    >
+                                      {q}
+                                    </button>
+                                  ))}
+                                </div>
+                              </div>
+                            )}
+                        </div>
+                      )}
+
+                      {/* Backend-Verified Service Recommendation Cards */}
+                      {Array.isArray(msg.recommendations) && msg.recommendations.length > 0 && (
+                        <div className="sc-ai-rec-list">
+                          {msg.recommendations.map((rec) => (
+                            <div
+                              key={rec.slug}
+                              className={`sc-ai-rec-card${rec.relationType === 'related' ? ' is-related' : ''}`}
+                            >
+                              <div className="sc-ai-rec-top">
+                                <div>
+                                  <span className="sc-ai-rec-tag">
+                                    {rec.relationType === 'related' ? ui.relatedTag : ui.primaryTag} · {rec.categoryName}
+                                  </span>
+                                  <h4 className="sc-ai-rec-name">{rec.displayName || rec.name}</h4>
+                                </div>
+                                <div className="sc-ai-rec-price">
+                                  <span className="sc-ai-rec-price-main">₹{rec.userStandardTotal}</span>
+                                  {rec.discountPct > 0 && rec.userStandardTotal < rec.standardPrice && (
+                                    <span className="sc-ai-rec-price-sub">₹{rec.standardPrice}</span>
+                                  )}
+                                  <span className="sc-ai-rec-price-lbl">{ui.estTotal}</span>
+                                </div>
+                              </div>
+
+                              {rec.reason && <p className="sc-ai-rec-reason">{rec.reason}</p>}
+
+                              <div className="sc-ai-rec-pills">
+                                {!rec.canAccessService ? (
+                                  <span className="sc-ai-mode-pill locked">
+                                    <HiOutlineExclamationTriangle /> {ui.planLockedBadge}
+                                  </span>
+                                ) : (
+                                  <>
+                                    {rec.ultraFastUnlocked ? (
+                                      <span className="sc-ai-mode-pill fast">
+                                        <HiOutlineBolt /> {ui.ultraFastBadge}
+                                      </span>
+                                    ) : rec.allowFast ? (
+                                      <span className="sc-ai-mode-pill fast">
+                                        <HiOutlineBolt /> {ui.fastBadge}
+                                      </span>
+                                    ) : null}
+                                    {rec.allowAdvance && (
+                                      <span className="sc-ai-mode-pill advance">
+                                        <HiOutlineCalendarDays />{' '}
+                                        {rec.allowFast ? ui.advanceBadge : ui.advanceOnlyBadge}
+                                      </span>
+                                    )}
+                                  </>
+                                )}
+                                {rec.isEmergencyEligible && (
+                                  <span className="sc-ai-mode-pill emergency">
+                                    <HiOutlineShieldExclamation /> {ui.emergencyBadge}
+                                  </span>
+                                )}
+                                <span className="sc-ai-mode-pill neutral">
+                                  ~{rec.estimatedDurationMin} min
+                                </span>
+                              </div>
+
+                              <div className="sc-ai-rec-footer">
+                                <span className="sc-ai-rec-base">
+                                  {ui.stdBase}: ₹{rec.standardPrice} ({rec.planCode})
+                                </span>
+                                <button
+                                  type="button"
+                                  className="sc-ai-book-btn"
+                                  onClick={() => handleActionClick(rec.bookingUrl)}
+                                >
+                                  <span>{ui.bookNow}</span>
+                                  <HiOutlineArrowRight />
+                                </button>
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+
                       {Array.isArray(msg.actions) && msg.actions.length > 0 && (
                         <div className="sc-ai-msg-actions">
                           {msg.actions.map((act) => (
@@ -587,6 +906,19 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
                           ))}
                         </div>
                       )}
+
+                      {msg.isError && msg.retryPayload?.text && !msg.retryPayload?.hasPhoto && (
+                        <div className="sc-ai-msg-actions">
+                          <button
+                            type="button"
+                            className="sc-ai-action-pill"
+                            onClick={() => sendMessage(msg.retryPayload.text)}
+                          >
+                            <HiOutlineArrowPath /> {ui.retry}
+                          </button>
+                        </div>
+                      )}
+
                       <div className="sc-ai-msg-time">
                         {new Date(msg.timestamp).toLocaleTimeString([], {
                           hour: '2-digit',
@@ -599,10 +931,16 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
 
                 {isThinking && (
                   <div className="sc-ai-msg-row sc-ai-msg-row--assistant">
-                    <div className="sc-ai-msg-bubble sc-ai-typing-bubble">
-                      <span className="sc-ai-typing-dot" />
-                      <span className="sc-ai-typing-dot" />
-                      <span className="sc-ai-typing-dot" />
+                    <div className="sc-ai-msg-bubble sc-ai-typing-bubble" aria-live="polite">
+                      <span className="sc-ai-typing-icon" aria-hidden="true">
+                        <HiOutlineSparkles />
+                      </span>
+                      <div className="sc-ai-typing-dots" aria-hidden="true">
+                        <span className="sc-ai-typing-dot" />
+                        <span className="sc-ai-typing-dot" />
+                        <span className="sc-ai-typing-dot" />
+                      </div>
+                      <span className="sc-ai-typing-label">{ui.statusThinking}</span>
                     </div>
                   </div>
                 )}
@@ -611,23 +949,65 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
             <div ref={messagesEndRef} />
           </div>
 
-          {/* Voice / Error Banner */}
-          {(isListening || voiceError) && (
-            <div className={`sc-ai-voice-banner${voiceError ? ' error' : ''}`}>
-              {voiceError ? (
+          {/* Voice / Image / Error Banner */}
+          {(isListening || voiceError || imageError) && (
+            <div className={`sc-ai-voice-banner${voiceError || imageError ? ' error' : ''}`}>
+              {imageError ? (
+                <span>{imageError}</span>
+              ) : voiceError ? (
                 <span>{voiceError}</span>
               ) : (
                 <>
                   <span className="sc-ai-voice-pulse" />
-                  <span>Listening... Speak clearly, tap mic again to stop.</span>
+                  <span>{ui.statusListening}</span>
                 </>
               )}
             </div>
           )}
 
-          {/* Bottom Composer (Typing + Mic + Send) */}
+          {/* Pending Image Preview Strip */}
+          {pendingImage && (
+            <div className="sc-ai-img-preview-strip">
+              <img src={pendingImage.previewDataUrl} alt="Selected upload" />
+              <div className="sc-ai-img-preview-info">
+                <strong>{pendingImage.fileName}</strong>
+                <span>{pendingImage.sizeKb} KB · Ready to analyze</span>
+              </div>
+              <button
+                type="button"
+                className="sc-ai-img-preview-rm"
+                onClick={() => setPendingImage(null)}
+                aria-label="Remove photo"
+              >
+                <HiXMark />
+              </button>
+            </div>
+          )}
+
+          {/* Bottom Composer (Photo + Typing + Mic + Send) */}
           <footer className="sc-ai-composer">
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/jpeg,image/png,image/webp"
+              className="sc-ai-file-input"
+              onChange={handleImageSelected}
+              aria-hidden="true"
+              tabIndex={-1}
+            />
+
             <div className={`sc-ai-input-wrap${isListening ? ' listening' : ''}`}>
+              <button
+                type="button"
+                className="sc-ai-attach-btn"
+                onClick={() => fileInputRef.current?.click()}
+                disabled={isThinking || imageCompressing}
+                aria-label={ui.uploadPhoto}
+                title={ui.uploadPhoto}
+              >
+                <HiOutlineCamera />
+              </button>
+
               <textarea
                 ref={textareaRef}
                 rows={1}
@@ -635,7 +1015,7 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
                 value={inputValue}
                 onChange={(e) => setInputValue(e.target.value)}
                 onKeyDown={handleKeyDown}
-                placeholder={isListening ? 'Listening... speak now' : 'Type a message or tap mic to speak...'}
+                placeholder={isListening ? ui.placeholderListening : ui.placeholder}
                 aria-label="Message ServeCircle AI"
               />
 
@@ -660,13 +1040,22 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer' }) 
                   type="button"
                   className="sc-ai-send-btn"
                   onClick={() => sendMessage()}
-                  disabled={!inputValue.trim() || isThinking}
+                  disabled={(!inputValue.trim() && !pendingImage) || isThinking || imageCompressing}
                   aria-label="Send message"
                   title="Send"
                 >
                   <HiOutlinePaperAirplane />
                 </button>
               </div>
+            </div>
+
+            <div className="sc-ai-footer-meta">
+              <span>{ui.disclaimer}</span>
+              {aiStatus && typeof aiStatus.remainingDailyRequests === 'number' && (
+                <span className="sc-ai-quota-pill">
+                  {ui.quotaLeft(aiStatus.remainingDailyRequests, aiStatus.remainingDailyPhotos)}
+                </span>
+              )}
             </div>
           </footer>
         </section>
