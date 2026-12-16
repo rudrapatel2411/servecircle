@@ -650,6 +650,20 @@ async function main() {
     },
   });
 
+  const portalManagerHash = await bcrypt.hash('Manager@123', 10);
+  await prisma.user.upsert({
+    where: { email: 'manager@gmail.com' },
+    update: { fullName: 'Ahmedabad City Manager', passwordHash: portalManagerHash, role: UserRole.MANAGER, accountStatus: AccountStatus.ACTIVE, city: 'Ahmedabad' },
+    create: {
+      fullName: 'Ahmedabad City Manager',
+      email: 'manager@gmail.com',
+      phone: '9876501088',
+      passwordHash: portalManagerHash,
+      role: UserRole.MANAGER,
+      city: 'Ahmedabad',
+    },
+  });
+
   await prisma.user.upsert({
     where: { email: 'b2b@gmail.com' },
     update: { fullName: 'Green Valley Manager', passwordHash: portalB2bHash, role: UserRole.B2B, accountStatus: AccountStatus.ACTIVE },

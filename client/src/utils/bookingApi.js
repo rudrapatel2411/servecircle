@@ -278,6 +278,18 @@ export async function updateAdminComplaint(complaintId, payload) {
   });
 }
 
+export async function fetchManagerComplaints() {
+  const data = await requestApi('/api/manager/complaints');
+  return data.complaints || [];
+}
+
+export async function updateManagerComplaint(complaintId, payload) {
+  return requestApi(`/api/manager/complaints/${encodeURIComponent(complaintId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
 export async function fetchAdminReviews() {
   const data = await requestApi('/api/admin/reviews');
   return data.reviews || [];

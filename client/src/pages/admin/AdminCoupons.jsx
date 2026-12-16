@@ -29,8 +29,9 @@ const emptyForm = () => ({
   validUntil: nextMonthIso(),
 });
 
-const AdminCoupons = () => {
+const AdminCoupons = ({ mode = 'admin' }) => {
   const { t } = useTranslation();
+  const apiBase = mode === 'manager' ? '/api/manager/coupons' : '/api/admin/coupons';
   const [coupons, setCoupons] = useState([]);
   const [loading, setLoading] = useState(true);
   const [confirmDeleteCoupon, setConfirmDeleteCoupon] = useState(null);
@@ -51,7 +52,7 @@ const AdminCoupons = () => {
     setLoading(true);
     setError('');
     try {
-      const res = await requestApi('/api/admin/coupons');
+      const res = await requestApi(apiBase);
       setCoupons(res.coupons || []);
     } catch (err) {
       setError(err.message || 'Could not load coupons');
@@ -105,10 +106,10 @@ const AdminCoupons = () => {
         validUntil: form.validUntil,
       };
       if (editingId) {
-        await requestApi(`/api/admin/coupons/${editingId}`, { method: 'PATCH', body: payload });
+        await requestApi(`${apiBase}/${editingId}`, { method: 'PATCH', body: payload });
         setSuccess(`Updated coupon ${form.code}.`);
       } else {
-        await requestApi('/api/admin/coupons', {
+        await requestApi(apiBase, {
           method: 'POST',
           body: { ...payload, code: form.code.trim().toUpperCase() },
         });
@@ -129,7 +130,7 @@ const AdminCoupons = () => {
     setError('');
     setSuccess('');
     try {
-      await requestApi(`/api/admin/coupons/${c.id}`, {
+      await requestApi(`${apiBase}/${c.id}`, {
         method: 'PATCH',
         body: { isActive: !c.isActive },
       });
@@ -145,7 +146,7 @@ const AdminCoupons = () => {
     setError('');
     setSuccess('');
     try {
-      await requestApi(`/api/admin/coupons/${c.id}`, { method: 'DELETE' });
+      await requestApi(`${apiBase}/${c.id}`, { method: 'DELETE' });
       setSuccess(`Deleted coupon ${c.code}.`);
       setConfirmDeleteCoupon(null);
       await loadCoupons();

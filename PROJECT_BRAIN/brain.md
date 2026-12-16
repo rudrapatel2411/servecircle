@@ -709,3 +709,38 @@
     - Payment Checkout verified live E2E settlement (`₹476` via UPI), mobile sticky CTA positioning, and zero `0px` horizontal overflow (`overflow=0, mainOverflow=0` on fixed Booking, Checkout, and B2B Home screens).
     - GST Tax Invoice Modal & `@media print` isolation verified (`modalOpen: true`, `rootHiddenOnPrint: true`, `printRootVisible: true`, `sheetHeight: 814`, `hasGstTitle: true`, `hasGstin: true`, `hasPaidStamp: true`).
 
+
+
+---
+
+## Working Plan — Manager Role (City-Scoped) & Test Feature Migration (Admin -> Manager)
+1. **Schema & Auth (`server/prisma/schema.prisma`, `server/src/routes/authRoutes.ts`)**:
+   - Add `MANAGER` to `UserRole` enum and update PostgreSQL enum.
+   - Notify active `MANAGER` users (matching worker city when set) alongside `ADMIN` on worker registration.
+2. **Backend Routes (`server/src/routes/adminRoutes.ts`, `server/src/routes/managerRoutes.ts`, `server/src/app.ts`)**:
+   - Add `/api/admin/managers` (`GET`, `POST`, `PATCH`) in `adminRoutes.ts` so Admin can create Managers with a selected `city`, update their `city`, and toggle `ACTIVE`/`SUSPENDED`.
+   - Create `managerRoutes.ts` (`/api/manager`) with `requireAuth, requireRole(UserRole.MANAGER)` hosting all test/assessment/onboarding/training endpoints moved from `adminRoutes.ts` (`/dashboard`, `/applications*`, `/appointments*`, `/assessments`, `/workers*`, `/assessors`, `/audit-logs`, `/training/*`, `/notifications*`), with city-based filtering for city-assigned Managers.
+   - Remove the moved test/assessment/training routes from `adminRoutes.ts`.
+3. **Frontend Admin & Manager Panels (`client/src/`)**:
+   - Add `AdminManagers.jsx` (`/admin/managers`) for creating/managing city-assigned Managers; remove `/admin/workers` and `/admin/training` from Admin `App.jsx` routes and `Sidebar.jsx`.
+   - Add `manager` role support in `authSession.js`, `LoginPage.jsx`, `Sidebar.jsx`, `DashboardLayout.jsx`, and `DashboardNavbar.jsx`.
+   - Create `ManagerDashboard.jsx` (`/manager`) and migrate `WorkerVerification.jsx` -> `ManagerAssessments.jsx` (`/manager/workers`) and `AdminTraining.jsx` -> `ManagerTraining.jsx` (`/manager/training`) wired to `/api/manager/*`.
+4. **Verification**:
+   - Sync DB enum & Prisma client, run `tsc` and `vite build`, and verify Admin Create Manager (with city) -> Manager Login -> Manager Test/Training APIs & Admin route removal.
+
+## Handoff Journal — Manager Role & Test Feature Migration (Admin -> Manager)
+- **Schema & Database**:
+  - Added `MANAGER` to `UserRole` enum in `server/prisma/schema.prisma`, added `MANAGER` to PostgreSQL `UserRole` enum, and regenerated Prisma Client (`v6.19.3`).
+  - Added Supabase pooler `connection_limit=3` / `pool_timeout=30` / `connect_timeout=20` handling in `server/src/lib/prisma.ts`.
+  - Updated `server/src/routes/authRoutes.ts` (`POST /api/auth/register/worker`) to notify active `MANAGER` accounts matching the worker's city (alongside `ADMIN`).
+- **Backend (`managerRoutes.ts`, `adminRoutes.ts`, `app.ts`)**:
+  - Created `server/src/routes/managerRoutes.ts` mounted at `/api/manager` (`requireRole(UserRole.MANAGER)`) with city-scoped `/dashboard`, `/applications*`, `/appointments*`, `/assessments`, `/workers*`, `/assessors`, `/audit-logs`, `/notifications*`, and `/training/*` (all test, assessment, and rookie training endpoints).
+  - Removed all moved test/assessment/training routes from `server/src/routes/adminRoutes.ts` and added `GET /api/admin/managers`, `POST /api/admin/managers` (with required `city`), and `PATCH /api/admin/managers/:id` (city & status updates).
+- **Frontend (`client/src/`)**:
+  - Added `client/src/pages/admin/AdminManagers.jsx` (`/admin/managers`) for creating & managing city-assigned Managers; removed `/admin/workers` and `/admin/training` from `App.jsx`, `Sidebar.jsx`, and `DashboardNavbar.jsx`.
+  - Added `client/src/pages/manager/ManagerDashboard.jsx` (`/manager`), `ManagerAssessments.jsx` (`/manager/workers`), and `ManagerTraining.jsx` (`/manager/training`) wired to `/api/manager/*`.
+  - Added `manager` role support across `authSession.js`, `LoginPage.jsx`, `Sidebar.jsx`, `DashboardNavbar.jsx`, and `App.jsx`.
+- **Verification**:
+  - `npm --prefix server run build` (`tsc`): passed (`exit code 0`).
+  - `npm --prefix client run build` (`vite build`, 722 modules): passed (`exit code 0`).
+  - Live E2E API verification against PostgreSQL: Admin login -> `POST /api/admin/managers` (`city: "Ahmedabad"`) -> removed `/api/admin/applications` & `/api/admin/training/overview` returned `404` -> Manager login (`role: "manager"`, `city: "Ahmedabad"`) -> all 7 `/api/manager/*` endpoints returned `200 OK` (synthetic test manager cleaned up afterward).

@@ -53,28 +53,31 @@ async function notifyAdmins(params: {
   actionUrl?: string;
   metadata?: Record<string, unknown>;
 }) {
-  const admins = await prisma.user.findMany({
-    where: { role: UserRole.ADMIN },
+  const managers = await prisma.user.findMany({
+    where: { role: UserRole.MANAGER },
     select: { id: true },
   });
-  if (admins.length > 0) {
+  const targetUrl = params.actionUrl || '/manager/b2b';
+  if (managers.length > 0) {
     await prisma.notification.createMany({
-      data: admins.map((a) => ({
-        userId: a.id,
+      data: managers.map((m) => ({
+        userId: m.id,
         type: params.type,
         title: params.title,
         message: params.message,
-        actionUrl: params.actionUrl || '/admin/b2b',
+        actionUrl: targetUrl,
         metadata: (params.metadata || {}) as any,
       })),
     });
+    for (const m of managers) {
+      emitToRoom(`user:${m.id}`, params.type, {
+        title: params.title,
+        message: params.message,
+        actionUrl: targetUrl,
+        ...(params.metadata || {}),
+      });
+    }
   }
-  emitToRoom('admin:ops', params.type, {
-    title: params.title,
-    message: params.message,
-    actionUrl: params.actionUrl || '/admin/b2b',
-    ...(params.metadata || {}),
-  });
 }
 
 async function notifyUser(
@@ -322,7 +325,7 @@ export async function createB2BContractRequest(
     type: 'b2b:contract_requested',
     title: `New B2B AMC Contract Request (${contract.contractCode})`,
     message: `${org.name} requested "${contract.title}" · POC: ${input.contactName} (${input.contactPhone})`,
-    actionUrl: '/admin/b2b/contracts',
+    actionUrl: '/manager/b2b?tab=contracts',
     metadata: { contractId: contract.id, contractCode: contract.contractCode, orgName: org.name },
   });
 
@@ -485,7 +488,7 @@ export async function createB2BWorkOrder(
     type: 'b2b:work_order_created',
     title: `New B2B Work Order ${workOrder.orderCode}`,
     message: `${input.orgName} · ${input.serviceName} (${input.workersRequired} workers) · POC: ${input.contactName} (${input.contactPhone})`,
-    actionUrl: '/admin/b2b',
+    actionUrl: '/manager/b2b',
     metadata: {
       workOrderId: workOrder.id,
       orderCode: workOrder.orderCode,
@@ -514,7 +517,7 @@ export async function payB2BInvoice(userId: string, invoiceId: string, paymentMe
     type: 'b2b:invoice_paid',
     title: `B2B Invoice Paid (${inv.invoiceNumber})`,
     message: `${org.name} settled ₹${inv.totalAmountInr.toLocaleString('en-IN')} via ${paymentMethod}.`,
-    actionUrl: '/admin/b2b/invoices',
+    actionUrl: '/manager/b2b?tab=invoices',
     metadata: { invoiceId: inv.id, invoiceNumber: inv.invoiceNumber },
   });
 
@@ -551,7 +554,7 @@ export async function createB2BSupportTicket(
     type: 'b2b:support_ticket_created',
     title: `B2B Support Ticket ${ticket.ticketCode}`,
     message: `${org.name}: ${ticket.subject} · Call ${input.contactName} (${input.contactPhone})`,
-    actionUrl: '/admin/b2b',
+    actionUrl: '/manager/b2b',
     metadata: { ticketId: ticket.id, ticketCode: ticket.ticketCode },
   });
 
@@ -962,7 +965,7 @@ export async function updateWorkerB2BAssignmentStatus(
       type: 'b2b:work_order_completed',
       title: `B2B Work Order Completed (${wo.orderCode})`,
       message: `${profile.user.fullName} completed ${wo.serviceName} at ${wo.orgNameSnapshot}. Tax invoice generated.`,
-      actionUrl: '/admin/b2b/invoices',
+      actionUrl: '/manager/b2b?tab=invoices',
       metadata: { workOrderId: wo.id, orderCode: wo.orderCode },
     });
   }

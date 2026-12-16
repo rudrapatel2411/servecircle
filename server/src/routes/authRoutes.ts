@@ -180,21 +180,34 @@ authRouter.post(
           userId: user.id,
           type: 'APPLICATION_RECEIVED',
           title: 'Skill Application Received',
-          message: `Your application for ${skills.map((s) => s.name).join(', ')} has been received and is pending Admin review.`,
+          message: `Your application for ${skills.map((s) => s.name).join(', ')} has been received and is pending Manager review.`,
           metadata: { applicationIds: applications.map((a) => a.id) },
         },
         tx
       );
 
-      const admins = await tx.user.findMany({
-        where: { role: UserRole.ADMIN, accountStatus: AccountStatus.ACTIVE },
+      const managersAndAdmins = await tx.user.findMany({
+        where: {
+          accountStatus: AccountStatus.ACTIVE,
+          OR: [
+            { role: UserRole.ADMIN },
+            {
+              role: UserRole.MANAGER,
+              OR: [
+                { city: null },
+                { city: '' },
+                { city: { equals: data.city, mode: 'insensitive' } },
+              ],
+            },
+          ],
+        },
         select: { id: true },
       });
 
-      for (const admin of admins) {
+      for (const reviewer of managersAndAdmins) {
         await createNotification(
           {
-            userId: admin.id,
+            userId: reviewer.id,
             type: 'NEW_WORKER_APPLICATION',
             title: 'New Worker Skill Application',
             message: `${user.fullName} (${data.city}) applied for ${skills.length} skill(s): ${skills.map((s) => s.name).join(', ')}.`,

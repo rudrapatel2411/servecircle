@@ -70,6 +70,7 @@ const JUNIOR_CATEGORIES = Array.from(
 );
 
 const ADMIN_OPTION = { name: 'Admin System', email: 'admin2@gmail.com', password: 'Admin@123' };
+const MANAGER_OPTION = { name: 'Ahmedabad City Manager', email: 'manager@gmail.com', password: 'Manager@123' };
 const B2B_OPTION = { name: 'Green Valley Manager', email: 'b2b@gmail.com', password: 'B2B@123' };
 
 const LoginPage = () => {
@@ -134,6 +135,9 @@ const LoginPage = () => {
     } else if (panelRole === 'admin') {
       setEmail(ADMIN_OPTION.email);
       setPassword(ADMIN_OPTION.password);
+    } else if (panelRole === 'manager') {
+      setEmail(MANAGER_OPTION.email);
+      setPassword(MANAGER_OPTION.password);
     } else if (panelRole === 'b2b') {
       setEmail(B2B_OPTION.email);
       setPassword(B2B_OPTION.password);
@@ -284,7 +288,9 @@ const LoginPage = () => {
           <span className="auth-kicker">
             {role === 'worker'
               ? t('login.kickerWorker', 'Worker Portal Login')
-              : role === 'admin'
+              : role === 'manager'
+                ? t('login.kickerManager', 'Manager Portal Login')
+                : role === 'admin'
                 ? t('login.kickerAdmin', 'Admin Portal Login')
                 : role === 'b2b'
                   ? t('login.kickerB2b', 'Society B2B Portal Login')
@@ -299,11 +305,12 @@ const LoginPage = () => {
               className="seg sk auth-role-tabs"
               role="tablist"
               aria-label="Portal Role"
-              style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', marginBottom: '18px' }}
+              style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', marginBottom: '18px' }}
             >
               {[
                 { id: 'customer', label: 'Customer', icon: HiOutlineUser },
                 { id: 'worker', label: 'Worker', icon: HiOutlineBriefcase },
+                { id: 'manager', label: 'Manager', icon: HiOutlineShieldCheck },
                 { id: 'admin', label: 'Admin', icon: HiOutlineShieldCheck },
                 { id: 'b2b', label: 'B2B', icon: HiOutlineBuildingOffice2 },
               ].map((item) => {
@@ -453,6 +460,26 @@ const LoginPage = () => {
                       </select>
                     </div>
                   </>
+                )}
+
+                {role === 'manager' && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+                    <div>
+                      <div style={{ fontWeight: 800, fontSize: '0.84rem', color: 'var(--navy, #0B1E4F)' }}>
+                        {MANAGER_OPTION.name}
+                      </div>
+                      <div style={{ fontSize: '0.75rem', color: 'var(--ink-2, #4E5F85)' }}>
+                        manager@gmail.com (Password: Manager@123)
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      className="pb sz-s"
+                      onClick={() => { setEmail(MANAGER_OPTION.email); setPassword(MANAGER_OPTION.password); setError(''); }}
+                    >
+                      Autofill
+                    </button>
+                  </div>
                 )}
 
                 {role === 'admin' && (
@@ -706,6 +733,38 @@ const LoginPage = () => {
                   tone="ok"
                   title="Golden Worker Rule"
                   message="Zero platform commission on pass-throughs (parts, tolls, stairs carry) + instant UPI payouts."
+                />
+              </div>
+            </div>
+          )}
+
+          {role === 'manager' && (
+            <div>
+              <h2 className="auth-side-title">City Manager Desk</h2>
+              <p style={{ fontSize: '0.82rem', color: 'var(--ink-2, #4E5F85)', marginBottom: '16px' }}>
+                City-scoped oversight for worker skill testing, assessments, and rookie training:
+              </p>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                {[
+                  { title: '1. Worker Skill Applications', desc: 'Review incoming worker applications in your assigned city and schedule practical tests.', tone: 'inf' },
+                  { title: '2. Practical & Online Assessments', desc: 'Mark attendance, grade assessment rounds, and manage Rookie-to-Senior progression & QR IDs.', tone: 'tl' },
+                  { title: '3. Rookie Training & Grading', desc: 'Approve training batches, track daily attendance, grade weekly/final tests, and promote to Junior.', tone: 'ok' },
+                ].map((item) => (
+                  <div key={item.title} className="auth-role-card" style={{ display: 'flex', gap: '12px', alignItems: 'flex-start' }}>
+                    <IconTile icon={HiOutlineShieldCheck} tone={item.tone} />
+                    <div>
+                      <div className="auth-role-name" style={{ fontSize: '0.86rem' }}>{item.title}</div>
+                      <div className="auth-role-text">{item.desc}</div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              <div style={{ marginTop: '16px' }}>
+                <AlertBanner
+                  tone="inf"
+                  title="Manager Credentials (Ahmedabad)"
+                  message="manager@gmail.com / Manager@123"
                 />
               </div>
             </div>

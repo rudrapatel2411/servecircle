@@ -15,7 +15,7 @@ import { requestApi } from '../../utils/authSession';
 import WorkerIDCardModal from '../../components/WorkerIDCardModal';
 import { SkeletonList } from '../../components/ui';
 import '../Dashboard.css';
-import './AdminPages.css';
+import '../admin/AdminPages.css';
 
 const APP_STATUS_OPTIONS = [
   { value: '', label: 'All Statuses' },
@@ -116,13 +116,13 @@ const WorkerVerification = () => {
       if (search.trim()) qs.set('search', search.trim());
 
       const [appsRes, apptsRes, workersRes, logsRes, catsRes, centresRes, assessorsRes] = await Promise.all([
-        requestApi(`/api/admin/applications?${qs.toString()}`),
-        requestApi('/api/admin/appointments'),
-        requestApi('/api/admin/workers'),
-        requestApi('/api/admin/audit-logs'),
+        requestApi(`/api/manager/applications?${qs.toString()}`),
+        requestApi('/api/manager/appointments'),
+        requestApi('/api/manager/workers'),
+        requestApi('/api/manager/audit-logs'),
         requestApi('/api/catalog/categories'),
         requestApi('/api/catalog/centres'),
-        requestApi('/api/admin/assessors'),
+        requestApi('/api/manager/assessors'),
       ]);
 
       setApplications(appsRes.applications || []);
@@ -163,7 +163,7 @@ const WorkerVerification = () => {
       else if (action === 'REJECTED') body.rejectionReason = reviewNote;
       else body.adminInstructions = reviewNote;
 
-      await requestApi(`/api/admin/applications/${app.id}/review`, { method: 'PATCH', body });
+      await requestApi(`/api/manager/applications/${app.id}/review`, { method: 'PATCH', body });
       setReviewModal(null);
       setReviewNote('');
       setSuccess(`Application ${app.applicationCode} updated to ${action}.`);
@@ -202,7 +202,7 @@ const WorkerVerification = () => {
 
     try {
       if (scheduleModal.rescheduleAppt) {
-        await requestApi(`/api/admin/appointments/${scheduleModal.rescheduleAppt.id}/reschedule`, {
+        await requestApi(`/api/manager/appointments/${scheduleModal.rescheduleAppt.id}/reschedule`, {
           method: 'PATCH',
           body: {
             centreId: scheduleForm.centreId,
@@ -215,7 +215,7 @@ const WorkerVerification = () => {
         });
         setSuccess('Appointment rescheduled successfully.');
       } else {
-        await requestApi('/api/admin/appointments', {
+        await requestApi('/api/manager/appointments', {
           method: 'POST',
           body: {
             applicationId: scheduleModal.app.id,
@@ -249,7 +249,7 @@ const WorkerVerification = () => {
     setModalError('');
     setSubmitting(true);
     try {
-      await requestApi(`/api/admin/appointments/${cancelModal.apptId}/cancel`, {
+      await requestApi(`/api/manager/appointments/${cancelModal.apptId}/cancel`, {
         method: 'PATCH',
         body: { reason: cancelReason.trim() },
       });
@@ -265,7 +265,7 @@ const WorkerVerification = () => {
 
   const handleAttendance = async (apptId, attendanceStatus) => {
     try {
-      await requestApi(`/api/admin/appointments/${apptId}/attendance`, {
+      await requestApi(`/api/manager/appointments/${apptId}/attendance`, {
         method: 'PATCH',
         body: { attendanceStatus },
       });
@@ -316,7 +316,7 @@ const WorkerVerification = () => {
     setSubmitting(true);
     setSuccess('');
     try {
-      await requestApi('/api/admin/assessments', {
+      await requestApi('/api/manager/assessments', {
         method: 'POST',
         body: {
           applicationId: assessModal.app.id,
@@ -356,7 +356,7 @@ const WorkerVerification = () => {
     setModalError('');
     setSubmitting(true);
     try {
-      await requestApi(`/api/admin/workers/${promoteModal.worker.id}/progression`, {
+      await requestApi(`/api/manager/workers/${promoteModal.worker.id}/progression`, {
         method: 'PATCH',
         body: {
           skillId: promoteModal.approvedSkill.skillId,
@@ -376,12 +376,31 @@ const WorkerVerification = () => {
   };
 
   const handleQrAction = async (workerId, action) => {
+    setError('');
+    setSuccess('');
     try {
-      await requestApi(`/api/admin/workers/${workerId}/qr`, { method: 'PATCH', body: { action } });
-      setSuccess(`Worker QR ${action === 'regenerate' ? 'regenerated' : 'toggled'}.`);
+      const res = await requestApi(`/api/manager/workers/${workerId}/qr`, { method: 'PATCH', body: { action } });
+      if (res?.worker) {
+        setWorkers((prev) => prev.map((w) => (w.id === workerId ? { ...w, qrActive: res.worker.qrActive, qrToken: res.worker.qrToken } : w)));
+      }
+      setSuccess(
+        action === 'regenerate'
+          ? 'Worker QR regenerated.'
+          : `Worker QR ${res?.worker?.qrActive ? 'enabled' : 'disabled'}.`
+      );
       await loadAll();
     } catch (err) {
       setError(err.message || 'QR update failed');
+    }
+  };
+
+  const handleOpenIdCard = async (w) => {
+    setError('');
+    try {
+      const res = await requestApi(`/api/manager/workers/${w.id}/id-card`);
+      setPreviewCardWorker(res.idCard);
+    } catch (err) {
+      setError(err.message || 'Failed to load worker ID card');
     }
   };
 
@@ -601,7 +620,7 @@ const WorkerVerification = () => {
                   <span className={`pill ${w.isApprovedWorker ? 's-ok' : 's-warn'}`}>
                     {w.isApprovedWorker ? 'Approved Worker' : 'Applicant'}
                   </span>
-                  <button type="button" className="btn btn-outline btn-sm" onClick={() => setPreviewCardWorker({ ...w.user, workerIdCode: w.workerCode, qrToken: w.qrToken, qrActive: w.qrActive })}>
+                  <button type="button" className="btn btn-outline btn-sm" onClick={() => handleOpenIdCard(w)}>
                     <HiOutlineQrCode style={{ marginRight: '4px' }} /> ID Card
                   </button>
                   <button type="button" className="btn btn-outline btn-sm" onClick={() => handleQrAction(w.id, 'toggle')}>
@@ -1050,7 +1069,7 @@ const WorkerVerification = () => {
       )}
 
       {previewCardWorker && (
-        <WorkerIDCardModal worker={previewCardWorker} onClose={() => setPreviewCardWorker(null)} />
+        <WorkerIDCardModal idCard={previewCardWorker} onClose={() => setPreviewCardWorker(null)} />
       )}
     </div>
   );

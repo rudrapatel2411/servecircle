@@ -10,6 +10,7 @@ datasource db {
 enum UserRole {
   CUSTOMER
   WORKER
+  MANAGER
   ADMIN
   B2B
 }

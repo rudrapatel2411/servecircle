@@ -88,13 +88,18 @@ import WorkerEvents from './pages/worker/WorkerEvents';
 /* Admin */
 import AdminDashboard from './pages/admin/AdminDashboard';
 import AdminBookings from './pages/admin/AdminBookings';
-import WorkerVerification from './pages/admin/WorkerVerification';
-import AdminTraining from './pages/admin/AdminTraining';
+import AdminManagers from './pages/admin/AdminManagers';
 import AdminAnalytics from './pages/admin/AdminAnalytics';
 import AdminCoupons from './pages/admin/AdminCoupons';
 import AdminComplaints from './pages/admin/AdminComplaints';
 import AdminPartners from './pages/admin/AdminPartners';
 import AdminNotifications from './pages/admin/AdminNotifications';
+
+/* Manager */
+import ManagerDashboard from './pages/manager/ManagerDashboard';
+import ManagerAssessments from './pages/manager/ManagerAssessments';
+import ManagerTraining from './pages/manager/ManagerTraining';
+import ManagerB2BHub from './pages/manager/ManagerB2BHub';
 
 /* B2B (Admin - Multi-Client View) */
 import B2BDashboard from './pages/b2b/B2BDashboard';
@@ -216,19 +221,25 @@ function App() {
         <Route path="/admin" element={<DashboardLayout panel="admin" />}>
           <Route index element={<AdminDashboard />} />
           <Route path="bookings" element={<AdminBookings />} />
-          <Route path="workers" element={<WorkerVerification />} />
-          <Route path="training" element={<AdminTraining />} />
+          <Route path="managers" element={<AdminManagers />} />
           <Route path="analytics" element={<AdminAnalytics />} />
           <Route path="coupons" element={<AdminCoupons />} />
           <Route path="complaints" element={<AdminComplaints />} />
           <Route path="partners" element={<AdminPartners />} />
           <Route path="notifications" element={<AdminNotifications />} />
-          <Route path="b2b" element={<B2BDashboard />} />
-          <Route path="b2b/booking" element={<B2BBooking />} />
-          <Route path="b2b/contracts" element={<B2BContracts />} />
-          <Route path="b2b/locations" element={<B2BLocations />} />
-          <Route path="b2b/team" element={<B2BTeam />} />
-          <Route path="b2b/invoices" element={<B2BInvoices />} />
+        </Route>
+
+        {/* Manager Portal (City-Scoped Assessments, Training, Complaints, Coupons & B2B) */}
+        <Route path="/manager" element={<DashboardLayout panel="manager" />}>
+          <Route index element={<ManagerDashboard />} />
+          <Route path="workers" element={<ManagerAssessments />} />
+          <Route path="training" element={<ManagerTraining />} />
+          <Route path="complaints" element={<AdminComplaints mode="manager" />} />
+          <Route path="coupons" element={<AdminCoupons mode="manager" />} />
+          <Route path="b2b" element={<ManagerB2BHub />} />
+          <Route path="b2b/contracts" element={<ManagerB2BHub initialTab="contracts" />} />
+          <Route path="b2b/locations" element={<ManagerB2BHub initialTab="locations" />} />
+          <Route path="b2b/invoices" element={<ManagerB2BHub initialTab="invoices" />} />
         </Route>
 
         <Route path="/b2b" element={<DashboardLayout panel="b2b" />}>

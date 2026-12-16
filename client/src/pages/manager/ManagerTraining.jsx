@@ -16,6 +16,7 @@ import {
   HiOutlinePencilSquare,
   HiOutlinePlayCircle,
   HiOutlinePlusCircle,
+  HiOutlineQrCode,
   HiOutlineTrash,
   HiOutlineTrophy,
   HiOutlineUserGroup,
@@ -23,9 +24,10 @@ import {
 } from 'react-icons/hi2';
 import { requestApi } from '../../utils/authSession';
 import TrainingAttendanceCalendar from '../../components/TrainingAttendanceCalendar';
+import WorkerIDCardModal from '../../components/WorkerIDCardModal';
 import { SkeletonList } from '../../components/ui';
 import '../Dashboard.css';
-import './AdminPages.css';
+import '../admin/AdminPages.css';
 import '../../styles/TrainingAcademy.css';
 
 const STATUS_BADGE = {
@@ -139,12 +141,41 @@ const AdminTraining = () => {
     description: '',
   });
   const [submitting, setSubmitting] = useState(false);
+  const [previewCardWorker, setPreviewCardWorker] = useState(null);
+
+  const handleQrAction = async (workerProfileId, action = 'toggle') => {
+    if (!workerProfileId) return;
+    setError('');
+    setSuccess('');
+    try {
+      const res = await requestApi(`/api/manager/workers/${workerProfileId}/qr`, { method: 'PATCH', body: { action } });
+      setSuccess(
+        action === 'regenerate'
+          ? 'Rookie QR regenerated.'
+          : `Rookie QR ${res?.worker?.qrActive ? 'enabled' : 'disabled'}.`
+      );
+      await loadAll();
+    } catch (err) {
+      setError(err.message || 'QR update failed');
+    }
+  };
+
+  const handleOpenIdCard = async (workerProfileId) => {
+    if (!workerProfileId) return;
+    setError('');
+    try {
+      const res = await requestApi(`/api/manager/workers/${workerProfileId}/id-card`);
+      setPreviewCardWorker(res.idCard);
+    } catch (err) {
+      setError(err.message || 'Failed to load rookie ID card');
+    }
+  };
 
   const loadAll = async () => {
     setLoading(true);
     setError('');
     try {
-      const data = await requestApi('/api/admin/training/overview');
+      const data = await requestApi('/api/manager/training/overview');
       setEnrollments(data.enrollments || []);
       setUnassignedRookies(data.unassignedRookies || []);
       setCentres(data.centres || []);
@@ -168,6 +199,8 @@ const AdminTraining = () => {
       key: `enr-${e.id}`,
       type: 'enrollment',
       id: e.id,
+      workerProfileId: e.workerProfileId || e.workerProfile?.id || '',
+      qrActive: Boolean(e.workerProfile?.qrActive),
       code: e.enrollmentCode,
       workerCode: e.workerProfile?.workerCode,
       fullName: e.workerProfile?.user?.fullName || 'Rookie Worker',
@@ -191,6 +224,8 @@ const AdminTraining = () => {
         key: `rookie-${r.id}`,
         type: 'unassigned',
         id: r.id,
+        workerProfileId: r.id,
+        qrActive: Boolean(r.qrActive),
         code: r.workerCode,
         workerCode: r.workerCode,
         fullName: r.user?.fullName || 'New Rookie',
@@ -277,7 +312,7 @@ const AdminTraining = () => {
     setError('');
     setSuccess('');
     try {
-      await requestApi(`/api/admin/training/enrollments/${enrollmentId}/attendance`, {
+      await requestApi(`/api/manager/training/enrollments/${enrollmentId}/attendance`, {
         method: 'POST',
         body: {
           attendanceDate: dateIso,
@@ -342,7 +377,7 @@ const AdminTraining = () => {
     setSuccess('');
     try {
       if (scheduleModal.mode === 'approve') {
-        await requestApi(`/api/admin/training/enrollments/${scheduleModal.enrollment.id}/approve`, {
+        await requestApi(`/api/manager/training/enrollments/${scheduleModal.enrollment.id}/approve`, {
           method: 'POST',
           body: {
             centreId: scheduleForm.centreId,
@@ -354,7 +389,7 @@ const AdminTraining = () => {
         });
         setSuccess('Training approved and daily batch schedule assigned.');
       } else if (scheduleModal.mode === 'edit') {
-        await requestApi(`/api/admin/training/enrollments/${scheduleModal.enrollment.id}/schedule`, {
+        await requestApi(`/api/manager/training/enrollments/${scheduleModal.enrollment.id}/schedule`, {
           method: 'PATCH',
           body: {
             centreId: scheduleForm.centreId,
@@ -366,7 +401,7 @@ const AdminTraining = () => {
         });
         setSuccess('Training centre and daily time slot updated.');
       } else if (scheduleModal.mode === 'direct') {
-        const res = await requestApi('/api/admin/training/enrollments/direct-schedule', {
+        const res = await requestApi('/api/manager/training/enrollments/direct-schedule', {
           method: 'POST',
           body: {
             workerProfileId: scheduleModal.rookie.id,
@@ -398,7 +433,7 @@ const AdminTraining = () => {
     setError('');
     setSuccess('');
     try {
-      await requestApi(`/api/admin/training/enrollments/${enr.id}/reject`, {
+      await requestApi(`/api/manager/training/enrollments/${enr.id}/reject`, {
         method: 'POST',
         body: { reason },
       });
@@ -429,7 +464,7 @@ const AdminTraining = () => {
     setError('');
     setSuccess('');
     try {
-      await requestApi(`/api/admin/training/tests/${gradeModal.test.id}/grade`, {
+      await requestApi(`/api/manager/training/tests/${gradeModal.test.id}/grade`, {
         method: 'POST',
         body: {
           practicalMarks: Number(gradeForm.practicalMarks),
@@ -460,7 +495,7 @@ const AdminTraining = () => {
     setError('');
     setSuccess('');
     try {
-      await requestApi(`/api/admin/training/enrollments/${dropoutModal.id}/drop-out`, {
+      await requestApi(`/api/manager/training/enrollments/${dropoutModal.id}/drop-out`, {
         method: 'POST',
         body: { reason: dropoutReason || 'Left mid-training without completion' },
       });
@@ -479,7 +514,7 @@ const AdminTraining = () => {
     setError('');
     setSuccess('');
     try {
-      await requestApi(`/api/admin/training/enrollments/${enr.id}/promote-junior`, {
+      await requestApi(`/api/manager/training/enrollments/${enr.id}/promote-junior`, {
         method: 'POST',
       });
       setSuccess(`${enr.workerProfile?.user?.fullName} promoted to JUNIOR Worker for ${enr.skill?.name}!`);
@@ -494,7 +529,7 @@ const AdminTraining = () => {
     setError('');
     setSuccess('');
     try {
-      await requestApi(`/api/admin/training/skills/${skillId}`, {
+      await requestApi(`/api/manager/training/skills/${skillId}`, {
         method: 'PATCH',
         body: {
           isTrainingAvailable: Boolean(skillDraft.isTrainingAvailable),
@@ -519,7 +554,7 @@ const AdminTraining = () => {
     setError('');
     setSuccess('');
     try {
-      await requestApi('/api/admin/training/videos', {
+      await requestApi('/api/manager/training/videos', {
         method: 'POST',
         body: {
           skillId: videoForm.skillId || null,
@@ -544,7 +579,7 @@ const AdminTraining = () => {
     setError('');
     setSuccess('');
     try {
-      await requestApi(`/api/admin/training/videos/${videoId}`, { method: 'DELETE' });
+      await requestApi(`/api/manager/training/videos/${videoId}`, { method: 'DELETE' });
       setSuccess('Video removed.');
       await loadAll();
     } catch (err) {
@@ -799,6 +834,27 @@ const AdminTraining = () => {
                           }}
                         >
                           <HiOutlineNoSymbol size={16} /> Mark Dropped Out
+                        </button>
+                      </>
+                    )}
+
+                    {selectedProfile.workerProfileId && (
+                      <>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          style={{ color: '#fff', borderColor: 'rgba(255,255,255,0.4)' }}
+                          onClick={() => handleOpenIdCard(selectedProfile.workerProfileId)}
+                        >
+                          <HiOutlineQrCode size={16} /> ID Card
+                        </button>
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          style={{ color: '#fff', borderColor: 'rgba(255,255,255,0.4)' }}
+                          onClick={() => handleQrAction(selectedProfile.workerProfileId, 'toggle')}
+                        >
+                          {selectedProfile.qrActive ? 'Disable QR' : 'Enable QR'}
                         </button>
                       </>
                     )}
@@ -1631,6 +1687,10 @@ const AdminTraining = () => {
           </div>
         </div>,
         document.body
+      )}
+
+      {previewCardWorker && (
+        <WorkerIDCardModal idCard={previewCardWorker} onClose={() => setPreviewCardWorker(null)} />
       )}
     </div>
   );

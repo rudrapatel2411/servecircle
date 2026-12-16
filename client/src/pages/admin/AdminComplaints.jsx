@@ -6,7 +6,12 @@ import {
   HiOutlineArrowUpCircle,
   HiOutlineChatBubbleLeftRight,
 } from 'react-icons/hi2';
-import { fetchAdminComplaints, updateAdminComplaint } from '../../utils/bookingApi';
+import {
+  fetchAdminComplaints,
+  fetchManagerComplaints,
+  updateAdminComplaint,
+  updateManagerComplaint,
+} from '../../utils/bookingApi';
 import Pagination from '../../components/Pagination';
 import '../Dashboard.css';
 import './AdminPages.css';
@@ -26,7 +31,7 @@ const statusConfig = {
   CLOSED: { label: 'Closed', color: 'default' },
 };
 
-const AdminComplaints = () => {
+const AdminComplaints = ({ mode = 'admin' }) => {
   const { t } = useTranslation();
   const [complaints, setComplaints] = useState([]);
   const [filter, setFilter] = useState('all');
@@ -39,7 +44,8 @@ const AdminComplaints = () => {
 
   const loadComplaints = () => {
     setLoading(true);
-    fetchAdminComplaints()
+    const fetcher = mode === 'manager' ? fetchManagerComplaints : fetchAdminComplaints;
+    fetcher()
       .then((list) => setComplaints(list))
       .catch(() => setComplaints([]))
       .finally(() => setLoading(false));
@@ -54,7 +60,8 @@ const AdminComplaints = () => {
   const handleStatusUpdate = async (id, status) => {
     setBusyId(id);
     try {
-      await updateAdminComplaint(id, {
+      const updater = mode === 'manager' ? updateManagerComplaint : updateAdminComplaint;
+      await updater(id, {
         status,
         ...(resolutionNotes[id] ? { resolutionNote: resolutionNotes[id] } : {}),
       });

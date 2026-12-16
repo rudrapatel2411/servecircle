@@ -27,10 +27,11 @@ import {
  HiOutlineChartBar,
  HiOutlineDocumentText,
  HiOutlineUsers,
+ HiOutlineExclamationTriangle,
 } from 'react-icons/hi2';
 import LanguageToggle from './LanguageToggle';
 import WorkerVerifyModal from './WorkerVerifyModal';
-import { getSession, logoutSession } from '../utils/authSession';
+import { getSession, logoutSession, requestApi } from '../utils/authSession';
 import { getWorkerCategory } from '../utils/workerCategoryHelper';
 import {
   fetchWorkerNotifications,
@@ -141,8 +142,14 @@ const panelBottomNavMap = {
   admin: [
     { path: '/admin', label: 'Home', icon: <HiOutlineHome />, end: true },
     { path: '/admin/bookings', label: 'Bookings', icon: <HiOutlineCalendarDays />, end: false },
-    { path: '/admin/workers', label: 'Workers', icon: <HiOutlineUsers />, end: false },
+    { path: '/admin/managers', label: 'Managers', icon: <HiOutlineUsers />, end: false },
     { path: '/admin/analytics', label: 'Analytics', icon: <HiOutlineChartBar />, end: false },
+  ],
+  manager: [
+    { path: '/manager', label: 'Home', icon: <HiOutlineHome />, end: true },
+    { path: '/manager/workers', label: 'Tests', icon: <HiOutlineUsers />, end: false },
+    { path: '/manager/training', label: 'Training', icon: <HiOutlineCalendarDays />, end: false },
+    { path: '/manager/complaints', label: 'Complaints', icon: <HiOutlineExclamationTriangle />, end: false },
   ],
   b2b: [
     { path: '/b2b', label: 'Home', icon: <HiOutlineHome />, end: true },
@@ -362,6 +369,21 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
             date: new Date(b.updatedAt || b.createdAt).toLocaleString('en-IN'),
           }));
           setNotifications(recent);
+        })
+        .catch(() => {});
+    } else if (panel === 'manager') {
+      requestApi('/api/manager/notifications')
+        .then((d) => {
+          setNotifications(
+            (d?.notifications || []).slice(0, 12).map((n) => ({
+              id: n.id,
+              title: n.title,
+              message: n.message,
+              type: n.type || 'info',
+              read: Boolean(n.isRead),
+              date: new Date(n.createdAt).toLocaleString('en-IN'),
+            }))
+          );
         })
         .catch(() => {});
     }
@@ -602,6 +624,7 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
  .slice(0, 2);
  }
  if (panel === 'admin') return 'A';
+ if (panel === 'manager') return 'M';
  if (panel === 'worker') return 'R'; // Ramesh
  if (panel === 'b2b') return 'G'; // Green Valley
  return 'R'; // Rudra
@@ -614,6 +637,8 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
  switch (panel) {
  case 'admin':
  return { name: 'System Admin', email: 'admin@servecircle.in' };
+ case 'manager':
+ return { name: 'City Manager', email: 'manager@servecircle.in' };
  case 'worker':
  return { name: 'Ramesh Kumar', email: 'ramesh@test.com' };
  case 'b2b':
@@ -757,7 +782,7 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
         <div className="dash-panel-title">
           <span className="dash-panel-badge">{panel}</span>
           <span className="dash-panel-label">
-            {panel === 'worker' ? 'Worker Panel' : panel === 'admin' ? 'Admin Dashboard' : 'B2B Client Portal'}
+            {panel === 'worker' ? 'Worker Panel' : panel === 'manager' ? 'Manager Panel' : panel === 'admin' ? 'Admin Dashboard' : 'B2B Client Portal'}
           </span>
         </div>
       )}

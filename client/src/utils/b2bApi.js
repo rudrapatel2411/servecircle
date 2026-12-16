@@ -36,22 +36,22 @@ export const createB2BSupportTicketApi = (payload) =>
   requestApi('/api/b2b/support', { method: 'POST', body: payload });
 
 // ── Admin B2B Portal API ────────────────────────────────────────────────────
-export const fetchAdminB2BOverview = () => requestApi('/api/admin/b2b/overview');
+export const fetchAdminB2BOverview = () => requestApi('/api/manager/b2b/overview');
 
 export const reviewAdminB2BContract = (contractId, payload) =>
-  requestApi(`/api/admin/b2b/contracts/${contractId}`, { method: 'PATCH', body: payload });
+  requestApi(`/api/manager/b2b/contracts/${contractId}`, { method: 'PATCH', body: payload });
 
 export const assignAdminB2BWorkers = (workOrderId, payload) =>
-  requestApi(`/api/admin/b2b/work-orders/${workOrderId}/assign`, { method: 'POST', body: payload });
+  requestApi(`/api/manager/b2b/work-orders/${workOrderId}/assign`, { method: 'POST', body: payload });
 
 export const updateAdminB2BWorkOrderStatus = (workOrderId, payload) =>
-  requestApi(`/api/admin/b2b/work-orders/${workOrderId}/status`, { method: 'PATCH', body: payload });
+  requestApi(`/api/manager/b2b/work-orders/${workOrderId}/status`, { method: 'PATCH', body: payload });
 
 export const replyAdminB2BSupportTicket = (ticketId, payload) =>
-  requestApi(`/api/admin/b2b/support/${ticketId}`, { method: 'PATCH', body: payload });
+  requestApi(`/api/manager/b2b/support/${ticketId}`, { method: 'PATCH', body: payload });
 
 export const updateAdminB2BInvoice = (invoiceId, payload) =>
-  requestApi(`/api/admin/b2b/invoices/${invoiceId}`, { method: 'PATCH', body: payload });
+  requestApi(`/api/manager/b2b/invoices/${invoiceId}`, { method: 'PATCH', body: payload });
 
 // ── Worker B2B Site Assignments API ─────────────────────────────────────────
 export const fetchWorkerB2BJobs = () => requestApi('/api/worker/b2b-jobs');

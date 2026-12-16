@@ -31,8 +31,12 @@ const STATUS_STYLE = {
   CANCELLED: { bg: '#fee2e2', color: '#991b1b', label: 'Cancelled' },
 };
 
-const B2BDashboard = () => {
+const B2BDashboard = ({ onSwitchTab, embedded = false }) => {
   const navigate = useNavigate();
+  const goTab = (tab, fallbackPath) => {
+    if (onSwitchTab) onSwitchTab(tab);
+    else navigate(fallbackPath);
+  };
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [filter, setFilter] = useState('ALL');
@@ -128,21 +132,20 @@ const B2BDashboard = () => {
   const unpaidInvoicesTotal = invoices.filter((i) => i.status === 'UNPAID').reduce((s, i) => s + i.totalAmountInr, 0);
 
   return (
-    <div className="page-content">
-      <div className="page-header">
-        <div>
-          <h1 className="page-title">Admin B2B Command Hub</h1>
-          <p className="page-subtitle">Review incoming B2B society requests, inspect client phone & site details, and dispatch verified workers.</p>
+    <div className={embedded ? '' : 'page-content'}>
+      {!embedded && (
+        <div className="page-header">
+          <div>
+            <h1 className="page-title">Manager B2B Command Hub</h1>
+            <p className="page-subtitle">Review incoming B2B society requests, inspect client phone & site details, and dispatch verified workers.</p>
+          </div>
+          <div className="sc-actions-wrap">
+            <button className="btn btn-outline" onClick={() => goTab('contracts', '/manager/b2b?tab=contracts')}>
+              AMCs ({pendingContractsCount} pending)
+            </button>
+          </div>
         </div>
-        <div className="sc-actions-wrap">
-          <button className="btn btn-outline" onClick={() => navigate('/admin/b2b/contracts')}>
-            AMCs ({pendingContractsCount} pending)
-          </button>
-          <button className="btn btn-primary" onClick={() => navigate('/admin/b2b/booking')}>
-            + Create B2B Order
-          </button>
-        </div>
-      </div>
+      )}
 
       {loading ? (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
@@ -156,15 +159,15 @@ const B2BDashboard = () => {
               <span className="b2b-kpi-label"><HiOutlineWrenchScrewdriver style={{ verticalAlign: 'middle' }} /> New B2B Requests</span>
               <span className="b2b-kpi-value sc-tnum" style={{ color: pendingOrdersCount > 0 ? '#d97706' : '#0f172a' }}>{pendingOrdersCount}</span>
             </div>
-            <div className="b2b-kpi" style={{ cursor: 'pointer' }} onClick={() => navigate('/admin/b2b/contracts')}>
+            <div className="b2b-kpi" style={{ cursor: 'pointer' }} onClick={() => goTab('contracts', '/manager/b2b?tab=contracts')}>
               <span className="b2b-kpi-label"><HiOutlineDocumentText style={{ verticalAlign: 'middle' }} /> Active / Pending AMCs</span>
               <span className="b2b-kpi-value sc-tnum">{activeContractsCount} / {pendingContractsCount}</span>
             </div>
-            <div className="b2b-kpi" style={{ cursor: 'pointer' }} onClick={() => navigate('/admin/b2b/locations')}>
+            <div className="b2b-kpi" style={{ cursor: 'pointer' }} onClick={() => goTab('locations', '/manager/b2b?tab=locations')}>
               <span className="b2b-kpi-label"><HiOutlineMapPin style={{ verticalAlign: 'middle' }} /> Registered Sites</span>
               <span className="b2b-kpi-value sc-tnum">{(data?.locations || []).length}</span>
             </div>
-            <div className="b2b-kpi" style={{ cursor: 'pointer' }} onClick={() => navigate('/admin/b2b/invoices')}>
+            <div className="b2b-kpi" style={{ cursor: 'pointer' }} onClick={() => goTab('invoices', '/manager/b2b?tab=invoices')}>
               <span className="b2b-kpi-label"><HiOutlineReceiptPercent style={{ verticalAlign: 'middle' }} /> Unpaid B2B Billing</span>
               <span className="b2b-kpi-value sc-tnum">₹{unpaidInvoicesTotal.toLocaleString('en-IN')}</span>
             </div>

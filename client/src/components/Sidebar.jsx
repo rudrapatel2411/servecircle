@@ -72,17 +72,20 @@ const sidebarConfig = {
   admin: [
     { path: '/admin', icon: <HiOutlineHome />, labelKey: 'admin.dashboard', end: true },
     { path: '/admin/bookings', icon: <HiOutlineClipboardDocumentList />, labelKey: 'admin.bookings' },
-    { path: '/admin/workers', icon: <HiOutlineUsers />, labelKey: 'admin.workers' },
-    { path: '/admin/training', icon: <HiOutlineAcademicCap />, labelKey: 'admin.training', fallbackLabel: 'Rookie Training' },
+    { path: '/admin/managers', icon: <HiOutlineUsers />, labelKey: 'admin.managers', fallbackLabel: 'Managers' },
     { path: '/admin/analytics', icon: <HiOutlineChartBar />, labelKey: 'admin.analytics' },
     { path: '/admin/coupons', icon: <HiOutlineTicket />, labelKey: 'admin.coupons' },
     { path: '/admin/complaints', icon: <HiOutlineExclamationTriangle />, labelKey: 'admin.complaints' },
     { path: '/admin/partners', icon: <HiOutlineBuildingOffice2 />, labelKey: 'admin.partners' },
     { path: '/admin/notifications', icon: <HiOutlineBell />, labelKey: 'admin.notifications' },
-    { path: '/admin/b2b', icon: <HiOutlineDocumentText style={{ color: '#2563eb' }} />, labelKey: 'admin.b2bPortal' },
-    { path: '/admin/b2b/contracts', icon: <HiOutlineDocumentText />, labelKey: 'b2b.contracts' },
-    { path: '/admin/b2b/locations', icon: <HiOutlineMapPin />, labelKey: 'b2b.locations' },
-    { path: '/admin/b2b/invoices', icon: <HiOutlineReceiptPercent />, labelKey: 'b2b.invoices' },
+  ],
+  manager: [
+    { path: '/manager', icon: <HiOutlineHome />, labelKey: 'manager.dashboard', fallbackLabel: 'Overview', end: true },
+    { path: '/manager/workers', icon: <HiOutlineUsers />, labelKey: 'manager.workers', fallbackLabel: 'Worker Tests & Apps' },
+    { path: '/manager/training', icon: <HiOutlineAcademicCap />, labelKey: 'manager.training', fallbackLabel: 'Rookie Training' },
+    { path: '/manager/complaints', icon: <HiOutlineExclamationTriangle />, labelKey: 'admin.complaints', fallbackLabel: 'Complaints' },
+    { path: '/manager/coupons', icon: <HiOutlineTicket />, labelKey: 'admin.coupons', fallbackLabel: 'Coupons & Offers' },
+    { path: '/manager/b2b', icon: <HiOutlineBuildingOffice2 style={{ color: '#2563eb' }} />, labelKey: 'admin.b2bPortal', fallbackLabel: 'B2B Operations' },
   ],
   b2b: [
     { path: '/b2b', icon: <HiOutlineHome />, labelKey: 'b2b.dashboard', end: true },
@@ -100,6 +103,7 @@ const sidebarConfig = {
 
 const panelLabels = {
   worker: { icon: 'WK', label: 'Worker Panel' },
+  manager: { icon: 'MG', label: 'Manager Panel' },
   admin: { icon: 'AD', label: 'Admin Panel' },
   b2b: { icon: 'B2', label: 'B2B Client Portal' },
 };

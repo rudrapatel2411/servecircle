@@ -1,0 +1,161 @@
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import {
+  HiOutlineClipboardDocumentCheck,
+  HiOutlineAcademicCap,
+  HiOutlineCalendarDays,
+  HiOutlineUsers,
+  HiOutlineMapPin,
+  HiOutlineArrowRight,
+  HiOutlineArrowPath,
+} from 'react-icons/hi2';
+import { requestApi } from '../../utils/authSession.js';
+import '../admin/AdminPages.css';
+
+export default function ManagerDashboard() {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  const loadDashboard = async () => {
+    setLoading(true);
+    setError('');
+    try {
+      const res = await requestApi('/api/manager/dashboard');
+      setData(res);
+    } catch (err) {
+      setError(err.message || 'Failed to load manager dashboard');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadDashboard();
+  }, []);
+
+  const stats = data?.stats || {};
+  const cityLabel = data?.activeCityFilter || data?.assignedCity || 'All Cities';
+
+  const kpis = [
+    {
+      label: 'Pending Worker Apps',
+      value: stats.pendingApplications ?? 0,
+      icon: <HiOutlineClipboardDocumentCheck />,
+      color: '#2563eb',
+      bg: '#eff6ff',
+      to: '/manager/workers',
+    },
+    {
+      label: 'Scheduled Assessments',
+      value: stats.scheduledAppointments ?? 0,
+      icon: <HiOutlineCalendarDays />,
+      color: '#7c3aed',
+      bg: '#f5f3ff',
+      to: '/manager/workers',
+    },
+    {
+      label: 'Pending Test Grades',
+      value: stats.pendingGradeTests ?? 0,
+      icon: <HiOutlineAcademicCap />,
+      color: '#d97706',
+      bg: '#fffbeb',
+      to: '/manager/training',
+    },
+    {
+      label: 'City Workers',
+      value: stats.totalWorkers ?? 0,
+      icon: <HiOutlineUsers />,
+      color: '#059669',
+      bg: '#ecfdf5',
+      to: '/manager/workers',
+    },
+  ];
+
+  return (
+    <div className="admin-page">
+      <div className="dash-welcome" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+        <div>
+          <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '4px 10px', borderRadius: '999px', background: '#eff6ff', color: '#1d4ed8', fontSize: '0.8rem', fontWeight: 700, marginBottom: '6px' }}>
+            <HiOutlineMapPin /> City: {cityLabel}
+          </div>
+          <h2>Manager Operations</h2>
+          <p>Review worker skill applications, conduct assessments, and manage rookie training &amp; tests.</p>
+        </div>
+        <button className="btn btn-outline btn-sm" onClick={loadDashboard} disabled={loading}>
+          <HiOutlineArrowPath /> Refresh
+        </button>
+      </div>
+
+      {error && (
+        <div className="card" style={{ padding: '12px 16px', marginBottom: '16px', borderColor: '#fecaca', background: '#fef2f2', color: '#991b1b' }}>
+          {error}
+        </div>
+      )}
+
+      <div className="stats-container" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '16px', marginBottom: '20px' }}>
+        {kpis.map((item) => (
+          <Link key={item.label} to={item.to} className="stat-card" style={{ textDecoration: 'none', color: 'inherit' }}>
+            <div className="stat-icon" style={{ background: item.bg, color: item.color }}>{item.icon}</div>
+            <div className="stat-details">
+              <span className="stat-value">{loading ? '—' : item.value}</span>
+              <span className="stat-label">{item.label}</span>
+            </div>
+          </Link>
+        ))}
+      </div>
+
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
+        <div className="card" style={{ padding: '20px' }}>
+          <h3 style={{ margin: '0 0 8px' }}>Worker Assessments &amp; Onboarding</h3>
+          <p style={{ color: 'var(--sub)', fontSize: '0.9rem', marginBottom: '14px' }}>
+            Review skill applications, schedule practical/online assessments, record attendance, grade tests, and manage worker level progression &amp; QR IDs.
+          </p>
+          <Link to="/manager/workers" className="btn btn-primary btn-sm" style={{ textDecoration: 'none' }}>
+            Open Assessments <HiOutlineArrowRight />
+          </Link>
+        </div>
+
+        <div className="card" style={{ padding: '20px' }}>
+          <h3 style={{ margin: '0 0 8px' }}>Rookie Training &amp; Tests</h3>
+          <p style={{ color: 'var(--sub)', fontSize: '0.9rem', marginBottom: '14px' }}>
+            Approve or direct-schedule rookie training batches, mark daily attendance, grade weekly/final tests, manage training videos, and promote to Junior.
+          </p>
+          <Link to="/manager/training" className="btn btn-primary btn-sm" style={{ textDecoration: 'none' }}>
+            Open Rookie Training <HiOutlineArrowRight />
+          </Link>
+        </div>
+
+        <div className="card" style={{ padding: '20px' }}>
+          <h3 style={{ margin: '0 0 8px' }}>Support &amp; Complaints</h3>
+          <p style={{ color: 'var(--sub)', fontSize: '0.9rem', marginBottom: '14px' }}>
+            Review city complaints, update ticket status (In Progress, Escalated, Resolved, Closed), and log resolution notes.
+          </p>
+          <Link to="/manager/complaints" className="btn btn-primary btn-sm" style={{ textDecoration: 'none' }}>
+            Open Complaints <HiOutlineArrowRight />
+          </Link>
+        </div>
+
+        <div className="card" style={{ padding: '20px' }}>
+          <h3 style={{ margin: '0 0 8px' }}>Coupons &amp; Offers</h3>
+          <p style={{ color: 'var(--sub)', fontSize: '0.9rem', marginBottom: '14px' }}>
+            Create and manage promo codes, discount percentages/amounts, usage limits, and validity windows.
+          </p>
+          <Link to="/manager/coupons" className="btn btn-primary btn-sm" style={{ textDecoration: 'none' }}>
+            Open Coupons <HiOutlineArrowRight />
+          </Link>
+        </div>
+
+        <div className="card" style={{ padding: '20px' }}>
+          <h3 style={{ margin: '0 0 8px' }}>B2B Society &amp; Enterprise Portal</h3>
+          <p style={{ color: 'var(--sub)', fontSize: '0.9rem', marginBottom: '14px' }}>
+            Review B2B AMC contracts, assign crew to bulk work orders, reply to society support tickets, and manage B2B invoices.
+          </p>
+          <Link to="/manager/b2b" className="btn btn-primary btn-sm" style={{ textDecoration: 'none' }}>
+            Open B2B Operations <HiOutlineArrowRight />
+          </Link>
+        </div>
+      </div>
+    </div>
+  );
+}
