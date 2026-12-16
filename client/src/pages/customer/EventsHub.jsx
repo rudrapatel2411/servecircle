@@ -456,60 +456,25 @@ const EventsHub = () => {
 
 
  {/* Navigation tabs to save vertical scrolling space */}
- <div className="tabs-container" style={{
- display: 'flex',
- background: 'var(--gray-100)',
- padding: '4px',
- borderRadius: 'var(--radius-lg)',
- marginBottom: '24px',
- border: '1px solid var(--glass-edge)',
- maxWidth: '500px'
+ <div className="tabs-container seg sk" style={{
+ maxWidth: '460px',
+ marginBottom: '18px'
  }}>
  <button
  type="button"
+ className={activeTab === 'theme' ? 'on' : ''}
  onClick={() => setActiveTab('theme')}
- style={{
- flex: 1,
- padding: '12px 16px',
- borderRadius: 'var(--radius-md)',
- border: 'none',
- background: activeTab === 'theme' ? 'white' : 'transparent',
- color: activeTab === 'theme' ? 'var(--primary-700)' : 'var(--gray-500)',
- fontWeight: activeTab === 'theme' ? '800' : '650',
- fontSize: '0.85rem',
- cursor: 'pointer',
- boxShadow: activeTab === 'theme' ? 'var(--shadow-sm)' : 'none',
- transition: 'all 0.2s',
- display: 'flex',
- alignItems: 'center',
- justifyContent: 'center',
- gap: '6px'
- }}
+ style={{ whiteSpace: 'nowrap', padding: '9px 14px', fontSize: '0.84rem' }}
  >
- {t('eventsHub.tabTheme', ' 1. Theme & Decor')}
+ Theme &amp; Decor
  </button>
  <button
  type="button"
+ className={activeTab === 'checklist' ? 'on' : ''}
  onClick={() => setActiveTab('checklist')}
- style={{
- flex: 1,
- padding: '12px 16px',
- borderRadius: 'var(--radius-md)',
- border: 'none',
- background: activeTab === 'checklist' ? 'white' : 'transparent',
- color: activeTab === 'checklist' ? 'var(--primary-700)' : 'var(--gray-500)',
- fontWeight: activeTab === 'checklist' ? '800' : '650',
- fontSize: '0.85rem',
- cursor: 'pointer',
- boxShadow: activeTab === 'checklist' ? 'var(--shadow-sm)' : 'none',
- transition: 'all 0.2s',
- display: 'flex',
- alignItems: 'center',
- justifyContent: 'center',
- gap: '6px'
- }}
+ style={{ whiteSpace: 'nowrap', padding: '9px 14px', fontSize: '0.84rem' }}
  >
- {t('eventsHub.tabChecklist', ' 2. Vendor Services')}
+ Vendor Services
  </button>
  </div>
 
@@ -1349,6 +1314,7 @@ const EventsHub = () => {
  <button 
  type="button" 
  onClick={() => setActiveVendorKey(null)}
+ aria-label="Close"
  style={{
  position: 'absolute',
  top: '20px',
@@ -1367,7 +1333,7 @@ const EventsHub = () => {
  transition: 'all 0.15s'
  }}
  >
- 
+ <HiOutlineXMark />
  </button>
 
  {/* Header */}

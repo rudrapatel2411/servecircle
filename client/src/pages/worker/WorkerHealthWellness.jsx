@@ -12,7 +12,6 @@ import {
   HiOutlineXMark,
   HiOutlineHeart
 } from 'react-icons/hi2';
-import WorkerDutySwitch from '../../components/WorkerDutySwitch';
 import SpecializedJobToolbar from './SpecializedJobToolbar';
 import { useWorkerAuth } from './useWorkerAuth';
 import { useSpecializedJobs } from './useSpecializedJobs';
@@ -286,10 +285,9 @@ const WorkerHealthWellness = () => {
             </div>
             <h1 style={{ margin: 0, fontSize: '1.65rem', fontWeight: 800 }}>Medical & Wellness Practitioner Cockpit</h1>
             <p style={{ margin: '6px 0 0', opacity: 0.9, fontSize: '0.85rem' }}>
-              Execute patient pre-vitals intake, sterile cold-chain IV infusions, sports Theragun therapy, and digital clinical signoffs.
+              Patient vitals, clinical care, and visit signoff.
             </p>
           </div>
-          <WorkerDutySwitch dutyStatus={dutyStatus} updateDuty={updateDuty} />
         </div>
       </div>
 

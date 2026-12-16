@@ -12,6 +12,7 @@ import {
   fetchCustomerBookingById,
   submitBookingReview,
 } from '../../utils/bookingApi';
+import InvoiceReceipt from '../../components/InvoiceReceipt';
 import { AlertBanner, SkeletonDetail } from '../../components/ui';
 import '../Dashboard.css';
 import './CustomerPages.css';
@@ -103,25 +104,22 @@ export default function PostServiceReview() {
           <Link to="/customer/bookings" className="sb gl sm sz-s" style={{ marginBottom: '8px', textDecoration: 'none' }}>
             <HiOutlineArrowLeft /> Back to My Bookings
           </Link>
-          <h1 className="page-title" style={{ marginTop: '4px' }}>Service Done · Optional Rating &amp; Tax Invoice</h1>
+          <h1 className="page-title" style={{ marginTop: '4px' }}>Service Completed</h1>
           <p className="page-subtitle">
             {booking.service?.name} · <strong>{booking.bookingCode}</strong>
           </p>
         </div>
-        <button type="button" onClick={() => window.print()} className="sb gl sm sz-s">
-          <HiOutlinePrinter /> Print / Save Tax Invoice
-        </button>
       </div>
 
       {!isPaymentSettled && booking.status === 'COMPLETED' && (
         <div style={{ marginBottom: '16px' }}>
           <AlertBanner
             tone="wn"
-            title="Payment Pending — Complete Payment First"
-            message="Work has finished, but payment is still pending. Please settle payment to officially mark the service Done."
+            title="Payment Pending"
+            message="Work is complete. Pay now to finish and download your GST tax invoice."
             action={
-              <Link to={`/customer/live-tracking/${booking.id}`} className="pb sz-s" style={{ textDecoration: 'none' }}>
-                Go to Payment
+              <Link to={`/customer/pay/${booking.id}`} className="pb sz-s" style={{ textDecoration: 'none' }}>
+                Pay Now
               </Link>
             }
           />
@@ -133,8 +131,8 @@ export default function PostServiceReview() {
           <AlertBanner
             tone="ok"
             icon={HiOutlineCheckCircle}
-            title={justPaid ? 'Payment Done · Service Completed!' : 'Service Done · Payment Verified'}
-            message="Payment is done and your service is completed! Submitting a rating & tip below is completely optional — you can skip anytime."
+            title={justPaid ? 'Payment Done' : 'Service Completed & Paid'}
+            message="Rating below is optional — your tax invoice receipt is ready below."
           />
         </div>
       )}
@@ -234,70 +232,10 @@ export default function PostServiceReview() {
       </div>
       )}
 
-      {/* Printable GST Tax Invoice */}
+      {/* Printable GST Tax Invoice ("Parchhi") */}
       {invoice && (
-        <div className="gl gl-static" style={{ padding: '24px', borderRadius: '26px' }}>
-          <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px', borderBottom: '1px solid rgba(11, 30, 79, 0.1)', paddingBottom: '14px', marginBottom: '16px' }}>
-            <div>
-              <div style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--primary, #1646D6)', textTransform: 'uppercase' }}>ServeCircle Tax Invoice</div>
-              <h3 style={{ margin: '4px 0 0 0', fontSize: '1.2rem', fontWeight: 900, color: 'var(--navy, #0B1E4F)' }}>{invoice.invoiceNumber}</h3>
-              <div style={{ fontSize: '0.82rem', color: 'var(--ink-2, #4E5F85)' }}>
-                Issued: {new Date(invoice.issuedAt).toLocaleString('en-IN')}
-              </div>
-            </div>
-            <div style={{ textAlign: 'right', fontSize: '0.84rem', color: 'var(--navy, #0B1E4F)' }}>
-              <div><strong>Customer:</strong> {invoice.customer?.fullName}</div>
-              <div><strong>Address:</strong> {invoice.address}</div>
-              {invoice.worker && (
-                <div><strong>Specialist:</strong> {invoice.worker.fullName} ({invoice.worker.workerCode})</div>
-              )}
-            </div>
-          </div>
-
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', fontSize: '0.9rem', color: 'var(--navy, #0B1E4F)' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>{invoice.serviceName} ({invoice.serviceTier})</span>
-              <strong>₹{invoice.lineItems.baseAmount}</strong>
-            </div>
-            {invoice.lineItems.requirementsDelta > 0 && (
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>Additional Requirements</span>
-                <strong>₹{invoice.lineItems.requirementsDelta}</strong>
-              </div>
-            )}
-            {invoice.lineItems.extraWorkAmount > 0 && (
-              <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                <span>Approved Extra-Work Quotation</span>
-                <strong>₹{invoice.lineItems.extraWorkAmount}</strong>
-              </div>
-            )}
-            {invoice.lineItems.visitingFeeAmount > 0 && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#C2423D' }}>
-                <span>Platform Visiting Fee</span>
-                <strong>₹{invoice.lineItems.visitingFeeAmount}</strong>
-              </div>
-            )}
-            {invoice.lineItems.discountAmount > 0 && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: '#1F6A4A' }}>
-                <span>Plan Discount</span>
-                <strong>-₹{invoice.lineItems.discountAmount}</strong>
-              </div>
-            )}
-            <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-              <span>Platform Convenience &amp; GST (incl. ₹{invoice.lineItems.gstIncludedInFee} GST)</span>
-              <strong>₹{invoice.lineItems.platformFee}</strong>
-            </div>
-            {invoice.lineItems.tipAmount > 0 && (
-              <div style={{ display: 'flex', justifyContent: 'space-between', color: 'var(--primary, #1646D6)' }}>
-                <span>Specialist Tip</span>
-                <strong>₹{invoice.lineItems.tipAmount}</strong>
-              </div>
-            )}
-            <div style={{ borderTop: '2px solid var(--navy, #0B1E4F)', marginTop: '8px', paddingTop: '10px', display: 'flex', justifyContent: 'space-between', fontSize: '1.15rem', fontWeight: 900 }}>
-              <span>Grand Total ({invoice.paymentStatus})</span>
-              <span>₹{invoice.lineItems.grandTotal}</span>
-            </div>
-          </div>
+        <div className="gl gl-static" style={{ padding: '18px', borderRadius: '22px' }}>
+          <InvoiceReceipt invoice={invoice} type="customer" inline />
         </div>
       )}
     </div>

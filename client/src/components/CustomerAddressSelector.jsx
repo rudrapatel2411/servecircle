@@ -55,9 +55,16 @@ export default function CustomerAddressSelector({
   const [quickQuery, setQuickQuery] = useState('');
   const [savedAddresses, setSavedAddresses] = useState([]);
   const [saveForFuture, setSaveForFuture] = useState(false);
+  const [isEditingAddress, setIsEditingAddress] = useState(!value?.confirmed);
   const valueRef = useRef(value);
   valueRef.current = value;
   const pinSeqRef = useRef(0);
+
+  useEffect(() => {
+    if (!value?.confirmed) {
+      setIsEditingAddress(true);
+    }
+  }, [value?.confirmed]);
 
   const autoTriggeredRef = useRef(false);
 
@@ -360,7 +367,7 @@ export default function CustomerAddressSelector({
     if (typeof resolvedLat !== 'number' || typeof resolvedLng !== 'number') {
       setLocStatus('');
       setConfirmError(
-        'Could not auto-locate this address on the map. Please click once on the Google Map below to drop your exact pin, then click Confirm Service Address.'
+        'Could not auto-locate this address. Tap on the map below to drop your pin, then tap Confirm Address.'
       );
       return;
     }
@@ -391,25 +398,49 @@ export default function CustomerAddressSelector({
       ...nextState,
       confirmed: true,
     });
-    setLocStatus('Service address confirmed for this booking.');
+    setIsEditingAddress(false);
+    setLocStatus('Address confirmed.');
   };
 
   return (
-    <div id="sc-address-box" style={{ padding: '16px', borderRadius: '14px', border: value.confirmed ? '2px solid #16a34a' : '1px solid #cbd5e1', background: '#fff', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-        <strong style={{ fontSize: '0.92rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <HiOutlineMapPin style={{ color: 'var(--blue)' }} /> Service Address (Required)
+    <div id="sc-address-box" style={{ padding: '14px 16px', borderRadius: '14px', border: value.confirmed ? '1.5px solid #16a34a' : '1px solid #cbd5e1', background: '#fff', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+        <strong style={{ fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '5px', whiteSpace: 'nowrap' }}>
+          <HiOutlineMapPin style={{ color: 'var(--blue)' }} /> Service Address
         </strong>
-        {value.confirmed ? (
-          <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#15803d', background: '#dcfce7', padding: '4px 10px', borderRadius: '999px' }}>
-            ✓ Confirmed
-          </span>
-        ) : (
-          <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#b45309', background: '#fef3c7', padding: '4px 10px', borderRadius: '999px' }}>
-            Confirmation Needed
-          </span>
-        )}
+        <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+          {value.confirmed ? (
+            <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#15803d', background: '#dcfce7', padding: '2px 8px', borderRadius: '999px', whiteSpace: 'nowrap' }}>
+              ✓ Confirmed
+            </span>
+          ) : (
+            <span style={{ fontSize: '0.72rem', fontWeight: 700, color: '#b45309', background: '#fef3c7', padding: '2px 8px', borderRadius: '999px', whiteSpace: 'nowrap' }}>
+              Required
+            </span>
+          )}
+          {value.confirmed && !isEditingAddress && (
+            <button
+              type="button"
+              className="btn btn-outline btn-sm"
+              style={{ padding: '2px 9px', fontSize: '0.74rem' }}
+              onClick={() => setIsEditingAddress(true)}
+            >
+              Change
+            </button>
+          )}
+        </div>
       </div>
+
+      {value.confirmed && !isEditingAddress ? (
+        <div style={{ padding: '10px 12px', borderRadius: '10px', background: '#f0fdf4', border: '1px solid #bbf7d0', fontSize: '0.84rem', color: '#14532d', lineHeight: 1.45 }}>
+          <div style={{ fontWeight: 700 }}>{formatStructuredAddress(value)}</div>
+          <div style={{ fontSize: '0.76rem', color: '#166534', marginTop: '3px' }}>
+            {value.contactName || 'Contact'} · {value.contactPhone || '-'}
+            {value.landmark ? ` · Near ${value.landmark}` : ''}
+          </div>
+        </div>
+      ) : (
+        <>
 
       {/* Quick 1-Tap Area / City Search (works even when PC has no GPS) */}
       <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
@@ -650,13 +681,13 @@ export default function CustomerAddressSelector({
       {/* Interactive Map Pin Picker */}
       <div>
         <span style={{ fontSize: '0.75rem', color: 'var(--ink-3)', display: 'block', marginBottom: '4px' }}>
-          Click anywhere on the map or drag the blue pin to set your exact doorstep location:
+          Tap the map or drag pin to mark exact doorstep location:
         </span>
         <LocationMapPicker
           latitude={value.latitude}
           longitude={value.longitude}
           onPinChange={handlePinChange}
-          height="210px"
+          height="180px"
         />
       </div>
 
@@ -668,7 +699,7 @@ export default function CustomerAddressSelector({
             checked={saveForFuture}
             onChange={(e) => setSaveForFuture(e.target.checked)}
           />
-          Save address for future (optional)
+          Save address for future
         </label>
         <button
           type="button"
@@ -676,13 +707,15 @@ export default function CustomerAddressSelector({
           disabled={searching}
           onClick={handleConfirmAddress}
         >
-          <HiOutlineCheckCircle /> {searching ? 'Locating Address...' : value.confirmed ? 'Address Confirmed' : 'Confirm Service Address'}
+          <HiOutlineCheckCircle /> {searching ? 'Locating Address...' : value.confirmed ? 'Update & Confirm' : 'Confirm Service Address'}
         </button>
       </div>
       {(confirmError || locError) && (
         <div style={{ fontSize: '0.78rem', color: '#b91c1c', fontWeight: 600 }}>
           {confirmError || locError}
         </div>
+      )}
+        </>
       )}
     </div>
   );

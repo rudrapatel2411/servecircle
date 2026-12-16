@@ -159,7 +159,7 @@ const WorkerTrainingInner = () => {
       <div className="page-content ta-page">
         <div className="page-header">
           <h1 className="page-title">Rookie Training Academy</h1>
-          <p className="page-subtitle">Loading your daily training time slot, attendance calendar, YouTube videos, and tests...</p>
+          <p className="page-subtitle">Loading training schedule and test progress...</p>
         </div>
         <SkeletonCardGrid count={4} />
       </div>
@@ -176,7 +176,7 @@ const WorkerTrainingInner = () => {
         <div>
           <h1 className="page-title">Rookie Training Academy</h1>
           <p className="page-subtitle">
-            Track your daily centre timing, attendance calendar from start to finish, YouTube video modules, and weekly/final tests.
+            Daily batch timing, attendance calendar, video modules, and tests.
           </p>
         </div>
         <button type="button" className="btn btn-outline btn-sm" onClick={loadAll}>

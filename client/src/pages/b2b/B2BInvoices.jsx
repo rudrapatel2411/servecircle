@@ -1,11 +1,14 @@
 import { useState, useEffect, useCallback } from 'react';
+import { HiOutlinePrinter } from 'react-icons/hi2';
 import { fetchAdminB2BOverview, updateAdminB2BInvoice } from '../../utils/b2bApi';
+import InvoiceReceipt from '../../components/InvoiceReceipt';
 import { SkeletonTable } from '../../components/ui';
 import '../Dashboard.css';
 import './B2BPages.css';
 
 const B2BInvoices = () => {
   const [invoices, setInvoices] = useState([]);
+  const [activeInvoice, setActiveInvoice] = useState(null);
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState('');
 
@@ -36,10 +39,17 @@ const B2BInvoices = () => {
 
   return (
     <div className="page-content">
+      {activeInvoice && (
+        <InvoiceReceipt
+          invoice={activeInvoice}
+          type="b2b"
+          onClose={() => setActiveInvoice(null)}
+        />
+      )}
       <div className="page-header">
         <div>
-          <h1 className="page-title">Admin B2B Invoices & Collections</h1>
-          <p className="page-subtitle">Monitor B2B society GST invoices and verify settlement status.</p>
+          <h1 className="page-title">B2B Invoices &amp; Collections</h1>
+          <p className="page-subtitle">Manage corporate GST invoices and payment status.</p>
         </div>
       </div>
 
@@ -77,13 +87,22 @@ const B2BInvoices = () => {
                       <span className={`pl pill ${inv.status === 'PAID' ? 's-ok' : 's-wn'}`}>{inv.status}</span>
                     </td>
                     <td data-label="Action">
-                      {inv.status !== 'PAID' ? (
-                        <button className="btn btn-primary btn-sm" disabled={busyId === inv.id} onClick={() => handleMarkPaid(inv.id)}>
-                          Mark Paid
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        {inv.status !== 'PAID' ? (
+                          <button className="btn btn-primary btn-sm" disabled={busyId === inv.id} onClick={() => handleMarkPaid(inv.id)}>
+                            Mark Paid
+                          </button>
+                        ) : (
+                          <span style={{ fontSize: '0.8rem', color: '#16a34a', fontWeight: 700 }}>{inv.paymentMethod || 'Paid'}</span>
+                        )}
+                        <button
+                          type="button"
+                          className="btn btn-outline btn-sm"
+                          onClick={() => setActiveInvoice(inv)}
+                        >
+                          <HiOutlinePrinter /> Receipt
                         </button>
-                      ) : (
-                        <span style={{ fontSize: '0.8rem', color: '#16a34a', fontWeight: 700 }}>{inv.paymentMethod || 'Paid'}</span>
-                      )}
+                      </div>
                     </td>
                   </tr>
                 ))}

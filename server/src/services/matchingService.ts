@@ -251,7 +251,7 @@ export async function dispatchMatchingStage(sessionId: string): Promise<{
     });
 
     return { dispatchedCount, expiredNoWorker: false };
-  });
+  }, { maxWait: 10000, timeout: 25000 });
 
   await flushNotificationOutbox();
   return outcome;

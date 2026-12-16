@@ -630,3 +630,35 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+@media (max-width: 639px) {
+  .b2b-kpi-strip {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+
+  .b2b-kpi {
+    padding: 13px 14px !important;
+    border-radius: 18px !important;
+  }
+
+  .b2b-kpi-value {
+    font-size: 1.2rem;
+  }
+
+  .b2b-cat-tabs {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    padding-bottom: 4px;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .b2b-cat-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .b2b-cat-tab {
+    flex-shrink: 0;
+  }
+}

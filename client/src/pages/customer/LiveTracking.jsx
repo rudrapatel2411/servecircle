@@ -477,7 +477,7 @@ export default function LiveTracking() {
           </Link>
           <h1 className="page-title" style={{ marginTop: '4px' }}>{booking.service?.name || 'Service Live Tracking'}</h1>
           <p className="page-subtitle">
-            Booking <strong>{booking.bookingCode}</strong> · Mode: <strong>{booking.bookingMode}</strong> · Payment: <strong>{booking.preferredPaymentMode?.replace('_DEMO', '')}</strong>
+            Booking <strong>{booking.bookingCode}</strong> · Mode: <strong>{booking.bookingMode}</strong>{booking.preferredPaymentMode ? ` · ${booking.preferredPaymentMode.replace('_DEMO', '')}` : ''}
           </p>
         </div>
         <StatusPill
@@ -725,19 +725,20 @@ export default function LiveTracking() {
 
       {/* Mandatory Visiting Fee Settlement if Wallet Balance Was Insufficient */}
       {(isVisitingFeeDue || duePendingInfo) && (
-        <div className="gl gl-static al er" style={{ padding: '20px', marginBottom: '16px', borderRadius: '24px', display: 'block' }}>
-          <h3 style={{ margin: '0 0 6px 0', color: '#991B1B' }}>₹199 Platform Visiting Fee Payment Required</h3>
-          <p style={{ fontSize: '0.88rem', color: '#7F1D1D', marginBottom: '12px' }}>
-            Remaining visiting fee due: <strong>₹{duePendingInfo?.pendingDue || booking.visitingFeeAmount || 199}</strong>. Please settle now via UPI or Card to unlock new bookings.
-          </p>
-          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
-            <button type="button" disabled={busy} onClick={() => handleSettleVisitingDue('UPI_DEMO')} className="pb sz-s">
-              Pay Visiting Fee via UPI
-            </button>
-            <button type="button" disabled={busy} onClick={() => handleSettleVisitingDue('CARD_DEMO')} className="sb gl sm sz-s">
-              Pay Visiting Fee via Card
-            </button>
+        <div className="gl gl-static al er" style={{ padding: '20px', marginBottom: '16px', borderRadius: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
+          <div>
+            <h3 style={{ margin: '0 0 6px 0', color: '#991B1B' }}>₹199 Platform Visiting Fee Due</h3>
+            <p style={{ fontSize: '0.88rem', color: '#7F1D1D', margin: 0 }}>
+              Pending visiting fee: <strong>₹{duePendingInfo?.pendingDue || booking.visitingFeeAmount || 199}</strong>. Clear this due to unlock new bookings.
+            </p>
           </div>
+          <Link
+            to={`/customer/pay/visiting-fee?bookingId=${encodeURIComponent(booking.id)}`}
+            className="pb sz-s"
+            style={{ textDecoration: 'none' }}
+          >
+            Pay Visiting Fee →
+          </Link>
         </div>
       )}
 
@@ -798,73 +799,20 @@ export default function LiveTracking() {
 
           <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
             {booking.status === 'AWAITING_PAYMENT' && (
-              <button type="button" disabled={busy} onClick={() => handlePaySettlement('ONLINE_DEMO')} className="pb">
-                Pay ADVANCE Deposit (₹{booking.depositRequired})
-              </button>
+              <Link to={`/customer/pay/${booking.id}`} className="pb" style={{ textDecoration: 'none' }}>
+                Pay Deposit (₹{booking.depositRequired}) →
+              </Link>
             )}
 
             {isCompleted && balanceDue > 0 && booking.paymentStatus !== 'PAID' && booking.paymentStatus !== 'CASH_COLLECTED' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px', alignItems: 'flex-end' }}>
-                {!booking.couponCode && (
-                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
-                    <div className="fw sk" style={{ height: '42px', width: '175px' }}>
-                      <input
-                        type="text"
-                        className="fld"
-                        style={{ textTransform: 'uppercase' }}
-                        placeholder="Promo Code"
-                        value={couponInput}
-                        disabled={Boolean(appliedCoupon) || applyingCoupon}
-                        onChange={(e) => {
-                          setCouponInput(e.target.value.toUpperCase());
-                          setCouponError('');
-                        }}
-                      />
-                    </div>
-                    {appliedCoupon ? (
-                      <button
-                        type="button"
-                        className="sb gl sm sz-s"
-                        onClick={() => {
-                          setAppliedCoupon(null);
-                          setCouponInput('');
-                          setCouponError('');
-                        }}
-                      >
-                        Remove ({appliedCoupon.couponCode}: -₹{appliedCoupon.discountAmount})
-                      </button>
-                    ) : (
-                      <button
-                        type="button"
-                        className="sb gl sm sz-s"
-                        disabled={applyingCoupon || !couponInput.trim()}
-                        onClick={handleApplyCoupon}
-                      >
-                        {applyingCoupon ? 'Checking...' : 'Apply'}
-                      </button>
-                    )}
-                  </div>
-                )}
-                {couponError && (
-                  <div style={{ fontSize: '0.76rem', color: '#C2423D', fontWeight: 700 }}>{couponError}</div>
-                )}
-                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                  <select className="form-input" style={{ width: 'auto' }} value={payMethod} onChange={(e) => setPayMethod(e.target.value)}>
-                    <option value="WALLET_DEMO">ServeCircle Wallet</option>
-                    <option value="UPI_DEMO">UPI</option>
-                    <option value="CARD_DEMO">Card</option>
-                    <option value="CASH_DEMO">Cash</option>
-                  </select>
-                  <button type="button" disabled={busy} onClick={() => handlePaySettlement(payMethod)} className="pb sz-s">
-                    Settle ₹{appliedCoupon ? appliedCoupon.finalPayableAmount : balanceDue}
-                  </button>
-                </div>
-              </div>
+              <Link to={`/customer/pay/${booking.id}`} className="pb" style={{ textDecoration: 'none' }}>
+                Proceed to Pay ₹{balanceDue} →
+              </Link>
             )}
 
             {isServiceDone && (
               <button type="button" onClick={() => navigate(`/customer/review/${booking.id}`)} className="pb">
-                <HiOutlineSparkles /> Service Done — Rate Specialist (Optional) &amp; Tax Invoice
+                <HiOutlineSparkles /> Service Done — Tax Invoice &amp; Rating
               </button>
             )}
 
@@ -881,7 +829,7 @@ export default function LiveTracking() {
           <div style={{ marginTop: '14px' }}>
             <AlertBanner
               tone="ok"
-              title="ServeCircle Protection Hook"
+              title="ServeCircle Service Shield"
               message="Complete & pay in-app to unlock 7–15 Day Free Rework Warranty + ₹10,000 Damage Cover + 5% ServePoints Cashback. Direct cash deals outside the app void all warranty and cashback benefits."
             />
           </div>

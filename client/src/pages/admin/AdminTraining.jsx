@@ -561,7 +561,7 @@ const AdminTraining = () => {
         <div>
           <h1 className="page-title">Rookie Training Operations</h1>
           <p className="page-subtitle">
-            Select any Rookie profile to manage their daily centre schedule, attendance calendar, weekly/final tests, extra days, and Junior promotion.
+            Manage daily training batches, attendance, and certification tests.
           </p>
         </div>
         <button type="button" className="btn btn-outline btn-sm" onClick={loadAll}>

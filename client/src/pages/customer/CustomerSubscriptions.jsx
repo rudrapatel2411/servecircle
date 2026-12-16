@@ -71,7 +71,7 @@ const CustomerSubscriptions = () => {
       );
       setSubscription(res.subscription || null);
       setPendingPlan(null);
-      showToast(`${res.message || `Activated ${plan.name} (Demo)`}`);
+      showToast(`${res.message || `Activated ${plan.name} plan`}`);
     } catch (err) {
       showToast(err.message || 'Failed to update subscription', 'error');
     } finally {
@@ -84,9 +84,9 @@ const CustomerSubscriptions = () => {
     try {
       await expireDemoSubscription();
       await loadSubscription();
-      showToast('Simulated subscription expiry: reverted to Free plan.', 'warning');
+      showToast('Membership switched to Free plan.', 'warning');
     } catch (err) {
-      showToast(err.message || 'Could not simulate expiry', 'error');
+      showToast(err.message || 'Could not cancel plan', 'error');
     } finally {
       setSwitching(false);
     }
@@ -107,7 +107,7 @@ const CustomerSubscriptions = () => {
         <div>
           <h1 className="page-title">{t('customer.subscriptions')}</h1>
           <p className="page-subtitle">
-            Your active plan controls service access, FAST/ADVANCE eligibility, platform charges, discounts, and Senior priority.
+            Discounts, scheduled slots, and reduced platform fees.
           </p>
         </div>
       </div>
@@ -135,9 +135,9 @@ const CustomerSubscriptions = () => {
               className="sb gl sm sz-s"
               disabled={switching}
               onClick={handleExpireDemo}
-              title="Test automatic downgrade behavior when plan expires"
+              title="Revert to Free plan"
             >
-              Test Plan Expiry
+              Cancel Plan
             </button>
           )}
         </div>
@@ -175,7 +175,7 @@ const CustomerSubscriptions = () => {
                   {plan.monthlyPriceInr > 0 && <span className="price-period">{t('pricing.month')}</span>}
                 </div>
                 <p style={{ fontSize: '0.78rem', color: 'var(--ink-3)', marginBottom: '12px' }}>
-                  {plan.tagline || 'Flexible household service protection tier'}
+                  {(plan.tagline || 'Flexible household service protection tier').replace(/\s*\(Demo\)/gi, '')}
                 </p>
 
                 <div
@@ -236,7 +236,7 @@ const CustomerSubscriptions = () => {
                   onClick={() => !isCurrent && setPendingPlan(plan)}
                   style={{ cursor: isCurrent ? 'default' : 'pointer', width: '100%' }}
                 >
-                  {isCurrent ? t('pricing.currentPlan') : `Switch to ${plan.name} (Demo)`}
+                  {isCurrent ? t('pricing.currentPlan') : `Choose ${plan.name}`}
                 </button>
               </div>
             );
@@ -270,7 +270,7 @@ const CustomerSubscriptions = () => {
               <IconTile icon={HiOutlineStar} tone="inf" size="lg" />
             </div>
             <h3 style={{ fontSize: '1.25rem', fontWeight: 900, color: 'var(--navy, #0B1E4F)', marginBottom: '8px' }}>
-              Switch to {pendingPlan.name} Plan (Demo)
+              Switch to {pendingPlan.name} Plan
             </h3>
             <p style={{ fontSize: '0.88rem', color: 'var(--ink-2, #4E5F85)', marginBottom: '18px' }}>
               Activates {pendingPlan.discountPct}% booking discount, {pendingPlan.platformFeePct}% platform fee,{' '}
@@ -294,7 +294,7 @@ const CustomerSubscriptions = () => {
                 disabled={switching}
                 onClick={() => handleActivatePlan(pendingPlan)}
               >
-                {switching ? 'Activating...' : 'Confirm Demo Switch'}
+                {switching ? 'Activating...' : 'Confirm Switch'}
               </button>
             </div>
           </div>

@@ -16,7 +16,6 @@ import {
   HiOutlineXMark,
   HiOutlineBuildingOffice2
 } from 'react-icons/hi2';
-import WorkerDutySwitch from '../../components/WorkerDutySwitch';
 import SpecializedJobToolbar from './SpecializedJobToolbar';
 import { useWorkerAuth } from './useWorkerAuth';
 import { useSpecializedJobs } from './useSpecializedJobs';
@@ -313,10 +312,9 @@ const WorkerRelocation = () => {
             </div>
             <h1 style={{ margin: 0, fontSize: '1.65rem', fontWeight: 800 }}>Packers & Movers Operations Cockpit</h1>
             <p style={{ margin: '6px 0 0', opacity: 0.9, fontSize: '0.85rem' }}>
-              Coordinate room-by-room inventory manifests, enclosed hydraulic vehicle transit, digital scrap weighing, and broom-clean signoffs.
+              Inventories, vehicle transit, weighing, and handover signoff.
             </p>
           </div>
-          <WorkerDutySwitch dutyStatus={dutyStatus} updateDuty={updateDuty} />
         </div>
       </div>
 

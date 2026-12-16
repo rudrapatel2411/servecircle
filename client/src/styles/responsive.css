@@ -282,7 +282,39 @@ textarea:focus-visible {
     display: none !important;
   }
 
-  /* Compact 3-col / 2-col Stat Cards on CustomerDashboard instead of 3 tall 1-col cards */
+  /* Compact 2x2 KPI grids on Phone across Admin, Worker, B2B instead of 4 tall full-width cards */
+  .page-content .stats-container,
+  .page-content .dashboard-grid:has(> .stat-card) {
+    grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+    gap: 10px !important;
+  }
+
+  .page-content .stat-card {
+    padding: 12px 11px !important;
+    gap: 9px !important;
+    border-radius: 18px !important;
+    flex-direction: column !important;
+    align-items: flex-start !important;
+  }
+
+  .page-content .stat-card .stat-icon {
+    width: 34px !important;
+    height: 34px !important;
+    font-size: 16px !important;
+    border-radius: 10px !important;
+  }
+
+  .page-content .stat-card .stat-value {
+    font-size: 1.25rem !important;
+    line-height: 1.1 !important;
+  }
+
+  .page-content .stat-card .stat-label {
+    font-size: 0.72rem !important;
+    line-height: 1.25 !important;
+  }
+
+  /* Compact 3-col Stat Cards on CustomerDashboard in 1 clean row */
   .customer-dashboard-page .stats-container {
     grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
     gap: 8px !important;
@@ -583,16 +615,13 @@ textarea:focus-visible {
 
   /* Sticky primary action bar for long booking forms on phone */
   .sc-sticky-mobile-submit {
-    position: sticky;
-    bottom: calc(84px + var(--safe-bottom, 0px));
-    z-index: calc(var(--z-sticky-header, 800) - 10);
-    background: linear-gradient(155deg, rgba(255, 255, 255, 0.86), rgba(255, 255, 255, 0.64));
-    backdrop-filter: blur(28px) saturate(165%);
-    -webkit-backdrop-filter: blur(28px) saturate(165%);
-    padding: 10px 12px;
-    border-radius: 22px;
-    box-shadow: inset 0 1.5px 1px rgba(255, 255, 255, 0.96), 0 16px 32px -10px rgba(11, 30, 79, 0.18);
-    border: 1.25px solid rgba(255, 255, 255, 0.9);
+    position: static;
+    padding: 4px 0 0 0;
+    background: transparent;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    box-shadow: none;
+    border: none;
   }
 
   /* Fix public landing navbar buttons visibility & spacing on phone */
@@ -834,10 +863,25 @@ textarea:focus-visible {
 
 @media (max-width: 959px) {
   .sc-overview-mini-stats {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 7px !important;
   }
   .sc-overview-mini-stats > :last-child {
-    grid-column: span 2;
+    grid-column: auto !important;
+  }
+}
+
+@media (max-width: 639px) {
+  .sc-overview-mini-stats > div {
+    flex-direction: column !important;
+    align-items: flex-start !important;
+    padding: 9px 10px !important;
+    gap: 6px !important;
+  }
+
+  .sc-cat-desc-hide-phone,
+  .sc-hide-phone-card-meta {
+    display: none !important;
   }
 }
 

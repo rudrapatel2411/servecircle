@@ -1,13 +1,16 @@
 import { useState, useEffect, useCallback } from 'react';
-import { HiOutlineCheckCircle, HiOutlineReceiptPercent } from 'react-icons/hi2';
+import { HiOutlineCheckCircle, HiOutlinePrinter, HiOutlineReceiptPercent } from 'react-icons/hi2';
 import { fetchB2BClientOverview, payB2BInvoiceApi } from '../../utils/b2bApi';
 import { subscribeRealtimeEvent } from '../../utils/realtimeClient';
+import InvoiceReceipt from '../../components/InvoiceReceipt';
 import { SkeletonTable } from '../../components/ui';
 import '../Dashboard.css';
 import './B2BPages.css';
 
 const B2BClientInvoices = () => {
   const [invoices, setInvoices] = useState([]);
+  const [org, setOrg] = useState(null);
+  const [activeInvoice, setActiveInvoice] = useState(null);
   const [loading, setLoading] = useState(true);
   const [payingId, setPayingId] = useState('');
 
@@ -15,6 +18,7 @@ const B2BClientInvoices = () => {
     try {
       const data = await fetchB2BClientOverview();
       setInvoices(data.invoices || []);
+      if (data.organization) setOrg(data.organization);
     } catch {
       // ignore
     } finally {
@@ -39,10 +43,17 @@ const B2BClientInvoices = () => {
 
   return (
     <div className="page-content">
+      {activeInvoice && (
+        <InvoiceReceipt
+          invoice={activeInvoice}
+          type="b2b"
+          onClose={() => setActiveInvoice(null)}
+        />
+      )}
       <div className="page-header">
         <div>
-          <h1 className="page-title">GST Invoices & Corporate Billing</h1>
-          <p className="page-subtitle">Invoices are generated automatically when B2B Work Orders are completed.</p>
+          <h1 className="page-title">GST Invoices &amp; Billing</h1>
+          <p className="page-subtitle">Download or print official GST tax invoices for your work orders.</p>
         </div>
       </div>
 
@@ -80,20 +91,29 @@ const B2BClientInvoices = () => {
                       </span>
                     </td>
                     <td data-label="Action">
-                      {inv.status === 'PAID' ? (
-                        <span style={{ color: '#16a34a', fontWeight: 700, fontSize: '0.82rem' }}>
-                          <HiOutlineCheckCircle style={{ verticalAlign: 'middle' }} /> Settled ({inv.paymentMethod || 'Paid'})
-                        </span>
-                      ) : (
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                        {inv.status === 'PAID' ? (
+                          <span style={{ color: '#16a34a', fontWeight: 700, fontSize: '0.82rem' }}>
+                            <HiOutlineCheckCircle style={{ verticalAlign: 'middle' }} /> Paid
+                          </span>
+                        ) : (
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            disabled={payingId === inv.id}
+                            onClick={() => handlePay(inv.id)}
+                          >
+                            {payingId === inv.id ? 'Paying...' : 'Pay Now'}
+                          </button>
+                        )}
                         <button
                           type="button"
-                          className="btn btn-primary btn-sm"
-                          disabled={payingId === inv.id}
-                          onClick={() => handlePay(inv.id)}
+                          className="btn btn-outline btn-sm"
+                          onClick={() => setActiveInvoice({ ...inv, organization: inv.organization || org })}
                         >
-                          {payingId === inv.id ? 'Processing...' : 'Pay Now'}
+                          <HiOutlinePrinter /> Print / Save
                         </button>
-                      )}
+                      </div>
                     </td>
                   </tr>
                 ))}

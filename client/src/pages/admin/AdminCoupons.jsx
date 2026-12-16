@@ -162,7 +162,7 @@ const AdminCoupons = () => {
         <div>
           <h1 className="page-title">{t('admin.coupons', 'Social Media Coupons')}</h1>
           <p className="page-subtitle">
-            {coupons.length} coupons · {coupons.filter((c) => c.isActive).length} active · <strong>Private to Admin</strong> (never listed on customer site; customers enter codes at payment)
+            {coupons.length} coupons · {coupons.filter((c) => c.isActive).length} active
           </p>
         </div>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>

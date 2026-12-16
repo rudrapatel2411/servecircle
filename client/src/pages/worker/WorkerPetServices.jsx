@@ -14,7 +14,6 @@ import {
   HiOutlineCheck,
   HiOutlineXMark
 } from 'react-icons/hi2';
-import WorkerDutySwitch from '../../components/WorkerDutySwitch';
 import SpecializedJobToolbar from './SpecializedJobToolbar';
 import { useWorkerAuth } from './useWorkerAuth';
 import { useSpecializedJobs } from './useSpecializedJobs';
@@ -323,10 +322,9 @@ const WorkerPetServices = () => {
             </div>
             <h1 style={{ margin: 0, fontSize: '1.65rem', fontWeight: 800 }}>Pet Handler & Vet Cockpit</h1>
             <p style={{ margin: '6px 0 0', opacity: 0.9, fontSize: '0.85rem' }}>
-              Execute spa grooming, veterinary home vaccinations, cage-free boarding 3x daily WhatsApp updates, and training milestones.
+              Grooming, vet visits, boarding, and training logs.
             </p>
           </div>
-          <WorkerDutySwitch dutyStatus={dutyStatus} updateDuty={updateDuty} />
         </div>
       </div>
 

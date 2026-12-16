@@ -201,7 +201,7 @@ const WorkerEarnings = () => {
  <div className="page-header">
  <div>
  <h1 className="page-title">{t('worker.earnings', 'Earnings & Settlements')}</h1>
- <p className="page-subtitle">Track ledger, cash collected (COD), payout accounts, and withdrawals.</p>
+ <p className="page-subtitle">Earnings ledger, cash collected &amp; payouts.</p>
  </div>
  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
  <button
@@ -385,7 +385,7 @@ const WorkerEarnings = () => {
  </div>
  </div>
  </div>
- <p className="page-subtitle">Platform commission applies strictly to labor. Tolls, fuel, spare parts, and outstation allowances are 100% pass-through with 0% platform fee.</p>
+ <p className="page-subtitle">Commission applies to service charges only; parts and travel pass through at 0% fee.</p>
  </div>
  )}
 

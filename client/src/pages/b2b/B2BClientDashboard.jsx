@@ -114,7 +114,7 @@ const B2BClientDashboard = () => {
           </div>
 
           {/* Quick Actions */}
-          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(175px, 100%), 1fr))', gap: '12px', marginBottom: '20px' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(148px, 100%), 1fr))', gap: '10px', marginBottom: '20px' }}>
             {[
               { label: 'Schedule Cleaning', path: '/b2b/services' },
               { label: 'Pest & Sanitation', path: '/b2b/services' },

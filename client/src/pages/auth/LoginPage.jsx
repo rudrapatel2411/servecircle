@@ -291,7 +291,7 @@ const LoginPage = () => {
                   : t('login.kickerCustomer', 'Customer Portal Login')}
           </span>
           <h1 className="auth-title">{t('login.title', 'Welcome back')}</h1>
-          <p className="auth-subtitle">Select your portal role to quickly log in with demo credentials or enter custom details.</p>
+          <p className="auth-subtitle">Sign in to continue to your ServeCircle portal.</p>
 
           <form onSubmit={handleSubmit} style={{ marginTop: '18px' }}>
             {/* Template Segmented Tabs (.seg.sk) */}
@@ -559,18 +559,17 @@ const LoginPage = () => {
               </div>
             </div>
 
-            <div style={{ marginTop: '16px', paddingTop: '14px', borderTop: '1px solid rgba(11, 30, 79, 0.08)', textAlign: 'center', fontSize: '0.76rem', color: 'var(--ink-2, #4E5F85)', lineHeight: 1.6 }}>
-              By continuing, you agree to ServeCircle&apos;s{' '}
+            <div style={{ marginTop: '14px', paddingTop: '12px', borderTop: '1px solid rgba(11, 30, 79, 0.08)', textAlign: 'center', fontSize: '0.75rem', color: 'var(--ink-2, #4E5F85)', lineHeight: 1.5 }}>
+              By continuing, you agree to our{' '}
               <Link to="/policies" style={{ color: 'var(--primary, #1646D6)', fontWeight: 700, textDecoration: 'underline' }}>
-                Platform Rules, Hygiene, Safety &amp; Privacy Policy
-              </Link>
-              {' '}(including the mandatory 5-job Junior mentorship &amp; accident safety norms).
+                Terms, Safety &amp; Privacy Policy
+              </Link>.
             </div>
           </form>
         </section>
 
         {/* Right: Context-Aware Glass Sidecard */}
-        <aside className="auth-panel gl gl-static">
+        <aside className="auth-panel gl gl-static auth-side-panel">
           {role === 'customer' && (
             <div>
               <h2 className="auth-side-title">Customer Demo Profiles</h2>

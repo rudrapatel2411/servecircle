@@ -17,7 +17,6 @@ import {
 import WorkerAuthPrompt from './WorkerAuthPrompt';
 import WorkerAccessGuard from './WorkerAccessGuard';
 import { useWorkerAuth } from './useWorkerAuth';
-import WorkerDutySwitch from '../../components/WorkerDutySwitch';
 import WorkerJobRouteMap from '../../components/WorkerJobRouteMap';
 import { ConfirmDialog } from '../../components/ui';
 import {
@@ -52,10 +51,31 @@ const SPECIALIZED_JOB_SHORTCUTS = {
   'Events Hub': { path: '/worker/events', label: 'Event Production Cockpit', icon: '🎭', color: '#6366f1' },
 };
 
+async function compressProofPhoto(file, maxDim = 900) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(img.width * scale));
+        canvas.height = Math.max(1, Math.round(img.height * scale));
+        canvas.getContext('2d').drawImage(img, 0, 0, canvas.width, canvas.height);
+        resolve(canvas.toDataURL('image/jpeg', 0.78));
+      };
+      img.onerror = () => reject(new Error('Could not process selected photo.'));
+      img.src = reader.result;
+    };
+    reader.onerror = () => reject(new Error('Could not read file.'));
+    reader.readAsDataURL(file);
+  });
+}
+
 const TABS = [
-  { key: 'active', label: 'Active & Upcoming' },
-  { key: 'requests', label: 'Incoming Requests' },
-  { key: 'completed', label: 'Completed' },
+  { key: 'active', label: 'Active' },
+  { key: 'requests', label: 'Requests' },
+  { key: 'completed', label: 'Done' },
 ];
 
 const ACTIVE_STATUSES = ['ACCEPTED', 'CONFIRMED', 'ASSIGNED', 'EN_ROUTE', 'ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS'];
@@ -112,6 +132,7 @@ const WorkerJobs = () => {
   const [otpInputs, setOtpInputs] = useState({});
   const [proofUrls, setProofUrls] = useState({});
   const [quoteForms, setQuoteForms] = useState({});
+  const [expandedQuoteIds, setExpandedQuoteIds] = useState({});
   const [completionNotes, setCompletionNotes] = useState({});
   const [customerRatings, setCustomerRatings] = useState({});
   const [ratingPromptJob, setRatingPromptJob] = useState(null);
@@ -360,24 +381,15 @@ const WorkerJobs = () => {
         </div>
       )}
 
-      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
+      <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '12px', flexWrap: 'wrap' }}>
         <div>
-          <h1 className="page-title">{t('worker.jobRequests', 'Jobs & Dispatch Cockpit')}</h1>
+          <h1 className="page-title">{t('worker.jobRequests', 'Jobs & Dispatch')}</h1>
           <p className="page-subtitle">
-            Approved Categories: <strong>{(workerAccess?.approvedCategories || []).join(', ') || workerCategory}</strong>
-            {bundle.presence?.isOccupied ? ' · Currently Occupied on Active FAST Job' : ''}
+            {(workerAccess?.approvedCategories || []).join(', ') || workerCategory}
+            {bundle.presence?.isOccupied ? ' · On Active Job' : ''}
           </p>
         </div>
       </div>
-
-      <WorkerDutySwitch
-        token={token}
-        currentStatus={dutyStatus}
-        lastUpdated={dutyStatusUpdatedAt}
-        isVerified={Boolean(user?.isApprovedWorker)}
-        workerStatus={workerStatus}
-        onStatusChange={updateDuty}
-      />
 
       {bundle.presence?.cooldownUntil && new Date(bundle.presence.cooldownUntil) > new Date() && (
         <div
@@ -494,7 +506,7 @@ const WorkerJobs = () => {
         </div>
       )}
 
-      <div className="tabs-row" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '20px' }}>
+      <div className="seg sk" style={{ marginBottom: '18px' }}>
         {TABS.map((tab) => {
           const count =
             tab.key === 'active'
@@ -506,7 +518,7 @@ const WorkerJobs = () => {
             <button
               key={tab.key}
               type="button"
-              className={`btn ${activeTab === tab.key ? 'btn-primary' : 'btn-outline'}`}
+              className={activeTab === tab.key ? 'active' : ''}
               onClick={() => setActiveTab(tab.key)}
             >
               {tab.label} ({count})
@@ -595,8 +607,8 @@ const WorkerJobs = () => {
                             ? respondToJobRequest(token, req.bookingId, 'advance', { decision: 'ACCEPT' })
                             : respondToJobRequest(token, req.bookingId, 'accept'),
                         req.bookingMode === 'ADVANCE'
-                          ? 'ADVANCE request accepted — awaiting customer demo payment.'
-                          : 'FAST booking accepted and assigned to you!'
+                          ? 'Booking accepted — waiting for customer advance confirmation.'
+                          : 'Booking accepted and assigned to you.'
                       )
                     }
                   >
@@ -836,20 +848,47 @@ const WorkerJobs = () => {
                       )}
 
                       {/* Proof Photos */}
-                      <div style={{ padding: '14px', borderRadius: '14px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
-                        <strong style={{ fontSize: '0.86rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <HiOutlineCamera /> Service Proof Photos
-                          {wf.requiresBeforePhoto ? ' (Before & After Photo Required)' : wf.requiresAfterPhoto ? ' (After Photo Required)' : ' (Optional)'}
-                        </strong>
-                        <div style={{ fontSize: '0.78rem', color: 'var(--ink-3)', marginTop: '4px' }}>
-                          Uploaded: {(job.proofs || []).map((p) => p.stage).join(', ') || 'None yet'}
+                      <div style={{ padding: '12px 14px', borderRadius: '14px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                          <strong style={{ fontSize: '0.84rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                            <HiOutlineCamera /> Service Photos
+                            <span style={{ fontWeight: 500, color: 'var(--ink-3)', fontSize: '0.76rem' }}>
+                              {wf.requiresBeforePhoto ? '(Before & After required)' : wf.requiresAfterPhoto ? '(After photo required)' : '(Optional)'}
+                            </span>
+                          </strong>
+                          <span style={{ fontSize: '0.75rem', color: 'var(--ink-3)' }}>
+                            {(job.proofs || []).map((p) => p.stage.replace('_SERVICE', '')).join(', ') || 'None uploaded'}
+                          </span>
                         </div>
-                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px' }}>
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px', alignItems: 'center' }}>
+                          <label
+                            className="btn btn-outline btn-sm"
+                            style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px', margin: 0 }}
+                          >
+                            <HiOutlineCamera /> Choose Photo
+                            <input
+                              type="file"
+                              accept="image/*"
+                              capture="environment"
+                              style={{ display: 'none' }}
+                              onChange={async (e) => {
+                                const file = e.target.files?.[0];
+                                e.target.value = '';
+                                if (!file) return;
+                                try {
+                                  const compressed = await compressProofPhoto(file);
+                                  setProofUrls((p) => ({ ...p, [job.id]: compressed }));
+                                } catch (err) {
+                                  showToast(err.message || 'Could not load selected photo');
+                                }
+                              }}
+                            />
+                          </label>
                           <input
                             className="input-field"
-                            style={{ flex: 1, minWidth: '200px' }}
-                            placeholder="Photo URL or leave blank for demo snapshot URL..."
-                            value={proofUrls[job.id] || ''}
+                            style={{ flex: 1, minWidth: '150px' }}
+                            placeholder="Optional photo URL"
+                            value={proofUrls[job.id]?.startsWith('data:') ? 'Photo selected from device' : (proofUrls[job.id] || '')}
                             onChange={(e) => setProofUrls((p) => ({ ...p, [job.id]: e.target.value }))}
                           />
                           <button
@@ -862,14 +901,14 @@ const WorkerJobs = () => {
                                 () =>
                                   uploadBookingProof(token, job.id, {
                                     stage: 'BEFORE_SERVICE',
-                                    imageUrl: proofUrls[job.id] || `https://demo.servecircle.in/proofs/${job.bookingCode}-before.jpg`,
+                                    imageUrl: proofUrls[job.id] || `https://cdn.servecircle.in/proofs/${job.bookingCode}-before.jpg`,
                                     caption: 'Before service condition',
                                   }),
-                                'Uploaded BEFORE_SERVICE photo proof.'
+                                'Before-service photo saved.'
                               )
                             }
                           >
-                            + Before Photo
+                            + Before
                           </button>
                           <button
                             type="button"
@@ -881,30 +920,46 @@ const WorkerJobs = () => {
                                 () =>
                                   uploadBookingProof(token, job.id, {
                                     stage: 'AFTER_SERVICE',
-                                    imageUrl: proofUrls[job.id] || `https://demo.servecircle.in/proofs/${job.bookingCode}-after.jpg`,
+                                    imageUrl: proofUrls[job.id] || `https://cdn.servecircle.in/proofs/${job.bookingCode}-after.jpg`,
                                     caption: 'After completion check',
                                   }),
-                                'Uploaded AFTER_SERVICE photo proof.'
+                                'After-service photo saved.'
                               )
                             }
                           >
-                            + After Photo
+                            + After
                           </button>
                         </div>
                       </div>
 
-                      {/* Extra Work Quotation Revision with Work-Related Part Options */}
-                      <div style={{ padding: '14px', borderRadius: '14px', background: '#fefce8', border: '1px solid #fde047' }}>
-                        <strong style={{ fontSize: '0.86rem' }}>Need Extra Parts / Work Approval?</strong>
+                      {/* Extra Work Quotation Revision (Collapsible unless active/pending) */}
+                      <div style={{ padding: '12px 14px', borderRadius: '14px', background: '#fefce8', border: '1px solid #fde047' }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <strong style={{ fontSize: '0.84rem' }}>Extra Parts / Work Quote</strong>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            style={{ padding: '4px 10px', fontSize: '0.76rem', background: '#fff' }}
+                            onClick={() =>
+                              setExpandedQuoteIds((prev) => ({
+                                ...prev,
+                                [job.id]: !(prev[job.id] ?? Boolean(pendingQuote || selectedItems.length > 0)),
+                              }))
+                            }
+                          >
+                            {(expandedQuoteIds[job.id] ?? Boolean(pendingQuote || selectedItems.length > 0)) ? 'Hide' : '+ Add Parts / Labour'}
+                          </button>
+                        </div>
                         {pendingQuote && (
-                          <p style={{ margin: '6px 0', fontSize: '0.8rem', color: '#854d0e' }}>
-                            Quote v{pendingQuote.version} (+₹{pendingQuote.extraAmount}) pending customer approval.
+                          <p style={{ margin: '6px 0 0', fontSize: '0.78rem', color: '#854d0e' }}>
+                            Quote v{pendingQuote.version} (+₹{pendingQuote.extraAmount}) awaiting customer approval.
                           </p>
                         )}
-
+                        {(expandedQuoteIds[job.id] ?? Boolean(pendingQuote || selectedItems.length > 0)) && (
+                        <>
                         <div style={{ marginTop: '8px' }}>
-                          <div style={{ fontSize: '0.76rem', fontWeight: 700, color: '#854d0e', marginBottom: '6px' }}>
-                            Suggested {job.service?.name || job.category?.name} Parts & Work Options (click to add/remove):
+                          <div style={{ fontSize: '0.75rem', fontWeight: 700, color: '#854d0e', marginBottom: '6px' }}>
+                            Common parts &amp; add-ons (tap to toggle):
                           </div>
                           <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
                             {presetParts.map((preset) => {
@@ -1048,6 +1103,8 @@ const WorkerJobs = () => {
                             Send Quote {draftTotal > 0 ? `(₹${draftTotal})` : ''}
                           </button>
                         </div>
+                        </>
+                        )}
                       </div>
 
                       {/* Complete Work -> Wait for Customer Payment */}
@@ -1122,16 +1179,16 @@ const WorkerJobs = () => {
                         </button>
                       </div>
                     ) : (
-                      <div style={{ padding: '16px', borderRadius: '16px', background: '#fffbeb', border: '1.5px solid #fcd34d', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                      <div style={{ padding: '14px', borderRadius: '14px', background: '#fffbeb', border: '1.5px solid #fcd34d', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
                         <div>
-                          <strong style={{ color: '#92400e', fontSize: '0.96rem' }}>
+                          <strong style={{ color: '#92400e', fontSize: '0.94rem' }}>
                             <HiOutlineClock style={{ verticalAlign: 'middle', marginRight: '5px' }} />
-                            Work Finished — Waiting for Customer Payment (₹{dueAmount})
+                            Waiting for customer payment (₹{dueAmount})
                           </strong>
-                          <p style={{ margin: '5px 0 0', fontSize: '0.82rem', color: '#78350f', lineHeight: 1.5 }}>
+                          <p style={{ margin: '4px 0 0', fontSize: '0.8rem', color: '#78350f', lineHeight: 1.45 }}>
                             {job.paymentStatus === 'FAILED'
-                              ? 'Customer payment attempt failed — waiting for customer to retry payment.'
-                              : `Customer has been notified to complete payment of ₹${dueAmount}. Service will stay active here until you receive the Payment Done notification.`}
+                              ? 'Payment failed — waiting for customer retry.'
+                              : 'Job closes automatically once payment completes.'}
                           </p>
                         </div>
                         <span className="pill" style={{ background: '#fef3c7', color: '#92400e', fontWeight: 800 }}>

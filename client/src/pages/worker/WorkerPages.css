@@ -856,6 +856,26 @@
   border-radius: 18px;
 }
 
+@media (max-width: 639px) {
+  .worker-page-content {
+    gap: 16px;
+  }
+
+  .days-selector-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .worker-page-content .day-toggle-btn {
+    flex-direction: row;
+    min-height: 38px;
+    padding: 6px 8px;
+    font-size: 0.78rem;
+    border-radius: 12px;
+    gap: 3px;
+  }
+}
+
 .worker-page-content .day-toggle-btn {
   background: rgba(255, 255, 255, 0.58);
   border: 1px solid rgba(255, 255, 255, 0.88);

@@ -82,7 +82,7 @@ const AdminDashboard = () => {
       icon: <HiOutlineExclamationTriangle />,
       value: String(analytics?.openComplaints ?? 0),
       label: t('admin.openComplaints', 'Open Incidents'),
-      trend: `₹${analytics?.totalDemoRevenue ?? 0} Collected`,
+      trend: `₹${analytics?.totalDemoRevenue ?? 0} Revenue`,
       color: '#A63B34',
       bg: '#FEE2E2',
     },
@@ -93,7 +93,7 @@ const AdminDashboard = () => {
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <h1 className="page-title">Admin Dashboard</h1>
-          <p className="page-subtitle">Platform operations overview, live worker presence, and booking dispatch.</p>
+          <p className="page-subtitle">Live dispatch, worker status, and platform metrics.</p>
         </div>
         <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
           <Link to="/admin/bookings" className="pb sz-s" style={{ textDecoration: 'none' }}>

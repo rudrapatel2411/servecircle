@@ -17,7 +17,6 @@ import {
   HiOutlineCamera,
   HiOutlineMusicalNote
 } from 'react-icons/hi2';
-import WorkerDutySwitch from '../../components/WorkerDutySwitch';
 import SpecializedJobToolbar from './SpecializedJobToolbar';
 import { useWorkerAuth } from './useWorkerAuth';
 import { useSpecializedJobs } from './useSpecializedJobs';
@@ -318,10 +317,9 @@ const WorkerEvents = () => {
             </div>
             <h1 style={{ margin: 0, fontSize: '1.65rem', fontWeight: 800 }}>Events Hub Worker Cockpit</h1>
             <p style={{ margin: '6px 0 0', opacity: 0.9, fontSize: '0.85rem' }}>
-              Execute sound checks, live cue timing, DMX stage lighting, drone photography, and zero-damage venue handovers.
+              Sound checks, stage lighting cues, and media handovers.
             </p>
           </div>
-          <WorkerDutySwitch dutyStatus={dutyStatus} updateDuty={updateDuty} />
         </div>
       </div>
 

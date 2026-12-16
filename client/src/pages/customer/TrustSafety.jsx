@@ -67,7 +67,7 @@ const TrustSafety = () => {
       <div className="page-header">
         <div>
           <h1 className="page-title">{t('customer.trustSafety')}</h1>
-          <p className="page-subtitle">Your safety is our absolute priority. Learn about our 5-tier verification process, caller-privacy protocols, and cash protection guarantees.</p>
+          <p className="page-subtitle">Background checks, privacy-protected calling, and workmanship guarantees.</p>
         </div>
       </div>
 

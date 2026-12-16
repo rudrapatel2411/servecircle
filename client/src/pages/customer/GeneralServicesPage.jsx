@@ -48,23 +48,23 @@ const GeneralServicesPage = () => {
                 }}
               >
                 <div className="sc-service-card-media">
-                  <img src={cat.image} alt={cat.label} loading="lazy" />
-                  <div style={{ position: 'absolute', top: '10px', right: '10px' }}>
-                    <StatusPill status="pending">Coming Soon</StatusPill>
+                  <img src={cat.image} alt={cat.label} loading="eager" />
+                  <div style={{ position: 'absolute', top: '8px', right: '8px' }}>
+                    <span className="pl sl" style={{ background: 'rgba(255,255,255,0.92)', fontSize: '10.5px', padding: '3px 8px' }}>Soon</span>
                   </div>
                 </div>
                 <div className="sc-service-card-body">
                   <div className="sc-min-w-0">
                     <h3 className="sc-service-card-title">{cat.label}</h3>
-                    <p className="sc-service-card-desc">{cat.description}</p>
-                    <div className="sc-chip-scroll" style={{ marginBottom: '10px' }}>
+                    <p className="sc-service-card-desc sc-hide-phone-card-meta">{cat.description}</p>
+                    <div className="sc-chip-scroll sc-hide-phone-card-meta" style={{ marginBottom: '10px' }}>
                       {cat.services.map((s, i) => (
                         <span key={i} className="pill s-slate" style={{ fontSize: '0.7rem', padding: '3px 8px' }}>{s}</span>
                       ))}
                     </div>
                   </div>
                   <div className="sc-service-card-footer">
-                    <span style={{ fontSize: '0.78rem', color: 'var(--ink3)' }}>Stay tuned</span>
+                    <span style={{ fontSize: '0.76rem', color: 'var(--ink3)' }}>Coming soon</span>
                   </div>
                 </div>
               </GlassCard>
@@ -75,24 +75,28 @@ const GeneralServicesPage = () => {
                 className="glass is-clickable sc-service-card gs-category-card"
               >
                 <div className="sc-service-card-media">
-                  <img src={cat.image} alt={cat.label} loading="lazy" />
-                  <div style={{ position: 'absolute', top: '10px', right: '10px' }}>
-                    <StatusPill status="confirmed">Live</StatusPill>
+                  <img src={cat.image} alt={cat.label} loading="eager" />
+                  <div style={{ position: 'absolute', top: '8px', right: '8px' }}>
+                    <span className="pl ok" style={{ background: 'rgba(255,255,255,0.92)', fontSize: '10.5px', padding: '3px 9px', gap: '4px' }}>
+                      <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#2B8663' }} />
+                      Live
+                    </span>
                   </div>
                 </div>
                 <div className="sc-service-card-body">
                   <div className="sc-min-w-0">
                     <h3 className="sc-service-card-title">{cat.label}</h3>
-                    <p className="sc-service-card-desc">{cat.description}</p>
-                    <div className="sc-chip-scroll" style={{ marginBottom: '10px' }}>
+                    <p className="sc-service-card-desc sc-hide-phone-card-meta">{cat.description}</p>
+                    <div className="sc-chip-scroll sc-hide-phone-card-meta" style={{ marginBottom: '10px' }}>
                       {cat.services.map((s, i) => (
                         <span key={i} className="pill s-slate" style={{ fontSize: '0.7rem', padding: '3px 8px' }}>{s}</span>
                       ))}
                     </div>
                   </div>
-                  <div className="sc-service-card-footer">
-                    <span style={{ color: 'var(--blue)', fontWeight: 700, fontSize: '0.82rem', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                      Explore <HiOutlineArrowRight size={14} />
+                  <div className="sc-service-card-footer" style={{ justifyContent: 'space-between' }}>
+                    <span style={{ fontSize: '0.74rem', color: 'var(--ink3)', fontWeight: 600 }}>{cat.services.length} services</span>
+                    <span style={{ color: 'var(--blue)', fontWeight: 700, fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
+                      Open <HiOutlineArrowRight size={13} />
                     </span>
                   </div>
                 </div>
@@ -113,11 +117,11 @@ const GeneralServicesPage = () => {
         borderRadius: '26px'
       }}>
         <div style={{ maxWidth: '600px' }}>
-          <h3 style={{ fontSize: '1.25rem', fontWeight: 700, color: 'var(--ink)', fontFamily: 'Outfit, sans-serif', margin: '0 0 6px 0' }}>
-            Can't find what you need?
+          <h3 style={{ fontSize: '1.15rem', fontWeight: 700, color: 'var(--ink)', fontFamily: 'Outfit, sans-serif', margin: '0 0 4px 0' }}>
+            Looking for a specific repair?
           </h3>
-          <p style={{ fontSize: '0.88rem', color: 'var(--ink2)', margin: 0 }}>
-            Search across all categories or describe your repair need in plain English, Hindi, or Gujarati.
+          <p style={{ fontSize: '0.84rem', color: 'var(--ink2)', margin: 0 }}>
+            Search across all 110+ services by name or issue.
           </p>
         </div>
         <Link to="/customer/services" className="btn-primary" style={{ textDecoration: 'none', padding: '12px 26px', fontSize: '0.92rem' }}>

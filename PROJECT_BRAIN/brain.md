@@ -631,3 +631,81 @@
   - `npm run build` in `D:\PROJECTS\servecircle\client` (`vite build`, `719` modules): **passed (`exit code 0`)**.
   - `npm run build` in `D:\PROJECTS\servecircle\server` (`tsc`): **passed (`exit code 0`)**.
   - Live Headless Chrome CDP Verification (`verify_second_pass.mjs` against local Express + PostgreSQL + Vite across `375x812` Phone, `768x1024` Tablet, `1280x800` Laptop, `1440x900` Desktop covering all Public, Customer, Worker, Admin, and B2B routes): **`169 / 169` assertions passed (`0` failed, `0` horizontal overflows, `0` broken images, `0` console errors, `0` page errors, `0` HTTP 5xx)**. Visual screenshots inspected across Phone, Tablet, and Laptop.
+
+---
+
+## Working Plan — Mobile UI Perfection, Booking Workflow Realism, Payment Checkout Page, Printable Invoice Receipt & De-Clutter Across All Roles
+
+### 1. Mobile UI Arrangement & Shell Polish (All Roles, Menus & Pages)
+- **Remove Floating FAB Clutter & Larping Overlays (`DashboardLayout.jsx`, `WorkerFastPopupOverlay.jsx`, `WorkerCallWidget.jsx`)**:
+  - Remove `<CallMeBackWidget />` (fake `CR-*` generator) and `<WorkerCallWidget />` permanent floating FAB from `DashboardLayout.jsx` so bottom-right cards, CTAs, and sticky footers on phone are never obscured. (Keep real support/helpline cleanly inside `TrustSafety.jsx` and Worker support/call modal only when explicitly triggered via `'servecircle:open-worker-call'` if needed.)
+  - Scope `WorkerFastPopupOverlay.jsx`'s GPS warning alert to `/worker/jobs` (or dismissible) rather than floating over KPI cards across `WorkerDashboard`, `WorkerSchedule`, and `WorkerEarnings`.
+- **Top Navbar & Phone Profile Menu (`DashboardNavbar.jsx`, `DashboardNavbar.css`, `DashboardLayout.css`)**:
+  - Replace the unlabeled giant toggle switch in the Worker phone topbar with a crisp, labeled compact pill (`On Duty` / `Off Duty` with colored indicator dot) and cleanly sized navbar spacing so brand, duty pill, chat, bell, and avatar sit harmoniously on `360–390px` phones.
+  - Redesign the phone Profile Dropdown (`<= 639px`) from a tall 11-item vertical list into a compact **2-column Quick Menu grid** with header + inline compact Language toggle + clean `Log Out` button.
+- **Responsive KPI Grids & Auth Tabs (`responsive.css`, `AdminPages.css`, `WorkerPages.css`, `AuthPages.css`, `CustomerDashboard.jsx`)**:
+  - Convert all 4-card KPI rows (`AdminDashboard .stats-container`, `WorkerDashboard .sc-stats-4`, `WorkerSchedule`, `WorkerEarnings`, `AdminAnalytics`, `B2BDashboard`) into crisp **2×2 mobile grids** (`<= 639px`) instead of 4 tall full-width stacked cards.
+  - Convert `CustomerDashboard.jsx` Service Overview 3-stat strip into a clean 1-row **3-column compact strip** (`Active`, `Completed`, `Plan`), align Greeting + `My Home` pill concisely, and tighten spacing so `Service Categories` imagery appears above the fold on phone.
+  - Fix `.auth-role-tabs` & `.auth-tier-tabs` in `AuthPages.css` (`LoginPage.jsx`) so `.auth-role-pill-bg` never clips `"Customer"` on `360–390px` phones; collapse Demo Quick Profiles behind a clean toggle on phone and remove over-explanatory legal/demo copy.
+- **2-Column Card & Hub Cleanliness (`GeneralServicesPage.jsx`, `BrowseServices.jsx`, `ServiceDetail.jsx`, `EventsHub.jsx`, `CustomerSubscriptions.jsx`, `CustomerWallet.jsx`)**:
+  - Hide truncated multi-line descriptions & clipped sub-chips on narrow 2-col phone cards (`GeneralServicesPage.jsx`), improve `"Live"` badge readability, shorten `BrowseServices.jsx` search placeholder & `"Quick Tools"` tiles (`1`-line titles), keep `ServiceDetail.jsx` package card scannable (`Choose Package` without schedule jargon or `mockReviews` clutter), shorten `EventsHub.jsx` tabs (`Theme & Decor`, `Add Services`) and flatten nested mobile padding + fix sticky footer spacing, and tighten `CustomerSubscriptions` / `CustomerWallet` copy.
+
+### 2. Service Booking Workflow Cleanup (Worker & Customer Both Sides)
+- **Worker Side (`WorkerJobs.jsx`, 7 Specialized Worker Pages, `useWorkerAuth.js`)**:
+  - Remove the redundant `<WorkerDutySwitch />` card from `WorkerJobs.jsx` and all 7 specialized worker operation pages (`WorkerEvents`, `WorkerFood`, `WorkerHealthWellness`, `WorkerPetServices`, `WorkerRelocation`, `WorkerSocietyManagement`, `WorkerTravel`); Duty ON/OFF lives cleanly in the top navbar (`DashboardNavbar.jsx`).
+  - Streamline `WorkerJobs.jsx` active job cards: clean Customer + Address + Issue summary, collapsible `+ Add Extra Parts / Quote` panel (auto-open only when items/pending quote exist), realistic photo upload controls (file picker/snapshot without `"demo snapshot URL"` developer text), clear stage buttons, and crisp Payment Waiting / Cash Confirm banner.
+  - Fix `useWorkerAuth.js` (`refreshProfile`) to clear worker session ONLY on `401`, never on transient network/5xx errors.
+- **Customer Address & Booking Screen (`ServiceBookingPage.jsx`, `CustomerAddressSelector.jsx`)**:
+  - **Non-Advance (`FAST` / Emergency)**: Remove upfront Payment Mode selection (`Wallet / UPI / Card / Cash`) from the initial booking/address screen! Show a clean **Charges & Fee Note** card displaying Base Service price, Platform Fee, and `₹199` Visiting Fee note, concisely stating that final payment happens after completion and may adjust based on approved on-site labour or spare parts (plus visiting fee condition if cancelled at doorstep / quote declined) — zero over-explanation or internal jargon.
+  - **Advance (`ADVANCE`)**: Keep clear scheduled slot selector + concise advance deposit note.
+  - **Compact `CustomerAddressSelector.jsx`**: Streamline mobile layout (`2-col` Contact Name & Phone, `2-col` House & Street, `City` & `PIN`), and collapse into a clean confirmed address summary card (`[Edit]`) once `Confirm Service Address` is clicked so the screen height drops dramatically.
+
+### 3. Dedicated Realistic Payment Checkout Page (`/customer/pay/:bookingId`)
+- Create `client/src/pages/customer/PaymentCheckout.jsx` (plus `/customer/pay/:bookingId` route in `App.jsx` supporting booking Final Settlement, Advance Deposit, and Wallet Visiting Fee settlement):
+  - Real platform gateway UI: itemized bill breakdown, Promo Code input + apply, and tabbed/accordion payment methods: **UPI** (GPay / PhonePe / Paytm quick options, UPI ID input, live QR code visual), **Credit / Debit Card** (formatted card number, expiry, CVV, cardholder name), **ServeCircle Wallet** (live balance check), and **Pay Cash to Specialist** (where eligible).
+  - Clean processing transition -> backend `processBookingDemoPayment` / `settleWalletDue` -> crisp Success screen -> automatic navigation to `/customer/review/:bookingId?paid=1` (or back to `/customer/live-tracking/:bookingId` for Advance deposit).
+  - Update `LiveTracking.jsx`, `BookingHistory.jsx`, `ServiceBookingPage.jsx`, and `CustomerWallet.jsx` to route cleanly through this Checkout flow (and remove inline `Simulate PASS/FAIL` selects and `(Demo)` UI text).
+
+### 4. Real Printable & Downloadable Tax Invoice Receipt ("Parchhi")
+- Create reusable `client/src/components/InvoiceReceipt.jsx` + dedicated `@media print` isolated print root (`#sc-print-root` via `createPortal` + clean self-contained HTML download):
+  - Formats a crisp white GST Tax Invoice / Receipt slip (`ServeCircle Technologies Pvt. Ltd.`, Invoice No, Date, Customer Name & Address, Specialist Name & Code, itemized charges, Taxable Value, CGST 9% + SGST 9% breakdown, Tip, Grand Total, Payment Status & Method).
+  - `@media print` hides the entire app shell (`body > *:not(#sc-print-root) { display: none !important; }`) and prints ONLY the white paper receipt cleanly (`@page { margin: 12mm; }`), plus a **Download Receipt** button (`Invoice-<code >.html`) for instant saving on mobile/desktop.
+  - Integrate across `PostServiceReview.jsx`, `BookingHistory.jsx`, `B2BClientInvoices.jsx`, and `B2BInvoices.jsx`.
+
+### 5. Website-Wide Over-Explanation & Larping Cleanup
+- Audit and trim bloated paragraphs, developer jargon (`Canonical Catalog`, `Live PostgreSQL`, `Simulated`, `(Demo)`, `Hook`, `5-tier`), and redundant decorative boxes across `LandingPage.jsx`, `LoginPage.jsx`, `RegisterPage.jsx`, `WorkerRegister.jsx`, `TrustSafety.jsx`, `HomeFixrWarranty.jsx`, `MyHomeDashboard.jsx`, `VideoConsultation.jsx`, `GroupBooking.jsx`, `EmergencyHub.jsx`, `AdminDashboard.jsx`, `AdminBookings.jsx`, `B2BClientDashboard.jsx`, `B2BClientServices.jsx`, and `B2BRateCard.jsx` while preserving 100% of working features.
+
+### 6. Verification Plan
+- `npm --prefix server run build` (`tsc`) and `npm --prefix client run build` (`vite build`).
+- Automated Headless Chrome CDP audit across Mobile (`375x812`), Tablet (`768x1024`), and Desktop (`1280x800`) inspecting screenshots visually across Public, Customer, Worker, Admin, and B2B + verifying the end-to-end Booking -> Address (no upfront payment on FAST) -> Worker Active Job (no Duty card) -> Checkout Payment Page -> Printable Tax Invoice Receipt flow.
+- Update `PROJECT_BRAIN/brain.md` Handoff Journal with verified results.
+
+---
+
+## Handoff Journal — Mobile UI Perfection, Realistic Booking Workflow, Checkout Page & Printable GST Tax Invoice
+
+- **Summary of Changes**:
+  1. **Shell, Navigation & Mobile Polish**:
+     - `client/src/components/DashboardLayout.jsx`: Removed floating `CallMeBackWidget` and permanent `WorkerCallWidget` FABs cluttering mobile bottom-right UI.
+     - `client/src/components/DashboardNavbar.jsx` & `DashboardNavbar.css`: Added compact labeled `.dash-duty-mobile-pill` (`On Duty` / `Paused` / `Off Duty`) for Worker phone header, inlined `<LanguageToggle />` cleanly inside profile dropdown header, and laid out Customer phone profile menu as a 2-column quick grid.
+     - `client/src/styles/responsive.css`, `TrainingAcademy.css`, `WorkerPages.css`, `B2BPages.css`, `AuthPages.css`, `generalServicesData.jsx`: Converted 4-card KPI grids across Worker/Admin/Training/B2B to 2×2 mobile grids, fixed `Auth` role pill clipping on `375px`, removed `.sc-sticky-mobile-submit` overlap on mobile booking forms, converted `.days-selector-grid` to 4-col single-line toggles, fixed B2B quick actions to 2-col mobile grid, and mapped `GeneralServicesPage` category cards to local crisp image assets (`/electrician-visit-uploaded.png`, etc.).
+  2. **Booking & Worker Cockpit Realism**:
+     - `client/src/pages/worker/useWorkerAuth.js`: Preserved Worker sessions across transient 5xx/network errors (clearing session only on `401`).
+     - `client/src/pages/worker/WorkerJobs.jsx` & all 7 specialized cockpits (`WorkerEvents`, `WorkerFood`, `WorkerHealthWellness`, `WorkerPetServices`, `WorkerRelocation`, `WorkerSocietyManagement`, `WorkerTravel`): Removed `<WorkerDutySwitch />` from main/active job screens (relying on header Duty control), converted job filter tabs to `.seg.sk`, made Extra Parts Quote box collapsible, and added client-side compressed camera/file upload (`compressProofPhoto`).
+     - `client/src/components/WorkerFastPopupOverlay.jsx`: Scoped GPS permission banner strictly to `/worker/jobs` with dismiss control.
+     - `client/src/components/CustomerAddressSelector.jsx` & `client/src/pages/customer/ServiceBookingPage.jsx`: Collapsed confirmed addresses into a crisp single summary box with `Change` button; hid upfront Payment Mode selector for non-Advance (`FAST` / Emergency) bookings, showing clean Charges & `₹199` visiting fee terms without developer/internal jargon (`Execution Steps`, `Canonical Catalog`, `Demo`).
+  3. **Payment Checkout Page & Printable GST Invoice ("Parchhi")**:
+     - `client/src/pages/customer/PaymentCheckout.jsx`, `PaymentCheckout.css` & `App.jsx` (`/customer/pay/:bookingId`): Added dedicated checkout page supporting UPI (GPay/PhonePe/Paytm/QR), Card, ServeCircle Wallet, Cash at Doorstep, Promo Code validation, and Visiting Fee settlement (`/customer/pay/visiting-fee`). Replaced inline `Simulate PASS/FAIL` selects and `(Demo)` checkout controls across `BookingHistory.jsx`, `LiveTracking.jsx`, and `CustomerWallet.jsx`.
+     - `client/src/components/InvoiceReceipt.jsx`, `InvoiceReceipt.css`, `PostServiceReview.jsx`, `BookingHistory.jsx`, `B2BClientInvoices.jsx`, `B2BInvoices.jsx`: Built printable & downloadable GST Tax Invoice slip (`#sc-print-root` React Portal + `@media print` isolating white-paper receipt from app shell, plus standalone `.html` download) across both Customer and B2B billing.
+  4. **Over-Explanation & Larping Trims + DB Resilience**:
+     - Shortened verbose copy and removed `(Demo)`/`Simulated` strings across `LoginPage.jsx`, `CustomerDashboard.jsx`, `BrowseServices.jsx`, `ServiceDetail.jsx`, `EventsHub.jsx`, `CustomerSubscriptions.jsx`, `CustomerWallet.jsx`, `GroupBooking.jsx`, `HomeFixrWarranty.jsx`, `TrustSafety.jsx`, `MyHomeDashboard.jsx`, `AdminDashboard.jsx`, `AdminBookings.jsx`, `AdminCoupons.jsx`, `AdminTraining.jsx`, `WorkerTraining.jsx`, `WorkerEarnings.jsx`, `WorkerProfile.jsx`, and `B2BRateCard.jsx`.
+     - `server/src/lib/prisma.ts` & `server/src/services/matchingService.ts`: Raised interactive `$transaction` timeouts (`maxWait: 10000`, `timeout: 25000`) to prevent `P2028` errors over remote Supabase Session Pooler latency.
+- **Verification Results (Post-Final Edit)**:
+  - `npm --prefix server run build` (`tsc`): **passed (`exit code 0`)**.
+  - `npm --prefix client run build` (`vite build`, 720 modules): **passed (`exit code 0`)**.
+  - Live CDP verification across `375x812` Phone, `768x1024` Tablet & `1280x800` Desktop:
+    - Non-Advance booking hides payment selector and displays visiting fee terms (`hasPaymentModeSelector: false`, `hasVisitingFeePolicy: true`, `hasCanonicalJargon: false`, `hasDemoText: false`, `addrCollapsed: true`).
+    - Worker active job execution renders without `<WorkerDutySwitch />` on main screen (`hasDutyCardInMain: false`, `hasMobileDutyPill: true`).
+    - Payment Checkout verified live E2E settlement (`₹476` via UPI), mobile sticky CTA positioning, and zero `0px` horizontal overflow (`overflow=0, mainOverflow=0` on fixed Booking, Checkout, and B2B Home screens).
+    - GST Tax Invoice Modal & `@media print` isolation verified (`modalOpen: true`, `rootHiddenOnPrint: true`, `printRootVisible: true`, `sheetHeight: 814`, `hasGstTitle: true`, `hasGstin: true`, `hasPaidStamp: true`).
+

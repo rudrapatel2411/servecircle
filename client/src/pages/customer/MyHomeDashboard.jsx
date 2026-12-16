@@ -673,8 +673,8 @@ Doorstep Claim Helpline: 1800-SERVE-CIRCLE
  <h1 className="page-title" style={{ display: 'flex', alignItems: 'center', gap: '10px', margin: 0, fontSize: '1.75rem', fontWeight: 900 }}>
  {t('customer.myHome', 'My Home Dashboard')} <HiOutlineHome style={{ color: 'var(--primary-600)' }} />
  </h1>
- <p className="page-subtitle" style={{ margin: '4px 0 0 0', color: 'var(--gray-600)', fontSize: '0.9rem' }}>
- Unified home health index, automated appliance warranty vault, and scheduled safety maintenance.
+ <p className="page-subtitle" style={{ margin: '4px 0 0 0', color: 'var(--gray-600)', fontSize: '0.88rem' }}>
+ Appliances, warranties, and maintenance schedule.
  </p>
  </div>
 

@@ -781,12 +781,24 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
               role="switch"
               aria-checked={dutyStatus === 'online'}
               aria-label={dutyStatus === 'online' ? 'Turn duty off' : 'Turn duty on'}
-              className={`tg sk tg-sm ${dutyStatus === 'online' ? 'on' : ''}`}
+              className={`tg sk tg-sm dash-duty-toggle ${dutyStatus === 'online' ? 'on' : ''}`}
               onClick={() => handleDutyToggle(dutyStatus === 'online' ? 'offline' : 'online')}
               disabled={dutyLoading}
               title="Click to toggle Online/Offline duty"
             >
               <span className="kn" />
+            </button>
+            <button
+              type="button"
+              role="switch"
+              aria-checked={dutyStatus === 'online'}
+              className={`dash-duty-mobile-pill ${dutyStatus === 'online' ? 'is-online' : dutyStatus === 'paused' ? 'is-paused' : 'is-offline'}`}
+              onClick={() => handleDutyToggle(dutyStatus === 'online' ? 'offline' : 'online')}
+              disabled={dutyLoading}
+              title="Toggle Online/Offline duty"
+            >
+              <span className="dash-duty-dot" aria-hidden="true" />
+              <span>{dutyLoading ? 'Wait...' : dutyStatus === 'online' ? 'On Duty' : dutyStatus === 'paused' ? 'Paused' : 'Off Duty'}</span>
             </button>
           </div>
         )}
@@ -1050,7 +1062,8 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
  {isProfileOpen && (
  <>
  <div className="dash-profile-dropdown animate-fade-in" role="dialog" aria-label="Profile menu">
- <div className="dropdown-user-info">
+ <div className="dropdown-user-info" style={{ justifyContent: 'space-between' }}>
+ <div style={{ display: 'flex', alignItems: 'center', gap: '10px', minWidth: 0 }}>
  <div className="dropdown-avatar" style={{ overflow: 'hidden' }}>
  {sessionUser?.avatarUrl ? (
    <img src={sessionUser.avatarUrl} alt={user.name} style={{ width: '100%', height: '100%', objectFit: 'cover', borderRadius: 'inherit' }} />
@@ -1066,19 +1079,18 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
  </span>
  </div>
  </div>
+ <div className="dropdown-lang-wrap">
+ <LanguageToggle />
+ </div>
+ </div>
 
  <div className="dropdown-divider" />
 
- <div className="dropdown-links" style={{ paddingBottom: '8px' }}>
- {/* Language Toggle in Profile Menu */}
- <div style={{ padding: '4px 12px', display: 'flex', justifyContent: 'center' }}>
- <LanguageToggle />
- </div>
- <div className="dropdown-divider" style={{ margin: '8px 0' }} />
+ <div className={`dropdown-links${panel === 'customer' ? ' dropdown-links--customer' : ''}`} style={{ paddingBottom: '4px' }}>
 
  {/* Trust & Safety: Verify -> Verify Worker for ALL ROLES */}
  <button
- className="dropdown-link"
+ className="dropdown-link dropdown-link--featured"
  onClick={() => {
  setIsProfileOpen(false);
  setIsVerifyModalOpen(true);
@@ -1088,7 +1100,6 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
  color: 'var(--bl)',
  fontWeight: 600,
  borderRadius: '14px',
- margin: '4px 0',
  boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.85), 0 0 0 1px var(--inf-rg)',
  }}
  >
@@ -1102,7 +1113,7 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
  onClick={() => setIsProfileOpen(false)}
  >
  <HiOutlineShieldCheck className="dropdown-link-icon" style={{ color: 'var(--ok-tx)' }} />
- <span>Rules, Hygiene &amp; Privacy</span>
+ <span>Rules &amp; Privacy</span>
  </Link>
 
  {panel === 'customer' && (

@@ -203,37 +203,20 @@ const CustomerDashboard = () => {
           justifyContent: 'space-between',
           alignItems: 'center',
           flexWrap: 'wrap',
-          gap: '10px',
+          gap: '8px',
         }}
       >
         <h1
           className="page-title"
           style={{
-            fontSize: '1.35rem',
+            fontSize: 'clamp(1.2rem, 4.2vw, 1.45rem)',
             fontWeight: 800,
             color: 'var(--ink)',
             margin: 0,
-            display: 'flex',
-            alignItems: 'center',
-            gap: '8px',
             fontFamily: 'Outfit, sans-serif',
           }}
         >
           {getGreeting()}, {userName}!
-          <span
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-              width: '28px',
-              height: '28px',
-              borderRadius: '9px',
-              background: 'rgba(22, 70, 214, 0.08)',
-              color: 'var(--blue)',
-            }}
-          >
-            <HiOutlineSparkles style={{ width: '16px', height: '16px' }} />
-          </span>
         </h1>
 
         <Link
@@ -241,7 +224,7 @@ const CustomerDashboard = () => {
           className="sb gl sm sz-s"
           style={{ textDecoration: 'none' }}
         >
-          <HiOutlineHome size={14} /> My Home Vault
+          <HiOutlineHome size={14} /> My Home
         </Link>
       </div>
 
@@ -268,22 +251,17 @@ const CustomerDashboard = () => {
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-            <div>
-              <h3
-                style={{
-                  fontFamily: 'Outfit, sans-serif',
-                  fontSize: '0.98rem',
-                  fontWeight: 800,
-                  color: 'var(--ink)',
-                  margin: 0,
-                }}
-              >
-                Service Overview
-              </h3>
-              <p style={{ fontSize: '0.78rem', color: 'var(--ink2)', margin: '2px 0 0 0' }}>
-                Here&apos;s what&apos;s happening with your services.
-              </p>
-            </div>
+            <h3
+              style={{
+                fontFamily: 'Outfit, sans-serif',
+                fontSize: '0.98rem',
+                fontWeight: 800,
+                color: 'var(--ink)',
+                margin: 0,
+              }}
+            >
+              Service Overview
+            </h3>
             <Link
               to="/customer/wallet"
               style={{
@@ -594,7 +572,6 @@ const CustomerDashboard = () => {
             gap: '8px',
           }}
         >
-          <div>
             <h3
               className="dash-section-title"
               style={{
@@ -610,10 +587,6 @@ const CustomerDashboard = () => {
             >
               <HiOutlineSquares2X2 style={{ color: 'var(--blue)' }} /> Service Categories
             </h3>
-            <p style={{ margin: '2px 0 0 0', color: 'var(--ink2)', fontSize: '0.8rem' }}>
-              Click any category to explore its services.
-            </p>
-          </div>
           <Link
             to="/customer/services"
             style={{
@@ -703,7 +676,7 @@ const CustomerDashboard = () => {
                           {cat.name}
                         </h4>
                         <span
-                          className="pill s-teal"
+                          className="pill s-teal sc-hide-phone-card-meta"
                           style={{
                             fontSize: '0.66rem',
                             fontWeight: 700,

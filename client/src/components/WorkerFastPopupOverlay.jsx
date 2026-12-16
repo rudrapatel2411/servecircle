@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   HiOutlineBellAlert,
   HiOutlineBolt,
@@ -61,6 +61,8 @@ function formatCountdown(expiresAt) {
 
 export default function WorkerFastPopupOverlay() {
   const navigate = useNavigate();
+  const location = useLocation();
+  const isJobsRoute = location.pathname.startsWith('/worker/jobs');
   const workerSession = getWorkerSession() || getSession();
   const token = workerSession?.token;
   const user = workerSession?.user;
@@ -361,7 +363,8 @@ export default function WorkerFastPopupOverlay() {
   };
 
   if (!canOperate) return null;
-  if (requests.length === 0 && !audioBlocked && !feedback && !gpsWarning) return null;
+  const visibleGpsWarning = isJobsRoute ? gpsWarning : '';
+  if (requests.length === 0 && !audioBlocked && !feedback && !visibleGpsWarning) return null;
 
   void tick;
 
@@ -378,9 +381,24 @@ export default function WorkerFastPopupOverlay() {
         gap: '10px',
       }}
     >
-      {gpsWarning && (
-        <div className="gl gl-static al er" style={{ padding: '12px 14px', borderRadius: '20px', fontSize: '12.5px', fontWeight: 600 }}>
-          {gpsWarning}
+      {visibleGpsWarning && (
+        <div
+          className="gl gl-static al er"
+          style={{
+            padding: '10px 12px',
+            borderRadius: '18px',
+            fontSize: '12px',
+            fontWeight: 600,
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '8px',
+          }}
+        >
+          <span>{visibleGpsWarning}</span>
+          <button type="button" className="xb" onClick={() => setGpsWarning('')} aria-label="Dismiss GPS notice">
+            <HiOutlineXMark size={15} />
+          </button>
         </div>
       )}
       {audioBlocked && (

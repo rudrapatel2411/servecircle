@@ -179,8 +179,8 @@ const WorkerProfile = () => {
       {/* Mandatory Photo Prompt After Passing Test */}
       {idCard?.requiresPhoto && (
         <div style={{ background: '#fffbeb', border: '1.5px solid #fde68a', color: '#92400e', padding: '14px 16px', borderRadius: '14px', marginBottom: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '12px', flexWrap: 'wrap' }}>
-          <div style={{ fontSize: '0.86rem', fontWeight: 600 }}>
-            <strong>Test Passed!</strong> Upload your real profile photo below to activate your Official ServeCircle Encrypted ID Card.
+          <div style={{ fontSize: '0.84rem', fontWeight: 600 }}>
+            <strong>Verified!</strong> Upload a profile photo to activate your ServeCircle ID Card.
           </div>
           <label htmlFor="worker-photo-upload" className="pb sz-s" style={{ cursor: 'pointer' }}>
             <HiOutlineCamera size={16} /> {photoBusy ? 'Uploading...' : 'Upload Photo Now'}

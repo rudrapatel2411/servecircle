@@ -219,7 +219,7 @@ const AdminBookings = () => {
         <div>
           <h1 className="page-title">{t('admin.bookings', 'Booking Engine & Plan Config Hub')}</h1>
           <p className="page-subtitle">
-            Inspect live matching radius stages, per-worker eligibility diagnostics, service/plan entitlements, and demo settlements.
+            Monitor dispatch radius, worker matching, booking plans, and settlements.
           </p>
         </div>
       </div>
@@ -762,7 +762,7 @@ const AdminBookings = () => {
       {activeSection === 'payments' && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
           <div className="card" style={{ padding: '20px' }}>
-            <h3 style={{ marginTop: 0 }}>Demo Payments & Refunds</h3>
+            <h3 style={{ marginTop: 0 }}>Payments &amp; Refunds</h3>
             <div className="sc-table-scroll">
             <table className="data-table sc-table-cards">
               <thead>
@@ -794,7 +794,7 @@ const AdminBookings = () => {
                             handleLoadPaymentsReviews();
                           }}
                         >
-                          Demo Refund
+                          Refund Payment
                         </button>
                       )}
                     </td>
@@ -803,7 +803,7 @@ const AdminBookings = () => {
                 {payments.length === 0 && (
                   <tr>
                     <td colSpan={6} style={{ textAlign: 'center', color: 'var(--ink-3)', padding: '20px' }}>
-                      No demo payments logged yet.
+                      No payment transactions logged yet.
                     </td>
                   </tr>
                 )}

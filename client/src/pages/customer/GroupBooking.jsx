@@ -94,7 +94,7 @@ const GroupBooking = () => {
  <div className="page-header">
  <div>
  <h1 className="page-title">{t('customer.groupBooking')} </h1>
- <p className="page-subtitle">Coordinate bookings with neighbors in your housing society or apartment block for massive B2B discounts.</p>
+ <p className="page-subtitle">Coordinate apartment or society bookings for group discounts.</p>
  </div>
  </div>
 

@@ -208,7 +208,7 @@ Customer Care: 1800-SERVE-CIRCLE`;
             {t('customer.homefixr', 'HomeFixr™ Smart Warranty Vault')} <HiOutlineHeart style={{ color: '#C2423D' }} />
           </h1>
           <p className="page-subtitle" style={{ margin: '4px 0 0 0', color: 'var(--ink-2, #4E5F85)' }}>
-            AI-powered home health intelligence and proactive warranty monitoring.
+            Appliance health scores and active warranty coverage.
           </p>
         </div>
 

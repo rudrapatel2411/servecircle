@@ -13,7 +13,6 @@ import {
   HiOutlineUserGroup,
   HiOutlineKey
 } from 'react-icons/hi2';
-import WorkerDutySwitch from '../../components/WorkerDutySwitch';
 import SpecializedJobToolbar from './SpecializedJobToolbar';
 import { useWorkerAuth } from './useWorkerAuth';
 import { useSpecializedJobs } from './useSpecializedJobs';
@@ -301,10 +300,9 @@ const WorkerSocietyManagement = () => {
             </div>
             <h1 style={{ margin: 0, fontSize: '1.65rem', fontWeight: 800 }}>Society & Facility Worker Cockpit</h1>
             <p style={{ margin: '6px 0 0', opacity: 0.9, fontSize: '0.85rem' }}>
-              Validate RWA gate entry PINs, execute flat-by-flat waterless wash rosters, install 7.4kW EV chargers, and perform water tank UV cleans.
+              RWA gate passes, wash rosters, and utility checks.
             </p>
           </div>
-          <WorkerDutySwitch dutyStatus={dutyStatus} updateDuty={updateDuty} />
         </div>
       </div>
 

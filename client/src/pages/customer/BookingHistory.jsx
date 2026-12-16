@@ -11,17 +11,19 @@ import {
   HiOutlineCheckCircle,
   HiOutlineExclamationTriangle,
   HiOutlinePhone,
+  HiOutlinePrinter,
 } from 'react-icons/hi2';
 import {
   cancelCustomerBooking,
   convertBookingToAdvance,
   decideBookingQuotation,
+  fetchBookingInvoice,
   fetchCustomerBookings,
-  processBookingDemoPayment,
   regenerateBookingOtp,
   submitBookingComplaint,
   submitBookingReview,
 } from '../../utils/bookingApi';
+import InvoiceReceipt from '../../components/InvoiceReceipt';
 import { playAlertSound, subscribeRealtimeEvent } from '../../utils/realtimeClient';
 import LocationMapPicker from '../../components/LocationMapPicker';
 import { computeTrackedWorkerPosition } from '../../utils/trackingProgress';
@@ -80,13 +82,24 @@ const BookingHistory = () => {
   const [error, setError] = useState('');
   const [busyId, setBusyId] = useState('');
   const [toast, setToast] = useState('');
+  const [invoiceDoc, setInvoiceDoc] = useState(null);
 
   // Per-booking UI states
-  const [payMethods, setPayMethods] = useState({});
-  const [payOutcomes, setPayOutcomes] = useState({});
   const [convertDates, setConvertDates] = useState({});
   const [reviewDrafts, setReviewDrafts] = useState({});
   const [complaintDrafts, setComplaintDrafts] = useState({});
+
+  const handleOpenInvoice = async (bookingId) => {
+    setBusyId(bookingId);
+    try {
+      const inv = await fetchBookingInvoice(bookingId);
+      setInvoiceDoc(inv);
+    } catch (err) {
+      showToast(err.message || 'Could not load invoice');
+    } finally {
+      setBusyId('');
+    }
+  };
 
   const showToast = (msg) => {
     setToast(msg);
@@ -168,6 +181,9 @@ const BookingHistory = () => {
 
   return (
     <div className="page-content" style={{ paddingBottom: '80px' }}>
+      {invoiceDoc && (
+        <InvoiceReceipt invoice={invoiceDoc} type="customer" onClose={() => setInvoiceDoc(null)} />
+      )}
       {toast && (
         <div className="tc" style={{ top: '24px' }}>
           <div className="gl ts show" role="status">
@@ -181,7 +197,7 @@ const BookingHistory = () => {
         <div>
           <h1 className="page-title">{t('customer.myBookings')}</h1>
           <p className="page-subtitle">
-            {bookings.length} total bookings · Live real-time status &amp; Demo payments
+            {bookings.length} {bookings.length === 1 ? 'booking' : 'bookings'}
           </p>
         </div>
         <Link to="/customer/book" className="pb sz-s" style={{ textDecoration: 'none' }}>
@@ -237,8 +253,6 @@ const BookingHistory = () => {
             const isAdvanceDeposit = b.bookingMode === 'ADVANCE' && b.status === 'AWAITING_PAYMENT';
             const canSettleFinal =
               ['COMPLETED', 'CLOSED'].includes(b.status) && !isPaidDone && b.paymentStatus !== 'CASH_PENDING';
-            const defaultMethod = isAdvanceDeposit ? 'ONLINE_DEMO' : payMethods[b.id] || 'ONLINE_DEMO';
-            const outcome = payOutcomes[b.id] || 'SUCCESS';
             const remainingDue = isAdvanceDeposit
               ? b.depositRequired || b.totalAmount
               : Math.max(0, b.totalAmount - (b.depositPaid || 0));
@@ -285,7 +299,7 @@ const BookingHistory = () => {
                           )}
                           {b.assignedWorker && !b.workerContactUnlocked && (
                             <span style={{ display: 'block', fontSize: '0.76rem', color: 'var(--ink-3)' }}>
-                              Phone unlocks after ADVANCE demo payment
+                              Phone unlocks after confirmation payment
                             </span>
                           )}
                         </span>
@@ -467,56 +481,28 @@ const BookingHistory = () => {
                       </div>
                     )}
 
-                    {/* Demo Payment Checkout (ADVANCE deposit OR Final Settlement) */}
+                    {/* Payment Checkout (ADVANCE deposit OR Final Settlement) */}
                     {(isAdvanceDeposit || canSettleFinal) && (
-                      <div className="gl gl-static al vi" style={{ padding: '16px', borderRadius: '18px', display: 'block' }}>
-                        <strong style={{ color: '#4C1D95' }}>
-                          {isAdvanceDeposit
-                            ? `Worker Accepted! Pay Demo ADVANCE Deposit (₹${remainingDue}) to Confirm`
-                            : `Service Completed — Demo Settlement Due: ₹${remainingDue}`}
-                        </strong>
-                        <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', marginTop: '10px', alignItems: 'center' }}>
-                          {!isAdvanceDeposit && (
-                            <select
-                              className="input-field"
-                              style={{ maxWidth: '180px' }}
-                              value={defaultMethod}
-                              onChange={(e) => setPayMethods((m) => ({ ...m, [b.id]: e.target.value }))}
-                            >
-                              <option value="ONLINE_DEMO">Online Demo Pay</option>
-                              <option value="CASH_DEMO">Cash to Worker (Demo)</option>
-                            </select>
-                          )}
-                          <select
-                            className="input-field"
-                            style={{ maxWidth: '180px' }}
-                            value={outcome}
-                            onChange={(e) => setPayOutcomes((o) => ({ ...o, [b.id]: e.target.value }))}
-                          >
-                            <option value="SUCCESS">Simulate PASS</option>
-                            <option value="FAIL">Simulate FAIL</option>
-                          </select>
-                          <button
-                            type="button"
-                            className="pb sz-s"
-                            disabled={busyId === b.id}
-                            onClick={() =>
-                              runAction(
-                                b.id,
-                                () =>
-                                  processBookingDemoPayment(b.id, {
-                                    method: isAdvanceDeposit ? 'ONLINE_DEMO' : defaultMethod,
-                                    simulateOutcome: outcome,
-                                  }),
-                                outcome === 'FAIL'
-                                  ? 'Simulated payment failure recorded cleanly (status NOT falsely confirmed).'
-                                  : 'Demo payment processed!'
-                              )
-                            }
-                          >
-                            Pay ₹{remainingDue} (Demo)
-                          </button>
+                      <div className="gl gl-static al vi" style={{ padding: '14px 16px', borderRadius: '16px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                        <div>
+                          <strong style={{ color: '#4C1D95', display: 'block' }}>
+                            {isAdvanceDeposit
+                              ? `Slot Accepted — Pay Deposit (₹${remainingDue})`
+                              : `Service Completed — Total Due: ₹${remainingDue}`}
+                          </strong>
+                          <span style={{ fontSize: '0.78rem', color: 'var(--ink-2)' }}>
+                            {isAdvanceDeposit
+                              ? 'Pay advance deposit to confirm and unlock contact.'
+                              : 'Pay via UPI, Card, Wallet, or Cash to finish & get your GST invoice.'}
+                          </span>
                         </div>
+                        <Link
+                          to={`/customer/pay/${b.id}`}
+                          className="pb sz-s"
+                          style={{ textDecoration: 'none' }}
+                        >
+                          Proceed to Pay ₹{remainingDue} →
+                        </Link>
                       </div>
                     )}
 
@@ -599,9 +585,19 @@ const BookingHistory = () => {
                           </Link>
                         )}
                         {isPaidDone && (
-                          <Link to={`/customer/review/${b.id}`} className="sb gl sm sz-s" style={{ textDecoration: 'none' }}>
-                            Rate (Optional) &amp; Tax Invoice
-                          </Link>
+                          <>
+                            <button
+                              type="button"
+                              className="pb sz-s"
+                              disabled={busyId === b.id}
+                              onClick={() => handleOpenInvoice(b.id)}
+                            >
+                              <HiOutlinePrinter /> Tax Invoice
+                            </button>
+                            <Link to={`/customer/review/${b.id}`} className="sb gl sm sz-s" style={{ textDecoration: 'none' }}>
+                              Review &amp; Tip
+                            </Link>
+                          </>
                         )}
                       </div>
                       {['SEARCHING', 'PENDING_WORKER_ACCEPTANCE', 'AWAITING_PAYMENT', 'CONFIRMED', 'ASSIGNED', 'ACCEPTED', 'EN_ROUTE', 'ARRIVED'].includes(b.status) && (

@@ -258,8 +258,8 @@ const WorkerSchedule = () => {
       await respondToJobRequest(token, bookingId, 'advance', { decision });
       showToast(
         decision === 'ACCEPT'
-          ? 'ADVANCE appointment accepted! Customer will now complete Demo confirmation deposit.'
-          : 'ADVANCE request declined cleanly.'
+          ? 'ADVANCE appointment accepted! Customer can now confirm the booking.'
+          : 'ADVANCE request declined.'
       );
       await loadSchedule();
     } catch (err) {
@@ -358,7 +358,7 @@ const WorkerSchedule = () => {
  <div className="page-header">
  <div>
  <h1 className="page-title">{t('worker.mySchedule')} </h1>
- <p className="page-subtitle">Configure working days, duty shift hours, planned leaves, and upcoming appointments.</p>
+ <p className="page-subtitle">Working days, shift hours &amp; upcoming visits.</p>
  </div>
  </div>
 

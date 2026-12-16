@@ -205,9 +205,9 @@ const B2BRateCard = () => {
     <div className="page-content">
       <div className="page-header">
         <div>
-          <h1 className="page-title">B2B Photo Rate Card &amp; Price Engine</h1>
+          <h1 className="page-title">Corporate Rate Card &amp; Quotes</h1>
           <p className="page-subtitle">
-            Explore all 8 facility categories, 35 verified SKUs with photos, and simulate authoritative GST quotes before dispatching.
+            Browse 8 facility categories and calculate GST quotes before booking.
           </p>
         </div>
         <div className="sc-actions-wrap">
@@ -248,7 +248,7 @@ const B2BRateCard = () => {
             />
             <div style={{ minWidth: 0 }}>
               <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#2563eb', textTransform: 'uppercase', letterSpacing: '0.05em', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
-                <HiOutlineSparkles /> Live Price Engine Simulator
+                <HiOutlineSparkles /> Instant Quote Calculator
               </span>
               <h2 style={{ fontSize: '1.1rem', fontWeight: 800, color: '#0f172a', margin: '2px 0 0', lineHeight: 1.3 }}>
                 {selectedCategory?.title}
@@ -559,7 +559,7 @@ const B2BRateCard = () => {
                       style={{ padding: '9px 10px', fontSize: '0.82rem', fontWeight: 700 }}
                       onClick={() => handleLoadIntoSimulator(svc, true)}
                     >
-                      Simulate Price
+                      Get Quote
                     </button>
                     <button
                       type="button"

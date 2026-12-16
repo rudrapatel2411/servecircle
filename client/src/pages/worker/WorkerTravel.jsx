@@ -16,7 +16,6 @@ import {
   HiOutlineCheck,
   HiOutlineXMark
 } from 'react-icons/hi2';
-import WorkerDutySwitch from '../../components/WorkerDutySwitch';
 import SpecializedJobToolbar from './SpecializedJobToolbar';
 import { useWorkerAuth } from './useWorkerAuth';
 import { useSpecializedJobs } from './useSpecializedJobs';
@@ -330,10 +329,9 @@ const WorkerTravel = () => {
             </div>
             <h1 style={{ margin: 0, fontSize: '1.65rem', fontWeight: 800 }}>Travel & Commute Driver Cockpit</h1>
             <p style={{ margin: '6px 0 0', opacity: 0.9, fontSize: '0.85rem' }}>
-              Manage student pick/drop rosters, pre-trip vehicle audits, flight track manifests, and outstation odometer logs.
+              Pick/drop rosters, vehicle checks, and trip logs.
             </p>
           </div>
-          <WorkerDutySwitch dutyStatus={dutyStatus} updateDuty={updateDuty} />
         </div>
       </div>
 

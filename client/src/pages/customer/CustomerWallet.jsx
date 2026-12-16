@@ -145,7 +145,7 @@ const CustomerWallet = () => {
       <div className="page-header">
         <div>
           <h1 className="page-title">{t('customer.wallet')}</h1>
-          <p className="page-subtitle">Manage your live wallet balance, ₹199 visiting-fee settlements, transaction ledger, and ServePoints.</p>
+          <p className="page-subtitle">Balance, ServePoints &amp; transaction ledger</p>
         </div>
       </div>
 
@@ -159,20 +159,15 @@ const CustomerWallet = () => {
       )}
 
       {pendingDue > 0 && (
-        <div style={{ marginBottom: '24px' }}>
+        <div style={{ marginBottom: '20px' }}>
           <AlertBanner
             tone="er"
-            title={`Unpaid Platform Visiting Fee Due: ₹${pendingDue}`}
-            message="Required from declined quotation. Settle now via UPI or Card to unlock new bookings."
+            title={`Pending Visiting Fee Due: ₹${pendingDue}`}
+            message="Settle this visiting fee to unlock new bookings."
             action={
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-                <button type="button" disabled={busy} onClick={() => handleSettleDue('UPI_DEMO')} className="pb sz-s">
-                  Pay ₹{pendingDue} via UPI
-                </button>
-                <button type="button" disabled={busy} onClick={() => handleSettleDue('CARD_DEMO')} className="sb gl sm sz-s">
-                  Pay via Card
-                </button>
-              </div>
+              <Link to="/customer/pay/visiting-fee" className="pb sz-s" style={{ textDecoration: 'none' }}>
+                Pay ₹{pendingDue} Now →
+              </Link>
             }
           />
         </div>

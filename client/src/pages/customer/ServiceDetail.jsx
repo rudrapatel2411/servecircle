@@ -170,21 +170,21 @@ const ServiceDetail = () => {
             </div>
 
             {/* Template Stepper Timeline */}
-            <div className="sk" style={{ padding: '18px 16px', borderRadius: '20px' }}>
-              <h5 style={{ fontSize: '0.78rem', fontWeight: 800, color: 'var(--ink-2, #4E5F85)', textTransform: 'uppercase', marginBottom: '12px', letterSpacing: '0.04em' }}>How it works</h5>
-              <BookingTimeline steps={['Book', 'Assign', 'Service', 'Relax']} currentIndex={0} />
+            <div className="sk" style={{ padding: '16px', borderRadius: '20px' }}>
+              <h5 style={{ fontSize: '0.76rem', fontWeight: 800, color: 'var(--ink-2, #4E5F85)', textTransform: 'uppercase', marginBottom: '10px', letterSpacing: '0.04em' }}>How it works</h5>
+              <BookingTimeline steps={['Book', 'Assign', 'Service', 'Pay']} currentIndex={0} />
             </div>
           </GlassCard>
 
-          {/* CARD 3: Tier Pricing & Time Slot Scheduling (Sticky right on laptop, 2nd on phone) */}
+          {/* CARD 3: Tier Pricing & Checkout CTA (Sticky right on laptop, 2nd on phone) */}
           <div className="sc-detail-cta">
-            <GlassCard style={{ padding: '28px', borderRadius: '26px' }}>
-              <h3 style={{ fontSize: '1.2rem', color: 'var(--ink)', fontWeight: 700, fontFamily: 'Outfit, sans-serif', marginBottom: '16px' }}>
-                {t('serviceDetail.choosePackage')}
+            <GlassCard style={{ padding: '22px', borderRadius: '24px' }}>
+              <h3 style={{ fontSize: '1.15rem', color: 'var(--ink)', fontWeight: 700, fontFamily: 'Outfit, sans-serif', marginBottom: '12px' }}>
+                Choose Package
               </h3>
               
               {/* Tiers selectors (.seg.sk) */}
-              <div style={{ marginBottom: '20px' }}>
+              <div style={{ marginBottom: '16px' }}>
                 <SegmentedTabs
                   tabs={[
                     { id: 'standard', label: t('serviceDetail.standard') },
@@ -196,57 +196,38 @@ const ServiceDetail = () => {
               </div>
 
               {/* Pricing details */}
-              <div style={{ marginBottom: '20px', borderBottom: '1px solid rgba(22, 70, 214, 0.08)', paddingBottom: '16px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: '10px', flexWrap: 'wrap' }}>
+              <div style={{ marginBottom: '14px', borderBottom: '1px solid rgba(22, 70, 214, 0.08)', paddingBottom: '12px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
                   <div>
-                    <span style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--ink3)', textTransform: 'uppercase' }}>{t('serviceDetail.tierPrice')}</span>
-                    <div style={{ fontSize: '2.2rem', fontWeight: 800, color: 'var(--ink)', fontFamily: 'Outfit, sans-serif', lineHeight: 1.1 }}>
+                    <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--ink3)', textTransform: 'uppercase' }}>Base Rate</span>
+                    <div style={{ fontSize: '2rem', fontWeight: 800, color: 'var(--ink)', fontFamily: 'Outfit, sans-serif', lineHeight: 1.1 }}>
                       ₹{price}
                     </div>
                   </div>
                   <StatusPill status={activeTier === 'premium' ? 'in progress' : 'confirmed'}>
-                    {activeTier === 'premium' ? t('serviceDetail.includesWarranty90') : t('serviceDetail.includesWarranty30')}
+                    {activeTier === 'premium' ? '90-Day Warranty' : '30-Day Warranty'}
                   </StatusPill>
-                </div>
-                <div style={{ marginTop: '6px', fontSize: '0.78rem', color: 'var(--ink2)' }}>
-                  {t('serviceDetail.noHiddenFees')}
                 </div>
               </div>
 
               {/* Features specifically highlighted by Tier */}
-              <div style={{ marginBottom: '24px', background: 'rgba(255, 255, 255, 0.45)', padding: '16px', borderRadius: '18px', border: '1px solid rgba(22, 70, 214, 0.08)', fontSize: '0.8rem' }}>
-                <span style={{ fontWeight: 700, color: 'var(--ink)', display: 'block', marginBottom: '8px' }}>
-                  {activeTier === 'standard' ? t('serviceDetail.standardFeatures') : t('serviceDetail.premiumFeatures')}
-                </span>
-                <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <div style={{ marginBottom: '16px', background: 'rgba(255, 255, 255, 0.45)', padding: '12px 14px', borderRadius: '16px', border: '1px solid rgba(22, 70, 214, 0.08)', fontSize: '0.8rem' }}>
+                <ul style={{ listStyle: 'none', padding: 0, margin: 0, display: 'flex', flexDirection: 'column', gap: '5px' }}>
                   {activeTier === 'standard' ? (
                     <>
-                      <li style={{ color: 'var(--ink2)' }}>• Vetted certified professional worker dispatched</li>
-                      <li style={{ color: 'var(--ink2)' }}>• Standard quality repair materials and tools</li>
-                      <li style={{ color: 'var(--ink2)' }}>• 30-day direct service assurance warranty</li>
+                      <li style={{ color: 'var(--ink2)' }}>• Verified professional specialist</li>
+                      <li style={{ color: 'var(--ink2)' }}>• Standard tools &amp; 30-day warranty</li>
                     </>
                   ) : (
                     <>
-                      <li style={{ color: 'var(--blue)', fontWeight: 600 }}>• Priority matching (Dispatches in under 30-mins)</li>
-                      <li style={{ color: 'var(--blue)', fontWeight: 600 }}>• Premium, high-durability original spare parts</li>
-                      <li style={{ color: 'var(--blue)', fontWeight: 600 }}>• Extended 90-day comprehensive service warranty</li>
-                      <li style={{ color: 'var(--blue)', fontWeight: 600 }}>• Senior Level-3 Certified Technician assignment</li>
+                      <li style={{ color: 'var(--blue)', fontWeight: 600 }}>• Priority dispatch &amp; senior technician</li>
+                      <li style={{ color: 'var(--blue)', fontWeight: 600 }}>• Original parts &amp; 90-day warranty</li>
                     </>
                   )}
                 </ul>
               </div>
 
-              {backendEligibility?.customerEligibility && (
-                <div style={{ marginBottom: '16px' }}>
-                  <AlertBanner
-                    tone="inf"
-                    title={`Plan Eligibility (${backendEligibility.customerEligibility.plan?.name})`}
-                    message={`${backendEligibility.customerEligibility.entitlement?.allowFast ? 'FAST Eligible' : 'FAST Locked'} · ${backendEligibility.customerEligibility.entitlement?.allowAdvance ? 'ADVANCE Eligible' : 'ADVANCE Locked'}`}
-                  />
-                </div>
-              )}
-
-              {/* Checkout navigates to live PostgreSQL Booking Engine */}
+              {/* Checkout navigates to live Booking Engine */}
               <form onSubmit={handleBookNow}>
                 <PrimaryButton type="submit" size="l" style={{ width: '100%' }}>
                   {t('serviceDetail.proceedToCheckout')}
