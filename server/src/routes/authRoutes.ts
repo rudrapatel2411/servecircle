@@ -8,7 +8,7 @@ import { AccountStatus, ApplicationStatus, UserRole } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { env } from '../config/env.js';
 import { AppError, asyncHandler } from '../lib/errors.js';
-import { requireAuth } from '../middleware/auth.js';
+import { invalidateSessionCache, requireAuth } from '../middleware/auth.js';
 import { computeWorkerAccess } from '../services/permissionService.js';
 import { createNotification } from '../services/notificationService.js';
 import { decryptWorkerIdQr } from '../lib/idCardCrypto.js';
@@ -335,6 +335,7 @@ authRouter.post(
       where: { jti: req.auth!.jti, revokedAt: null },
       data: { revokedAt: new Date() },
     });
+    invalidateSessionCache(req.auth!.jti);
     res.json({ ok: true, message: 'Signed out successfully' });
   })
 );

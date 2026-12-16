@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import { AccountStatus, UserRole, WorkerRequestStatus } from '@prisma/client';
 import { env } from '../config/env.js';
 import { prisma } from '../lib/prisma.js';
+import { getValidatedAuthSession } from '../middleware/auth.js';
 import { recordWorkerHeartbeat } from './presenceService.js';
 
 interface SocketAuthData {
@@ -45,16 +46,9 @@ async function authenticateSocket(socket: Socket): Promise<SocketAuthData> {
   }
 
   const decoded = jwt.verify(rawAuth, env.jwtSecret) as { sub: string; role: UserRole; jti: string };
-  const session = await prisma.userSession.findUnique({
-    where: { jti: decoded.jti },
-    include: {
-      user: {
-        include: { workerProfile: true },
-      },
-    },
-  });
+  const session = await getValidatedAuthSession(decoded.jti);
 
-  if (!session || session.revokedAt || session.expiresAt <= new Date()) {
+  if (!session) {
     throw new Error('SESSION_REVOKED');
   }
   if (
@@ -64,10 +58,19 @@ async function authenticateSocket(socket: Socket): Promise<SocketAuthData> {
     throw new Error('ACCOUNT_DISABLED');
   }
 
+  let workerProfileId: string | null = null;
+  if (session.user.role === UserRole.WORKER) {
+    const wp = await prisma.workerProfile.findUnique({
+      where: { userId: session.user.id },
+      select: { id: true },
+    });
+    workerProfileId = wp?.id ?? null;
+  }
+
   return {
     userId: session.user.id,
     role: session.user.role,
-    workerProfileId: session.user.workerProfile?.id ?? null,
+    workerProfileId,
   };
 }
 

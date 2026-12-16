@@ -19,6 +19,7 @@ import WorkerAccessGuard from './WorkerAccessGuard';
 import { useWorkerAuth } from './useWorkerAuth';
 import WorkerDutySwitch from '../../components/WorkerDutySwitch';
 import WorkerJobRouteMap from '../../components/WorkerJobRouteMap';
+import ServiceProofPhotoCapture from '../../components/ServiceProofPhotoCapture';
 import { ConfirmDialog } from '../../components/ui';
 import {
   collectCodPayment,
@@ -29,7 +30,6 @@ import {
   submitQuoteRevision,
   updateWorkerJobStatus,
   updateWorkerWorkflowState,
-  uploadBookingProof,
   verifyWorkerOtp,
 } from './workerApi';
 import { playAlertSound, subscribeRealtimeEvent, triggerAlertVibration } from '../../utils/realtimeClient';
@@ -110,7 +110,6 @@ const WorkerJobs = () => {
 
   // Per-booking controls
   const [otpInputs, setOtpInputs] = useState({});
-  const [proofUrls, setProofUrls] = useState({});
   const [quoteForms, setQuoteForms] = useState({});
   const [completionNotes, setCompletionNotes] = useState({});
   const [customerRatings, setCustomerRatings] = useState({});
@@ -786,19 +785,30 @@ const WorkerJobs = () => {
                     </div>
                   )}
 
-                  {/* Step 3: Start Service */}
+                  {/* Step 3: Start Service + Before Service Photo */}
                   {job.status === 'OTP_VERIFIED' && (
-                    <div>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={busyId === job.id}
-                        onClick={() =>
-                          runAction(job.id, () => updateWorkerJobStatus(token, job.id, 'IN_PROGRESS', {}), 'Service execution started!')
-                        }
-                      >
-                        Start Doorstep Service
-                      </button>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                      <ServiceProofPhotoCapture
+                        token={token}
+                        job={job}
+                        busy={busyId === job.id}
+                        allowBefore={true}
+                        allowAfter={false}
+                        onNotify={(msg) => setActionMsg(msg)}
+                        onUploaded={loadJobs}
+                      />
+                      <div>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={busyId === job.id}
+                          onClick={() =>
+                            runAction(job.id, () => updateWorkerJobStatus(token, job.id, 'IN_PROGRESS', {}), 'Service execution started!')
+                          }
+                        >
+                          Start Doorstep Service
+                        </button>
+                      </div>
                     </div>
                   )}
 
@@ -835,63 +845,16 @@ const WorkerJobs = () => {
                         </div>
                       )}
 
-                      {/* Proof Photos */}
-                      <div style={{ padding: '14px', borderRadius: '14px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
-                        <strong style={{ fontSize: '0.86rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                          <HiOutlineCamera /> Service Proof Photos
-                          {wf.requiresBeforePhoto ? ' (Before & After Photo Required)' : wf.requiresAfterPhoto ? ' (After Photo Required)' : ' (Optional)'}
-                        </strong>
-                        <div style={{ fontSize: '0.78rem', color: 'var(--ink-3)', marginTop: '4px' }}>
-                          Uploaded: {(job.proofs || []).map((p) => p.stage).join(', ') || 'None yet'}
-                        </div>
-                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px' }}>
-                          <input
-                            className="input-field"
-                            style={{ flex: 1, minWidth: '200px' }}
-                            placeholder="Photo URL or leave blank for demo snapshot URL..."
-                            value={proofUrls[job.id] || ''}
-                            onChange={(e) => setProofUrls((p) => ({ ...p, [job.id]: e.target.value }))}
-                          />
-                          <button
-                            type="button"
-                            className="btn btn-outline btn-sm"
-                            disabled={busyId === job.id}
-                            onClick={() =>
-                              runAction(
-                                job.id,
-                                () =>
-                                  uploadBookingProof(token, job.id, {
-                                    stage: 'BEFORE_SERVICE',
-                                    imageUrl: proofUrls[job.id] || `https://demo.servecircle.in/proofs/${job.bookingCode}-before.jpg`,
-                                    caption: 'Before service condition',
-                                  }),
-                                'Uploaded BEFORE_SERVICE photo proof.'
-                              )
-                            }
-                          >
-                            + Before Photo
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-outline btn-sm"
-                            disabled={busyId === job.id}
-                            onClick={() =>
-                              runAction(
-                                job.id,
-                                () =>
-                                  uploadBookingProof(token, job.id, {
-                                    stage: 'AFTER_SERVICE',
-                                    imageUrl: proofUrls[job.id] || `https://demo.servecircle.in/proofs/${job.bookingCode}-after.jpg`,
-                                    caption: 'After completion check',
-                                  }),
-                                'Uploaded AFTER_SERVICE photo proof.'
-                              )
-                            }
-                          >
-                            + After Photo
-                          </button>
-                        </div>
-                      </div>
+                      {/* Before & After Service Proof Photos (Camera & Gallery) */}
+                      <ServiceProofPhotoCapture
+                        token={token}
+                        job={job}
+                        busy={busyId === job.id}
+                        allowBefore={true}
+                        allowAfter={true}
+                        onNotify={(msg) => setActionMsg(msg)}
+                        onUploaded={loadJobs}
+                      />
 
                       {/* Extra Work Quotation Revision with Work-Related Part Options */}
                       <div style={{ padding: '14px', borderRadius: '14px', background: '#fefce8', border: '1px solid #fde047' }}>

@@ -11,6 +11,7 @@ import {
   HiOutlineShieldCheck,
   HiOutlinePlusCircle,
   HiOutlineLockClosed,
+  HiOutlineIdentification,
 } from 'react-icons/hi2';
 import { useWorkerAuth } from './useWorkerAuth';
 import {
@@ -18,10 +19,13 @@ import {
   confirmAssessmentAppointment,
   fetchServiceCatalog,
   fetchWorkerDashboard,
+  fetchWorkerIdCard,
   markAllWorkerNotificationsRead,
   respondToInfoRequest,
   saveWorkerNotificationPrefs,
+  uploadAndSyncWorkerPhoto,
 } from './workerApi';
+import WorkerIDCardModal from '../../components/WorkerIDCardModal';
 import {
   getRealtimePrefs,
   playAlertSound,
@@ -62,23 +66,52 @@ const WorkerDashboard = () => {
   const [experienceNotes, setExperienceNotes] = useState('');
   const [submittingSkills, setSubmittingSkills] = useState(false);
   const [modalError, setModalError] = useState('');
+  const [idCard, setIdCard] = useState(null);
+  const [showIdCardModal, setShowIdCardModal] = useState(false);
+  const [photoBusy, setPhotoBusy] = useState(false);
 
   const loadData = async () => {
     if (!token) return;
     setLoading(true);
     setError('');
     try {
-      const [dash, cats] = await Promise.all([
-        fetchWorkerDashboard(token),
-        fetchServiceCatalog().catch(() => []),
-      ]);
+      const dash = await fetchWorkerDashboard(token);
       setDashboard(dash);
-      setCatalog(cats);
-      await refreshProfile().catch(() => {});
+      if (dash?.idCard) {
+        setIdCard(dash.idCard);
+      } else {
+        fetchWorkerIdCard(token).then((c) => setIdCard(c)).catch(() => {});
+      }
+      fetchServiceCatalog().then((cats) => setCatalog(cats)).catch(() => {});
+      refreshProfile().catch(() => {});
     } catch (err) {
       setError(err.message || 'Could not load worker dashboard');
+      fetchWorkerIdCard(token).then((c) => setIdCard(c)).catch(() => {});
     } finally {
       setLoading(false);
+    }
+  };
+
+  const handleDashboardPhotoUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setPhotoBusy(true);
+    setError('');
+    setActionMsg('');
+    try {
+      const { avatarUrl: savedAvatar, idCard: updatedCard } = await uploadAndSyncWorkerPhoto(token, file);
+      if (updatedCard) {
+        setIdCard(updatedCard);
+      } else {
+        setIdCard((prev) => (prev ? { ...prev, avatarUrl: savedAvatar, requiresPhoto: false } : prev));
+      }
+      await refreshProfile().catch(() => {});
+      setActionMsg('Photo updated on your Profile and Official ID Card!');
+    } catch (err) {
+      setError(err.message || 'Failed to upload photo');
+    } finally {
+      setPhotoBusy(false);
     }
   };
 
@@ -194,6 +227,11 @@ const WorkerDashboard = () => {
             }}>
               {workerTier.label}
             </span>
+          )}
+          {idCard?.eligible && (
+            <button type="button" className="sb gl sm sz-s" onClick={() => setShowIdCardModal(true)}>
+              <HiOutlineIdentification /> View / Download ID Card
+            </button>
           )}
           <Link to="/worker/profile" className="sb gl sm sz-s" style={{ textDecoration: 'none' }}>
             ID Card &amp; Photo
@@ -642,6 +680,14 @@ const WorkerDashboard = () => {
           </div>
         </div>,
         document.body
+      )}
+      {showIdCardModal && idCard && (
+        <WorkerIDCardModal
+          idCard={idCard}
+          onClose={() => setShowIdCardModal(false)}
+          onPhotoSelect={handleDashboardPhotoUpload}
+          photoBusy={photoBusy}
+        />
       )}
     </div>
   );

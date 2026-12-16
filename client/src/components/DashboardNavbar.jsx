@@ -186,6 +186,9 @@ export const PanelBottomNav = ({ panel, onOpenMenu }) => {
   );
 };
 
+const navbarFeedCache = new Map();
+const NAVBAR_FEED_TTL_MS = 15_000;
+
 const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onToggleDrawer, hamburgerBtnRef, onOpenAiChat }) => {
  const { t } = useTranslation();
  const session = getSession();
@@ -220,6 +223,13 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
   const navRef = useRef(null);
   const [indicatorStyle, setIndicatorStyle] = useState({ left: 0, width: 0, opacity: 0 });
   const [isNavigating, setIsNavigating] = useState(false);
+  const [, setSessionVersion] = useState(0);
+
+  useEffect(() => {
+    const onSessionUpdated = () => setSessionVersion((v) => v + 1);
+    window.addEventListener('servecircle:session-updated', onSessionUpdated);
+    return () => window.removeEventListener('servecircle:session-updated', onSessionUpdated);
+  }, []);
 
   useEffect(() => {
     setIsNavigating(true);
@@ -318,40 +328,51 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
     const token = workerSession?.token || session?.token;
     if (!token) return undefined;
 
-    if (panel === 'worker') {
+    const cacheKey = `${panel}:${token.slice(-16)}`;
+    const cached = navbarFeedCache.get(cacheKey);
+    const cacheFresh = cached && Date.now() - cached.ts < NAVBAR_FEED_TTL_MS;
+    if (cacheFresh) {
+      if (cached.notifications) setNotifications(cached.notifications);
+      if (cached.plan !== undefined) setCustomerPlan(cached.plan);
+    }
+
+    if (!cacheFresh && panel === 'worker') {
       fetchWorkerNotifications(token)
         .then((list) => {
-          setNotifications(
-            (list || []).map((n) => ({
-              id: n.id,
-              title: n.title,
-              message: n.message,
-              type: n.type || 'info',
-              read: Boolean(n.isRead),
-              date: new Date(n.createdAt).toLocaleString('en-IN'),
-            }))
-          );
-        })
-        .catch(() => {});
-    } else if (panel === 'customer' || panel === 'b2b') {
-      fetchMySubscription()
-        .then((d) => setCustomerPlan(d?.activePlan || null))
-        .catch(() => {});
-      fetchCustomerBookings()
-        .then((list) => {
-          const recent = (list || []).slice(0, 6).map((b) => ({
-            id: `bk-${b.id}`,
-            title: `${b.service?.name || 'Booking'} (${b.status})`,
-            message: `${b.bookingCode} · ${b.assignedWorker?.user?.fullName || b.city}`,
-            type: 'booking',
-            read: true,
-            date: new Date(b.updatedAt || b.createdAt).toLocaleString('en-IN'),
+          const items = (list || []).map((n) => ({
+            id: n.id,
+            title: n.title,
+            message: n.message,
+            type: n.type || 'info',
+            read: Boolean(n.isRead),
+            date: new Date(n.createdAt).toLocaleString('en-IN'),
           }));
-          setNotifications(recent);
+          navbarFeedCache.set(cacheKey, { ts: Date.now(), notifications: items });
+          setNotifications(items);
         })
         .catch(() => {});
-    } else if (panel === 'admin') {
-      fetchAdminBookings({ limit: 8 })
+    } else if (!cacheFresh && (panel === 'customer' || panel === 'b2b')) {
+      Promise.all([
+        fetchMySubscription().catch(() => null),
+        fetchCustomerBookings({ limit: 6, summary: true }).catch(() => null),
+      ]).then(([subData, list]) => {
+        const plan = subData?.activePlan || null;
+        if (subData) setCustomerPlan(plan);
+        const recent = list
+          ? list.slice(0, 6).map((b) => ({
+              id: `bk-${b.id}`,
+              title: `${b.service?.name || 'Booking'} (${b.status})`,
+              message: `${b.bookingCode} · ${b.assignedWorker?.user?.fullName || b.city}`,
+              type: 'booking',
+              read: true,
+              date: new Date(b.updatedAt || b.createdAt).toLocaleString('en-IN'),
+            }))
+          : null;
+        if (recent) setNotifications(recent);
+        navbarFeedCache.set(cacheKey, { ts: Date.now(), plan, notifications: recent || [] });
+      });
+    } else if (!cacheFresh && panel === 'admin') {
+      fetchAdminBookings({ limit: 8, summary: true })
         .then((list) => {
           const recent = (list || []).slice(0, 6).map((b) => ({
             id: `admbk-${b.id}`,
@@ -361,6 +382,7 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
             read: true,
             date: new Date(b.updatedAt || b.createdAt).toLocaleString('en-IN'),
           }));
+          navbarFeedCache.set(cacheKey, { ts: Date.now(), notifications: recent });
           setNotifications(recent);
         })
         .catch(() => {});

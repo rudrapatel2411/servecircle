@@ -12,6 +12,7 @@ import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { createNotification } from './notificationService.js';
 import { recordAdminAudit } from './auditService.js';
+import { invalidateWorkerAccessCache } from './permissionService.js';
 
 const ACTIVE_ENROLLMENT_STATUSES: TrainingEnrollmentStatus[] = [
   TrainingEnrollmentStatus.REQUESTED,
@@ -729,6 +730,7 @@ export async function updateEnrollmentSchedule(
     );
   });
 
+  invalidateWorkerAccessCache(enrollment.workerProfile.userId);
   return hydrateEnrollment(enrollment.id);
 }
 
@@ -929,6 +931,7 @@ export async function approveTrainingEnrollment(
     );
   });
 
+  invalidateWorkerAccessCache(enrollment.workerProfile.userId);
   return hydrateEnrollment(enrollment.id);
 }
 
@@ -964,6 +967,7 @@ export async function rejectTrainingEnrollment(adminId: string, enrollmentId: st
     );
   });
 
+  invalidateWorkerAccessCache(enrollment.workerProfile.userId);
   return hydrateEnrollment(enrollment.id);
 }
 
@@ -1034,6 +1038,7 @@ export async function markTrainingAttendance(
     }
   });
 
+  invalidateWorkerAccessCache(enrollment.workerProfile.userId);
   return hydrateEnrollment(enrollment.id);
 }
 
@@ -1166,6 +1171,7 @@ export async function gradeTrainingTest(
     );
   });
 
+  invalidateWorkerAccessCache(enrollment.workerProfile.userId);
   return hydrateEnrollment(enrollment.id);
 }
 
@@ -1213,6 +1219,7 @@ export async function markRookieDroppedOut(adminId: string, enrollmentId: string
     );
   });
 
+  invalidateWorkerAccessCache(enrollment.workerProfile.userId);
   return hydrateEnrollment(enrollment.id);
 }
 
@@ -1354,6 +1361,7 @@ export async function promoteEnrollmentToJunior(adminId: string, enrollmentId: s
     );
   });
 
+  invalidateWorkerAccessCache(hydrated.workerProfile.userId);
   return hydrateEnrollment(hydrated.id);
 }
 

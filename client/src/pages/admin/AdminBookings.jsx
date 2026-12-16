@@ -447,6 +447,35 @@ const AdminBookings = () => {
                                   </div>
                                 )}
 
+                                {Array.isArray(detailBundle.booking.proofs) && detailBundle.booking.proofs.length > 0 && (
+                                  <div style={{ marginTop: '0.85rem', padding: '0.85rem', borderRadius: '12px', border: '1px solid #e2e8f0', background: '#f8fafc' }}>
+                                    <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#0f172a', marginBottom: '0.6rem' }}>
+                                      Before &amp; After Proof Photos ({detailBundle.booking.proofs.length})
+                                    </div>
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: '0.6rem' }}>
+                                      {detailBundle.booking.proofs.map((proof) => (
+                                        <a
+                                          key={proof.id}
+                                          href={proof.imageUrl}
+                                          target="_blank"
+                                          rel="noreferrer"
+                                          style={{ display: 'block', borderRadius: '8px', overflow: 'hidden', border: '1px solid #cbd5e1', background: '#fff', textDecoration: 'none' }}
+                                        >
+                                          <img
+                                            src={proof.imageUrl}
+                                            alt={proof.stage}
+                                            style={{ width: '100%', height: '86px', objectFit: 'cover', display: 'block' }}
+                                          />
+                                          <div style={{ padding: '4px 6px', fontSize: '0.68rem', color: '#334155' }}>
+                                            <strong>{proof.stage.replace('_', ' ')}</strong>
+                                            {proof.caption ? <div style={{ color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{proof.caption}</div> : null}
+                                          </div>
+                                        </a>
+                                      ))}
+                                    </div>
+                                  </div>
+                                )}
+
                                 {/* Worker Requests Sent */}
                                 <div>
                                   <strong>Dispatched Worker Requests ({detailBundle.booking.workerRequests?.length || 0}):</strong>

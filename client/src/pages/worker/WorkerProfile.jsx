@@ -11,39 +11,13 @@ import { useWorkerAuth } from './useWorkerAuth';
 import {
   fetchWorkerIdCard,
   fetchWorkerProfile,
-  setWorkerSession,
   updateWorkerProfile,
-  uploadWorkerProfilePhoto,
+  uploadAndSyncWorkerPhoto,
 } from './workerApi';
-import { getSession, saveSession } from '../../utils/authSession';
 import WorkerIDCardModal from '../../components/WorkerIDCardModal';
 import { SkeletonDetail } from '../../components/ui';
 import '../Dashboard.css';
 import './WorkerPages.css';
-
-function compressImageToDataUrl(file, maxDim = 420) {
-  return new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-        const w = Math.max(1, Math.round(img.width * scale));
-        const h = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.84));
-      };
-      img.onerror = () => reject(new Error('Could not read selected image file.'));
-      img.src = reader.result;
-    };
-    reader.onerror = () => reject(new Error('Failed to read file.'));
-    reader.readAsDataURL(file);
-  });
-}
 
 const WorkerProfile = () => {
   const { token, refreshProfile } = useWorkerAuth();
@@ -70,12 +44,8 @@ const WorkerProfile = () => {
     if (!token) return;
     setLoading(true);
     try {
-      const [p, card] = await Promise.all([
-        fetchWorkerProfile(token),
-        fetchWorkerIdCard(token).catch(() => null),
-      ]);
+      const p = await fetchWorkerProfile(token);
       setProfile(p);
-      setIdCard(card);
       setForm({
         fullName: p.fullName || '',
         phone: p.phone || '',
@@ -85,6 +55,8 @@ const WorkerProfile = () => {
         experienceBand: p.experienceBand || 'fresher',
         yearsOfExperience: p.yearsOfExperience || 0,
       });
+      const card = await fetchWorkerIdCard(token).catch(() => null);
+      if (card) setIdCard(card);
     } catch (err) {
       setError(err.message || 'Could not load profile');
     } finally {
@@ -104,17 +76,13 @@ const WorkerProfile = () => {
     setError('');
     setSuccess('');
     try {
-      const dataUrl = await compressImageToDataUrl(file, 420);
-      const res = await uploadWorkerProfilePhoto(token, dataUrl);
-      setProfile((prev) => (prev ? { ...prev, avatarUrl: res.avatarUrl } : prev));
-      const sess = getSession();
-      if (sess?.user) {
-        const updatedSess = { ...sess, user: { ...sess.user, avatarUrl: res.avatarUrl } };
-        saveSession(updatedSess);
-        setWorkerSession(updatedSess);
+      const { avatarUrl: savedAvatar, idCard: updatedCard } = await uploadAndSyncWorkerPhoto(token, file);
+      setProfile((prev) => (prev ? { ...prev, avatarUrl: savedAvatar } : prev));
+      if (updatedCard) {
+        setIdCard(updatedCard);
+      } else {
+        setIdCard((prev) => (prev ? { ...prev, avatarUrl: savedAvatar, requiresPhoto: false } : prev));
       }
-      const updatedCard = await fetchWorkerIdCard(token).catch(() => null);
-      if (updatedCard) setIdCard(updatedCard);
       await refreshProfile().catch(() => {});
       setSuccess('Profile photo saved! It is now active on your Official ServeCircle ID Card and profile.');
     } catch (err) {
@@ -160,13 +128,13 @@ const WorkerProfile = () => {
           <p className="page-subtitle">Worker Code: <strong>{profile?.workerCode}</strong></p>
         </div>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
-          {idCard?.eligible && idCard?.encryptedQrPayload && (
+          {idCard?.eligible && (
             <button
               type="button"
               className="btn btn-primary btn-sm"
               onClick={() => setShowIdCardModal(true)}
             >
-              <HiOutlineIdentification size={16} /> View Official ID Card
+              <HiOutlineIdentification size={16} /> View / Download ID Card
             </button>
           )}
           <Link to="/worker" className="btn btn-outline btn-sm">← Dashboard</Link>
@@ -231,8 +199,7 @@ const WorkerProfile = () => {
             <input
               id="worker-photo-upload"
               type="file"
-              accept="image/*"
-              capture="user"
+              accept="image/jpeg,image/png,image/webp,image/*"
               onChange={handlePhotoUpload}
               disabled={photoBusy}
               style={{ display: 'none' }}
@@ -286,7 +253,12 @@ const WorkerProfile = () => {
       </div>
 
       {showIdCardModal && idCard && (
-        <WorkerIDCardModal idCard={idCard} onClose={() => setShowIdCardModal(false)} />
+        <WorkerIDCardModal
+          idCard={idCard}
+          onClose={() => setShowIdCardModal(false)}
+          onPhotoSelect={handlePhotoUpload}
+          photoBusy={photoBusy}
+        />
       )}
     </div>
   );
