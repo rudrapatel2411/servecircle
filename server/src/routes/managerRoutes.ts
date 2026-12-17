@@ -25,6 +25,7 @@ import { assertValidApplicationTransition, assertValidAppointmentTransition } fr
 import { encryptWorkerIdQr } from '../lib/idCardCrypto.js';
 import { createNotification } from '../services/notificationService.js';
 import { recordAdminAudit } from '../services/auditService.js';
+import { invalidateWorkerAccessCache } from '../services/permissionService.js';
 import {
   createAdminCoupon,
   deleteAdminCoupon,
@@ -1041,10 +1042,11 @@ managerRouter.post(
         tx
       );
 
-      return createdResult;
+      return { createdResult, workerUserId: app.workerProfile.userId };
     });
 
-    res.status(201).json({ result });
+    invalidateWorkerAccessCache(result.workerUserId);
+    res.status(201).json({ result: result.createdResult });
   })
 );
 
@@ -1165,10 +1167,11 @@ managerRouter.patch(
         tx
       );
 
-      return skill;
+      return { skill, workerUserId: approved.workerProfile.userId };
     });
 
-    res.json({ approvedSkill: updated });
+    invalidateWorkerAccessCache(updated.workerUserId);
+    res.json({ approvedSkill: updated.skill });
   })
 );
 

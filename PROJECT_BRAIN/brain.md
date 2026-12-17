@@ -756,3 +756,14 @@
 - **Follow-up Risks Flagged**:
   - `origin/plan-b` (`2e724330`) is still unmerged and diverges on overlapping files (`brain.md`, `DashboardNavbar.jsx`, `authSession.js`, `bookingApi.js`, `prisma.ts`, `adminRoutes.ts`, `authRoutes.ts`).
   - Render free tier sleeps after ~15 min idle (`keep-alive.yml` only pings every 2 days for Supabase pause protection).
+
+---
+
+## Handoff Journal — Selective Verified Port from `origin/plan-b` (`2e724330`)
+- **Branch Audit**:
+  - `origin/aniket` (`ac3aa97f`): 0 commits ahead of `origin/main` (already fully included).
+  - `backup-plan-b-before-today-cleanup` (`f31ebdeb`): obsolete Nov 30 backup branch with reverted experiments — skipped.
+  - `origin/plan-b` (`2e724330`): Supabase pooler/TX timeout/scheduler/outbox/session-cache fixes were already applied on `main` (`590572d3`). Selectively ported the 3 worthy remaining bundles while fixing 3 bugs discovered during audit:
+    1. **Worker ID Card PNG Download, Auto-QR & Photo Sync**: `server/src/routes/workerRoutes.ts` (`formatWorkerIdCard`, `buildWorkerIdCardPayload`, `POST /profile/photo` returning `idCard`, auto-activating missing `qrToken`), `client/src/components/WorkerIDCardModal.jsx`, `WorkerProfile.jsx`, `WorkerDashboard.jsx`, `workerApi.js` (`uploadAndSyncWorkerPhoto`, `compressImageFileToDataUrl`), `authSession.js` (`servecircle:session-updated`), `DashboardNavbar.jsx`.
+    2. **Before & After Camera + Gallery Proof Photos**: `server/src/services/executionService.ts` (real image validation + ordering + live Socket.IO + `deleteBookingProof`), `workerRoutes.ts` (`DELETE /bookings/:id/proofs/:proofId`, `imageUrl` up to `2_200_000`), `client/src/components/ServiceProofPhotoCapture.jsx`, `WorkerJobs.jsx` (**bug fixed**: replaced undefined `setActionMsg` with `showToast`), `AdminBookings.jsx`.
+    3. **Catalog & Worker Access TTL Caching**: `server/src/lib/catalogLookup.ts`, `catalogRoutes.ts` (60s TTL cache + `getValidatedAuthSession`), `permissionService.ts` (20s TTL cache), `trainingService.ts` + **`managerRoutes.ts`** (**bug fixed**: wired `invalidateWorkerAccessCache` into `managerRoutes.ts` since assessment/progression routes moved out of `adminRoutes.ts`), `adminRoutes.ts` (`?limit=&summary=1`), `useWorkerAuth.js` (8s dedup + `worker:promoted_senior`; **bug fixed**: restored `if (err?.status === 401)` so transient network/`503` errors never log workers out).

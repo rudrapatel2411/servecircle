@@ -18,6 +18,7 @@ import WorkerAuthPrompt from './WorkerAuthPrompt';
 import WorkerAccessGuard from './WorkerAccessGuard';
 import { useWorkerAuth } from './useWorkerAuth';
 import WorkerJobRouteMap from '../../components/WorkerJobRouteMap';
+import ServiceProofPhotoCapture from '../../components/ServiceProofPhotoCapture';
 import { ConfirmDialog } from '../../components/ui';
 import {
   collectCodPayment,
@@ -28,7 +29,6 @@ import {
   submitQuoteRevision,
   updateWorkerJobStatus,
   updateWorkerWorkflowState,
-  uploadBookingProof,
   verifyWorkerOtp,
 } from './workerApi';
 import { playAlertSound, subscribeRealtimeEvent, triggerAlertVibration } from '../../utils/realtimeClient';
@@ -130,7 +130,6 @@ const WorkerJobs = () => {
 
   // Per-booking controls
   const [otpInputs, setOtpInputs] = useState({});
-  const [proofUrls, setProofUrls] = useState({});
   const [quoteForms, setQuoteForms] = useState({});
   const [expandedQuoteIds, setExpandedQuoteIds] = useState({});
   const [completionNotes, setCompletionNotes] = useState({});
@@ -798,19 +797,30 @@ const WorkerJobs = () => {
                     </div>
                   )}
 
-                  {/* Step 3: Start Service */}
+                  {/* Step 3: Start Service + Before Service Photo */}
                   {job.status === 'OTP_VERIFIED' && (
-                    <div>
-                      <button
-                        type="button"
-                        className="btn btn-primary"
-                        disabled={busyId === job.id}
-                        onClick={() =>
-                          runAction(job.id, () => updateWorkerJobStatus(token, job.id, 'IN_PROGRESS', {}), 'Service execution started!')
-                        }
-                      >
-                        Start Doorstep Service
-                      </button>
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                      <ServiceProofPhotoCapture
+                        token={token}
+                        job={job}
+                        busy={busyId === job.id}
+                        allowBefore={true}
+                        allowAfter={false}
+                        onNotify={showToast}
+                        onUploaded={loadJobs}
+                      />
+                      <div>
+                        <button
+                          type="button"
+                          className="btn btn-primary"
+                          disabled={busyId === job.id}
+                          onClick={() =>
+                            runAction(job.id, () => updateWorkerJobStatus(token, job.id, 'IN_PROGRESS', {}), 'Service execution started!')
+                          }
+                        >
+                          Start Doorstep Service
+                        </button>
+                      </div>
                     </div>
                   )}
 
@@ -847,90 +857,16 @@ const WorkerJobs = () => {
                         </div>
                       )}
 
-                      {/* Proof Photos */}
-                      <div style={{ padding: '12px 14px', borderRadius: '14px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-                          <strong style={{ fontSize: '0.84rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
-                            <HiOutlineCamera /> Service Photos
-                            <span style={{ fontWeight: 500, color: 'var(--ink-3)', fontSize: '0.76rem' }}>
-                              {wf.requiresBeforePhoto ? '(Before & After required)' : wf.requiresAfterPhoto ? '(After photo required)' : '(Optional)'}
-                            </span>
-                          </strong>
-                          <span style={{ fontSize: '0.75rem', color: 'var(--ink-3)' }}>
-                            {(job.proofs || []).map((p) => p.stage.replace('_SERVICE', '')).join(', ') || 'None uploaded'}
-                          </span>
-                        </div>
-                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '8px', alignItems: 'center' }}>
-                          <label
-                            className="btn btn-outline btn-sm"
-                            style={{ cursor: 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px', margin: 0 }}
-                          >
-                            <HiOutlineCamera /> Choose Photo
-                            <input
-                              type="file"
-                              accept="image/*"
-                              capture="environment"
-                              style={{ display: 'none' }}
-                              onChange={async (e) => {
-                                const file = e.target.files?.[0];
-                                e.target.value = '';
-                                if (!file) return;
-                                try {
-                                  const compressed = await compressProofPhoto(file);
-                                  setProofUrls((p) => ({ ...p, [job.id]: compressed }));
-                                } catch (err) {
-                                  showToast(err.message || 'Could not load selected photo');
-                                }
-                              }}
-                            />
-                          </label>
-                          <input
-                            className="input-field"
-                            style={{ flex: 1, minWidth: '150px' }}
-                            placeholder="Optional photo URL"
-                            value={proofUrls[job.id]?.startsWith('data:') ? 'Photo selected from device' : (proofUrls[job.id] || '')}
-                            onChange={(e) => setProofUrls((p) => ({ ...p, [job.id]: e.target.value }))}
-                          />
-                          <button
-                            type="button"
-                            className="btn btn-outline btn-sm"
-                            disabled={busyId === job.id}
-                            onClick={() =>
-                              runAction(
-                                job.id,
-                                () =>
-                                  uploadBookingProof(token, job.id, {
-                                    stage: 'BEFORE_SERVICE',
-                                    imageUrl: proofUrls[job.id] || `https://cdn.servecircle.in/proofs/${job.bookingCode}-before.jpg`,
-                                    caption: 'Before service condition',
-                                  }),
-                                'Before-service photo saved.'
-                              )
-                            }
-                          >
-                            + Before
-                          </button>
-                          <button
-                            type="button"
-                            className="btn btn-outline btn-sm"
-                            disabled={busyId === job.id}
-                            onClick={() =>
-                              runAction(
-                                job.id,
-                                () =>
-                                  uploadBookingProof(token, job.id, {
-                                    stage: 'AFTER_SERVICE',
-                                    imageUrl: proofUrls[job.id] || `https://cdn.servecircle.in/proofs/${job.bookingCode}-after.jpg`,
-                                    caption: 'After completion check',
-                                  }),
-                                'After-service photo saved.'
-                              )
-                            }
-                          >
-                            + After
-                          </button>
-                        </div>
-                      </div>
+                      {/* Before & After Service Proof Photos (Camera & Gallery) */}
+                      <ServiceProofPhotoCapture
+                        token={token}
+                        job={job}
+                        busy={busyId === job.id}
+                        allowBefore={true}
+                        allowAfter={true}
+                        onNotify={showToast}
+                        onUploaded={loadJobs}
+                      />
 
                       {/* Extra Work Quotation Revision (Collapsible unless active/pending) */}
                       <div style={{ padding: '12px 14px', borderRadius: '14px', background: '#fefce8', border: '1px solid #fde047' }}>

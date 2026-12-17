@@ -32,6 +32,7 @@ import {
 } from '../services/bookingService.js';
 import {
   completeBookingExecution,
+  deleteBookingProof,
   startBookingExecution,
   submitExtraWorkQuotation,
   submitWorkerCustomerRating,
@@ -96,6 +97,102 @@ workerRouter.get(
   })
 );
 
+async function formatWorkerIdCard(
+  profile: {
+    id: string;
+    workerCode: string;
+    city: string;
+    experienceBand: string;
+    ratingAvg: number;
+    ratingCount: number;
+    completedBookingsCount: number;
+    isApprovedWorker: boolean;
+    qrToken: string | null;
+    qrActive: boolean;
+    user: { fullName: string; avatarUrl: string | null };
+  },
+  approvedSkills: Array<{
+    currentLevel: string;
+    skill: { id: string; name: string; category: { name: string } };
+  }>
+) {
+  const passedTest = profile.isApprovedWorker || approvedSkills.length > 0;
+  const hasPhoto = Boolean(profile.user.avatarUrl);
+  let qrToken = profile.qrToken;
+  let qrActive = profile.qrActive;
+
+  if (passedTest && (!qrToken || !qrActive)) {
+    qrToken = qrToken || `SCQR-${crypto.randomBytes(5).toString('hex').toUpperCase()}`;
+    qrActive = true;
+    await prisma.workerProfile.update({
+      where: { id: profile.id },
+      data: { qrToken, qrActive: true },
+    });
+  }
+
+  const encryptedQrPayload =
+    passedTest && qrActive && qrToken
+      ? encryptWorkerIdQr({
+          wid: profile.id,
+          code: profile.workerCode,
+          qrt: qrToken,
+        })
+      : null;
+
+  const hasSenior = approvedSkills.some((s) => s.currentLevel === 'SENIOR');
+  const hasJunior = approvedSkills.some((s) => s.currentLevel === 'JUNIOR');
+  const highestLevel = hasSenior ? 'SENIOR' : hasJunior ? 'JUNIOR' : profile.isApprovedWorker ? 'PRO' : 'ROOKIE';
+
+  return {
+    eligible: passedTest,
+    requiresPhoto: passedTest && !hasPhoto,
+    workerCode: profile.workerCode,
+    highestLevel,
+    fullName: profile.user.fullName,
+    avatarUrl: profile.user.avatarUrl || null,
+    city: profile.city,
+    experienceBand: profile.experienceBand,
+    ratingAvg: profile.ratingAvg,
+    ratingCount: profile.ratingCount,
+    completedBookingsCount: profile.completedBookingsCount,
+    isApprovedWorker: profile.isApprovedWorker,
+    qrActive,
+    approvedSkills: approvedSkills.map((s) => ({
+      id: s.skill.id,
+      name: s.skill.name,
+      categoryName: s.skill.category.name,
+      currentLevel: s.currentLevel,
+    })),
+    encryptedQrPayload,
+  };
+}
+
+async function buildWorkerIdCardPayload(userId: string) {
+  const profile = await prisma.workerProfile.findUnique({
+    where: { userId },
+    include: {
+      user: {
+        select: {
+          id: true,
+          fullName: true,
+          email: true,
+          phone: true,
+          avatarUrl: true,
+        },
+      },
+      approvedSkills: {
+        include: {
+          skill: { include: { category: true } },
+        },
+      },
+    },
+  });
+  if (!profile) {
+    throw new AppError(404, 'Worker profile not found', 'NOT_FOUND');
+  }
+  return formatWorkerIdCard(profile, profile.approvedSkills);
+}
+
 workerRouter.get(
   '/dashboard',
   asyncHandler(async (req, res) => {
@@ -157,6 +254,8 @@ workerRouter.get(
         getWorkerTrainingState(req.auth!.userId).catch(() => null),
       ]);
 
+    const idCard = await formatWorkerIdCard(profile, approvedSkills);
+
     res.json({
       profile: {
         id: profile.id,
@@ -183,10 +282,11 @@ workerRouter.get(
         ratingAvg: profile.ratingAvg,
         completedBookingsCount: profile.completedBookingsCount,
         notificationPrefs: profile.notificationPrefs,
-        qrToken: profile.qrActive ? profile.qrToken : null,
-        qrActive: profile.qrActive,
+        qrToken: idCard.qrActive ? profile.qrToken : null,
+        qrActive: idCard.qrActive,
       },
       access,
+      idCard,
       applications: applications.map((a) => ({
         ...a,
         nextAction: nextActionForStatus(a.status),
@@ -305,78 +405,26 @@ workerRouter.post(
         .min(20)
         .max(2_200_000)
         .refine(
-          (val) => /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=]+$/.test(val),
+          (val) => /^data:image\/(jpeg|jpg|png|webp);base64,[A-Za-z0-9+/=\r\n\s]+$/.test(val),
           'Upload a valid JPG, PNG, or WebP photo (max ~1.5 MB)'
         ),
     });
-    const { avatarUrl } = schema.parse(req.body);
+    const parsed = schema.parse(req.body);
+    const cleanedAvatar = parsed.avatarUrl.replace(/[\r\n\s]+/g, '');
     await prisma.user.update({
       where: { id: req.auth!.userId },
-      data: { avatarUrl },
+      data: { avatarUrl: cleanedAvatar },
     });
-    res.json({ ok: true, avatarUrl });
+    const idCard = await buildWorkerIdCardPayload(req.auth!.userId);
+    res.json({ ok: true, avatarUrl: cleanedAvatar, idCard });
   })
 );
 
 workerRouter.get(
   '/id-card',
   asyncHandler(async (req, res) => {
-    const profile = await prisma.workerProfile.findUnique({
-      where: { userId: req.auth!.userId },
-      include: {
-        user: {
-          select: {
-            id: true,
-            fullName: true,
-            email: true,
-            phone: true,
-            avatarUrl: true,
-          },
-        },
-        approvedSkills: {
-          include: {
-            skill: { include: { category: true } },
-          },
-        },
-      },
-    });
-    if (!profile) {
-      throw new AppError(404, 'Worker profile not found', 'NOT_FOUND');
-    }
-
-    const passedTest = profile.isApprovedWorker || profile.approvedSkills.length > 0;
-    const hasPhoto = Boolean(profile.user.avatarUrl);
-    const encryptedQrPayload =
-      passedTest && hasPhoto && profile.qrActive
-        ? encryptWorkerIdQr({
-            wid: profile.id,
-            code: profile.workerCode,
-            qrt: profile.qrToken,
-          })
-        : null;
-
-    res.json({
-      idCard: {
-        eligible: passedTest,
-        requiresPhoto: passedTest && !hasPhoto,
-        workerCode: profile.workerCode,
-        fullName: profile.user.fullName,
-        avatarUrl: profile.user.avatarUrl || null,
-        city: profile.city,
-        experienceBand: profile.experienceBand,
-        ratingAvg: profile.ratingAvg,
-        ratingCount: profile.ratingCount,
-        completedBookingsCount: profile.completedBookingsCount,
-        isApprovedWorker: profile.isApprovedWorker,
-        qrActive: profile.qrActive,
-        approvedSkills: profile.approvedSkills.map((s) => ({
-          id: s.skill.id,
-          name: s.skill.name,
-          categoryName: s.skill.category.name,
-        })),
-        encryptedQrPayload,
-      },
-    });
+    const idCard = await buildWorkerIdCardPayload(req.auth!.userId);
+    res.json({ idCard });
   })
 );
 
@@ -1024,7 +1072,7 @@ workerRouter.post(
   asyncHandler(async (req, res) => {
     const schema = z.object({
       stage: z.enum(['BEFORE_SERVICE', 'AFTER_SERVICE', 'INSPECTION', 'EXTRA_WORK']),
-      imageUrl: z.string().trim().min(5).max(500000),
+      imageUrl: z.string().trim().min(5).max(2_200_000),
       caption: z.string().trim().max(300).optional(),
     });
     const data = schema.parse(req.body);
@@ -1034,6 +1082,19 @@ workerRouter.post(
       ...data,
     });
     res.status(201).json({ proof });
+  })
+);
+
+workerRouter.delete(
+  '/bookings/:id/proofs/:proofId',
+  requireWorkerCapability('canAccessIndependentJobs'),
+  asyncHandler(async (req, res) => {
+    const result = await deleteBookingProof({
+      workerUserId: req.auth!.userId,
+      bookingId: String(req.params.id),
+      proofId: String(req.params.proofId),
+    });
+    res.json(result);
   })
 );
 

@@ -233,6 +233,13 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
   const navRef = useRef(null);
   const [indicatorStyle, setIndicatorStyle] = useState({ left: 0, width: 0, opacity: 0 });
   const [isNavigating, setIsNavigating] = useState(false);
+  const [, setSessionVersion] = useState(0);
+
+  useEffect(() => {
+    const onSessionUpdated = () => setSessionVersion((v) => v + 1);
+    window.addEventListener('servecircle:session-updated', onSessionUpdated);
+    return () => window.removeEventListener('servecircle:session-updated', onSessionUpdated);
+  }, []);
 
   useEffect(() => {
     setIsNavigating(true);

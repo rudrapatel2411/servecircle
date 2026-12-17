@@ -1,4 +1,4 @@
-import { isTokenExpired, requestApi, requestAuth, saveSession, clearSession } from '../../utils/authSession.js';
+import { getSession, isTokenExpired, requestApi, requestAuth, saveSession, clearSession } from '../../utils/authSession.js';
 
 const WORKER_SESSION_KEY = 'servecircle_worker_session';
 
@@ -206,6 +206,12 @@ export const uploadBookingProof = async (token, bookingId, payload) =>
     body: payload,
   });
 
+export const deleteBookingProof = async (token, bookingId, proofId) =>
+  requestApi(`/api/worker/bookings/${bookingId}/proofs/${proofId}`, {
+    method: 'DELETE',
+    token,
+  });
+
 export const fetchBookingProofs = async () => [];
 
 export const submitQuoteRevision = async (token, bookingId, payload) =>
@@ -246,6 +252,29 @@ export const rateCustomer = async (token, bookingId, rating, note = '') =>
     body: { rating, ...(note ? { note } : {}) },
   });
 
+export const compressImageFileToDataUrl = (file, maxDim = 420) =>
+  new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => {
+      const img = new Image();
+      img.onload = () => {
+        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+        const w = Math.max(1, Math.round(img.width * scale));
+        const h = Math.max(1, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL('image/jpeg', 0.84));
+      };
+      img.onerror = () => reject(new Error('Could not read selected image file.'));
+      img.src = reader.result;
+    };
+    reader.onerror = () => reject(new Error('Failed to read file.'));
+    reader.readAsDataURL(file);
+  });
+
 export const uploadWorkerProfilePhoto = async (token, avatarUrl) =>
   requestApi('/api/worker/profile/photo', {
     method: 'POST',
@@ -256,6 +285,21 @@ export const uploadWorkerProfilePhoto = async (token, avatarUrl) =>
 export const fetchWorkerIdCard = async (token) => {
   const data = await requestApi('/api/worker/id-card', { token });
   return data.idCard;
+};
+
+/** Compress a selected image file, upload it as worker avatar, and sync local session + ID card payload. */
+export const uploadAndSyncWorkerPhoto = async (token, file) => {
+  const dataUrl = await compressImageFileToDataUrl(file, 420);
+  const res = await uploadWorkerProfilePhoto(token, dataUrl);
+  const savedAvatar = res.avatarUrl || dataUrl;
+  const sess = getSession();
+  if (sess?.user) {
+    const updatedSess = { ...sess, user: { ...sess.user, avatarUrl: savedAvatar } };
+    saveSession(updatedSess);
+    setWorkerSession(updatedSess);
+  }
+  const idCard = res.idCard || (await fetchWorkerIdCard(token).catch(() => null));
+  return { avatarUrl: savedAvatar, idCard };
 };
 
 export const verifyWorkerQrPayload = async (token, qrPayload) =>

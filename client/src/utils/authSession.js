@@ -77,6 +77,9 @@ export const saveSession = (session) => {
   } else if (session?.user?.role === 'customer') {
     localStorage.setItem(CUSTOMER_SESSION_KEY, JSON.stringify(session));
   }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new Event('servecircle:session-updated'));
+  }
 };
 
 export const clearSession = () => {
