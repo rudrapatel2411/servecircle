@@ -9,24 +9,10 @@ import {
   HiOutlineXMark,
 } from 'react-icons/hi2';
 import {
-  compressImageFileToDataUrl,
   deleteBookingProof,
   uploadBookingProof,
 } from '../pages/worker/workerApi';
-
-function resizeVideoFrameToDataUrl(videoEl, maxDim = 960) {
-  const vw = videoEl.videoWidth || 1280;
-  const vh = videoEl.videoHeight || 720;
-  const scale = Math.min(1, maxDim / Math.max(vw, vh));
-  const w = Math.max(1, Math.round(vw * scale));
-  const h = Math.max(1, Math.round(vh * scale));
-  const canvas = document.createElement('canvas');
-  canvas.width = w;
-  canvas.height = h;
-  const ctx = canvas.getContext('2d');
-  ctx.drawImage(videoEl, 0, 0, w, h);
-  return canvas.toDataURL('image/jpeg', 0.82);
-}
+import { compressImageFile, compressVideoFrame } from '../utils/imageCompressor';
 
 /**
  * Dual-input Before & After Service proof photo capture using live Camera (getUserMedia + native fallback) or Gallery.
@@ -102,7 +88,7 @@ export default function ServiceProofPhotoCapture({
     };
   }, [cameraStage, facingMode]);
 
-  const submitProofImage = async (stage, dataUrl) => {
+  const submitProofImage = async (stage, dataUrl, sizeKb = null) => {
     setUploadingStage(stage);
     try {
       await uploadBookingProof(token, job.id, {
@@ -113,7 +99,8 @@ export default function ServiceProofPhotoCapture({
           (stage === 'BEFORE_SERVICE' ? 'Before service condition' : 'After completion check'),
       });
       setCaptions((c) => ({ ...c, [stage]: '' }));
-      onNotify?.(`${stage === 'BEFORE_SERVICE' ? 'Before' : 'After'} Service photo uploaded!`);
+      const sizeLabel = sizeKb ? ` (${sizeKb} KB)` : '';
+      onNotify?.(`${stage === 'BEFORE_SERVICE' ? 'Before' : 'After'} Service photo uploaded${sizeLabel}!`);
       await onUploaded?.();
     } catch (err) {
       onNotify?.(err.message || 'Could not upload service proof photo.');
@@ -128,10 +115,10 @@ export default function ServiceProofPhotoCapture({
     if (!file) return;
     setUploadingStage(stage);
     try {
-      const dataUrl = await compressImageFileToDataUrl(file, 960);
-      await submitProofImage(stage, dataUrl);
+      const compressed = await compressImageFile(file, 'proof');
+      await submitProofImage(stage, compressed.dataUrl, compressed.sizeKb);
     } catch (err) {
-      onNotify?.(err.message || 'Could not read image file.');
+      onNotify?.(err.message || 'Could not process image file.');
       setUploadingStage('');
     }
   };
@@ -139,10 +126,12 @@ export default function ServiceProofPhotoCapture({
   const handleCaptureSnapshot = async () => {
     if (!videoRef.current || !cameraStage) return;
     const stage = cameraStage;
-    const dataUrl = resizeVideoFrameToDataUrl(videoRef.current, 960);
+    const { dataUrl } = compressVideoFrame(videoRef.current, 'proof');
+    const b64 = dataUrl.split(',')[1] || '';
+    const sizeKb = Math.max(1, Math.round(((b64.length * 3) / 4) / 1024));
     setCameraStage(null);
     stopCameraStream();
-    await submitProofImage(stage, dataUrl);
+    await submitProofImage(stage, dataUrl, sizeKb);
   };
 
   const handleDeleteProof = async (proofId) => {

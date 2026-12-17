@@ -1,4 +1,5 @@
 import { getSession, isTokenExpired, requestApi, requestAuth, saveSession, clearSession } from '../../utils/authSession.js';
+import { compressImageToDataUrl } from '../../utils/imageCompressor.js';
 
 const WORKER_SESSION_KEY = 'servecircle_worker_session';
 
@@ -252,28 +253,8 @@ export const rateCustomer = async (token, bookingId, rating, note = '') =>
     body: { rating, ...(note ? { note } : {}) },
   });
 
-export const compressImageFileToDataUrl = (file, maxDim = 420) =>
-  new Promise((resolve, reject) => {
-    const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
-        const w = Math.max(1, Math.round(img.width * scale));
-        const h = Math.max(1, Math.round(img.height * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        ctx.drawImage(img, 0, 0, w, h);
-        resolve(canvas.toDataURL('image/jpeg', 0.84));
-      };
-      img.onerror = () => reject(new Error('Could not read selected image file.'));
-      img.src = reader.result;
-    };
-    reader.onerror = () => reject(new Error('Failed to read file.'));
-    reader.readAsDataURL(file);
-  });
+export const compressImageFileToDataUrl = (file, maxDimOrPreset = 'proof') =>
+  compressImageToDataUrl(file, maxDimOrPreset);
 
 export const uploadWorkerProfilePhoto = async (token, avatarUrl) =>
   requestApi('/api/worker/profile/photo', {
@@ -289,7 +270,7 @@ export const fetchWorkerIdCard = async (token) => {
 
 /** Compress a selected image file, upload it as worker avatar, and sync local session + ID card payload. */
 export const uploadAndSyncWorkerPhoto = async (token, file) => {
-  const dataUrl = await compressImageFileToDataUrl(file, 420);
+  const dataUrl = await compressImageToDataUrl(file, 'avatar');
   const res = await uploadWorkerProfilePhoto(token, dataUrl);
   const savedAvatar = res.avatarUrl || dataUrl;
   const sess = getSession();

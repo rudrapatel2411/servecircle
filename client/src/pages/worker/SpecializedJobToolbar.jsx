@@ -5,6 +5,7 @@ import {
   HiOutlineKey,
   HiOutlineCheckBadge,
 } from 'react-icons/hi2';
+import { compressImageToDataUrl } from '../../utils/imageCompressor';
 
 const SpecializedJobToolbar = ({
   job,
@@ -16,6 +17,7 @@ const SpecializedJobToolbar = ({
   onResetAllDemo,
 }) => {
   const [otpInput, setOtpInput] = useState('');
+  const [compressingStage, setCompressingStage] = useState('');
 
   if (!job) return null;
 
@@ -24,15 +26,19 @@ const SpecializedJobToolbar = ({
     job.isLiveBackend &&
     ['OTP_VERIFIED', 'IN_PROGRESS'].includes(String(job.backendStatus || '').toUpperCase());
 
-  const handleFileProof = (stage, file) => {
+  const handleFileProof = async (stage, e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
     if (!file || !onUploadProof) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === 'string') {
-        onUploadProof(job.id, stage, reader.result);
-      }
-    };
-    reader.readAsDataURL(file);
+    setCompressingStage(stage);
+    try {
+      const compressedUrl = await compressImageToDataUrl(file, 'proof');
+      await onUploadProof(job.id, stage, compressedUrl);
+    } catch (err) {
+      console.error('Could not compress specialized job proof photo:', err);
+    } finally {
+      setCompressingStage('');
+    }
   };
 
   return (
@@ -111,28 +117,30 @@ const SpecializedJobToolbar = ({
           <>
             <label
               className="sb gl sm sz-s"
-              style={{ cursor: 'pointer' }}
+              style={{ cursor: compressingStage ? 'wait' : 'pointer', opacity: compressingStage === 'BEFORE_SERVICE' ? 0.65 : 1 }}
             >
               <HiOutlineCamera style={{ color: accentColor }} />
-              <span>Before Photo</span>
+              <span>{compressingStage === 'BEFORE_SERVICE' ? 'Optimizing…' : 'Before Photo'}</span>
               <input
                 type="file"
                 accept="image/*"
                 style={{ display: 'none' }}
-                onChange={(e) => handleFileProof('BEFORE_SERVICE', e.target.files?.[0])}
+                disabled={Boolean(compressingStage) || busy}
+                onChange={(e) => handleFileProof('BEFORE_SERVICE', e)}
               />
             </label>
             <label
               className="sb gl sm sz-s"
-              style={{ cursor: 'pointer' }}
+              style={{ cursor: compressingStage ? 'wait' : 'pointer', opacity: compressingStage === 'AFTER_SERVICE' ? 0.65 : 1 }}
             >
               <HiOutlineCamera style={{ color: 'var(--ok)' }} />
-              <span>After Photo</span>
+              <span>{compressingStage === 'AFTER_SERVICE' ? 'Optimizing…' : 'After Photo'}</span>
               <input
                 type="file"
                 accept="image/*"
                 style={{ display: 'none' }}
-                onChange={(e) => handleFileProof('AFTER_SERVICE', e.target.files?.[0])}
+                disabled={Boolean(compressingStage) || busy}
+                onChange={(e) => handleFileProof('AFTER_SERVICE', e)}
               />
             </label>
           </>

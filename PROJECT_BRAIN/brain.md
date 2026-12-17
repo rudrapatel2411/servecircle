@@ -767,3 +767,14 @@
     1. **Worker ID Card PNG Download, Auto-QR & Photo Sync**: `server/src/routes/workerRoutes.ts` (`formatWorkerIdCard`, `buildWorkerIdCardPayload`, `POST /profile/photo` returning `idCard`, auto-activating missing `qrToken`), `client/src/components/WorkerIDCardModal.jsx`, `WorkerProfile.jsx`, `WorkerDashboard.jsx`, `workerApi.js` (`uploadAndSyncWorkerPhoto`, `compressImageFileToDataUrl`), `authSession.js` (`servecircle:session-updated`), `DashboardNavbar.jsx`.
     2. **Before & After Camera + Gallery Proof Photos**: `server/src/services/executionService.ts` (real image validation + ordering + live Socket.IO + `deleteBookingProof`), `workerRoutes.ts` (`DELETE /bookings/:id/proofs/:proofId`, `imageUrl` up to `2_200_000`), `client/src/components/ServiceProofPhotoCapture.jsx`, `WorkerJobs.jsx` (**bug fixed**: replaced undefined `setActionMsg` with `showToast`), `AdminBookings.jsx`.
     3. **Catalog & Worker Access TTL Caching**: `server/src/lib/catalogLookup.ts`, `catalogRoutes.ts` (60s TTL cache + `getValidatedAuthSession`), `permissionService.ts` (20s TTL cache), `trainingService.ts` + **`managerRoutes.ts`** (**bug fixed**: wired `invalidateWorkerAccessCache` into `managerRoutes.ts` since assessment/progression routes moved out of `adminRoutes.ts`), `adminRoutes.ts` (`?limit=&summary=1`), `useWorkerAuth.js` (8s dedup + `worker:promoted_senior`; **bug fixed**: restored `if (err?.status === 401)` so transient network/`503` errors never log workers out).
+
+---
+
+## Handoff Journal — Shared Adaptive Image Compressor Across All Upload Flows
+- Created `client/src/utils/imageCompressor.js` (`IMAGE_PRESETS`: `proof` 1280px/320KB target, `avatar` 512px/110KB target, `ai` 1280px/420KB target) using `createImageBitmap` (EXIF-aware, low memory) with `URL.createObjectURL` + `FileReader` fallbacks, white-background PNG flattening, progressive quality stepping, and smart downscaling so even 10–50 MB photos compress cleanly with decent quality instead of failing with "file too big".
+- Wired into every real upload flow:
+  - `ServiceProofPhotoCapture.jsx` (gallery + live `<video>` camera capture -> `proof` preset + shows compressed KB in toast).
+  - `SpecializedJobToolbar.jsx` (was previously raw uncompressed `FileReader.readAsDataURL` -> now `proof` preset with `Optimizing…` state & input reset).
+  - `workerApi.js` (`compressImageFileToDataUrl` & `uploadAndSyncWorkerPhoto` -> `avatar` preset, powering `WorkerProfile.jsx`, `WorkerDashboard.jsx`, and `WorkerIDCardModal.jsx`).
+  - `aiChatbotEngine.js` (`compressImageForAi` -> `ai` preset, removing the 12 MB raw upload rejection).
+  - Removed dead duplicate `compressProofPhoto` in `WorkerJobs.jsx` and aligned quotation `evidenceUrls` max size to `2_200_000` in `server/src/routes/workerRoutes.ts`.

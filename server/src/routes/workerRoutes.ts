@@ -1128,7 +1128,7 @@ workerRouter.post(
           })
         )
         .min(1),
-      evidenceUrls: z.array(z.string().max(500000)).optional(),
+      evidenceUrls: z.array(z.string().max(2_200_000)).max(8).optional(),
     });
     const data = schema.parse(req.body);
     const quotation = await submitExtraWorkQuotation({

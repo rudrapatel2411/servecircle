@@ -1,8 +1,7 @@
 import { requestApi } from './authSession.js';
+import { compressImageFile } from './imageCompressor.js';
 
 const STORAGE_PREFIX = 'servecircle_ai_chats_v1_';
-const MAX_UPLOAD_BYTES = 1_572_864; // 1.5 MB decoded target
-const ALLOWED_IMAGE_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 
 export function getChatStorageKey(userId) {
   return `${STORAGE_PREFIX}${userId || 'guest'}`;
@@ -238,83 +237,17 @@ export function getQuickPrompts(lang = 'en') {
 export const QUICK_PROMPTS = getQuickPrompts('en');
 
 /**
- * Compresses a selected image client-side into JPEG/PNG/WebP <= 1.5 MB for fast, free-tier multimodal analysis.
+ * Compresses any selected image client-side into a crisp photo <= 1.4 MB (never rejects large raw phone/DSLR files).
  */
 export async function compressImageForAi(file) {
   if (!file) throw new Error('No file selected.');
-  const mime = String(file.type || '').toLowerCase();
-  if (!ALLOWED_IMAGE_TYPES.includes(mime)) {
-    throw new Error('Please upload a JPG, PNG, or WebP photo.');
-  }
-  if (file.size > 12 * 1024 * 1024) {
-    throw new Error('Selected file is too large (max 12 MB raw upload).');
-  }
-
-  const readAsDataUrl = (blob) =>
-    new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(String(reader.result || ''));
-      reader.onerror = () => reject(new Error('Failed to read selected photo.'));
-      reader.readAsDataURL(blob);
-    });
-
-  const originalDataUrl = await readAsDataUrl(file);
-
-  const loadImage = (src) =>
-    new Promise((resolve, reject) => {
-      const img = new Image();
-      img.onload = () => resolve(img);
-      img.onerror = () => reject(new Error('Could not decode this image file.'));
-      img.src = src;
-    });
-
-  const img = await loadImage(originalDataUrl);
-  const maxSide = 1024;
-  let width = img.naturalWidth || img.width;
-  let height = img.naturalHeight || img.height;
-
-  if (width > maxSide || height > maxSide) {
-    const ratio = Math.min(maxSide / width, maxSide / height);
-    width = Math.max(1, Math.round(width * ratio));
-    height = Math.max(1, Math.round(height * ratio));
-  }
-
-  const canvas = document.createElement('canvas');
-  canvas.width = width;
-  canvas.height = height;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) {
-    throw new Error('Canvas compression unavailable in this browser.');
-  }
-  ctx.drawImage(img, 0, 0, width, height);
-
-  let outputMime = mime === 'image/png' && file.size < 450_000 ? 'image/png' : 'image/jpeg';
-  let quality = 0.82;
-  let dataUrl = canvas.toDataURL(outputMime, quality);
-
-  // Iteratively lower JPEG quality if still > ~1.45 MB decoded
-  const approxBytes = (url) => {
-    const b64 = url.split(',')[1] || '';
-    return Math.floor((b64.length * 3) / 4);
-  };
-
-  while (approxBytes(dataUrl) > MAX_UPLOAD_BYTES && quality > 0.4) {
-    outputMime = 'image/jpeg';
-    quality -= 0.14;
-    dataUrl = canvas.toDataURL(outputMime, quality);
-  }
-
-  if (approxBytes(dataUrl) > MAX_UPLOAD_BYTES) {
-    throw new Error('Photo is still larger than 1.5 MB after compression. Please pick a smaller image.');
-  }
-
-  const base64Data = dataUrl.split(',')[1] || '';
+  const result = await compressImageFile(file, 'ai');
   return {
-    mimeType: outputMime,
-    base64Data,
-    previewDataUrl: dataUrl,
+    mimeType: result.mimeType,
+    base64Data: result.base64Data,
+    previewDataUrl: result.dataUrl,
     fileName: String(file.name || 'photo.jpg').slice(0, 80),
-    sizeKb: Math.max(1, Math.round(approxBytes(dataUrl) / 1024)),
+    sizeKb: result.sizeKb,
   };
 }
 
