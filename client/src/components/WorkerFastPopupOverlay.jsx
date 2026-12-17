@@ -63,11 +63,18 @@ export default function WorkerFastPopupOverlay() {
   const navigate = useNavigate();
   const location = useLocation();
   const isJobsRoute = location.pathname.startsWith('/worker/jobs');
+  const [, setSessionTick] = useState(0);
   const workerSession = getWorkerSession() || getSession();
   const token = workerSession?.token;
   const user = workerSession?.user;
   const canOperate = Boolean(user?.workerAccess?.canAccessJobRequests);
   const canAcceptIndependent = Boolean(user?.workerAccess?.canAccessIndependentJobs);
+
+  useEffect(() => {
+    const bump = () => setSessionTick((v) => v + 1);
+    window.addEventListener('servecircle:worker-profile-refreshed', bump);
+    return () => window.removeEventListener('servecircle:worker-profile-refreshed', bump);
+  }, []);
 
   const [requests, setRequests] = useState([]);
   const [prefs, setPrefs] = useState(() => getRealtimePrefs());
@@ -89,26 +96,31 @@ export default function WorkerFastPopupOverlay() {
   };
 
   const triggerUrgentFeedback = async (reqItem) => {
-    const soundRes = await playAlertSound('URGENT');
+    const isAdvance = reqItem.bookingMode === 'ADVANCE';
+    const soundRes = await playAlertSound(isAdvance ? 'NORMAL' : 'URGENT');
     if (soundRes?.reason === 'autoplay_blocked') {
       setAudioBlocked(true);
     }
-    triggerAlertVibration('URGENT');
+    triggerAlertVibration(isAdvance ? 'NORMAL' : 'URGENT');
     showBrowserNotification(
-      `New ${reqItem.bookingMode || 'FAST'} Job: ${reqItem.serviceName}`,
-      `${reqItem.approxLocation || ''} · Est. ₹${reqItem.estimatedEarning || ''}`,
-      () => navigate('/worker/jobs')
+      isAdvance
+        ? `Scheduled ADVANCE Job: ${reqItem.serviceName}`
+        : `New FAST Job: ${reqItem.serviceName}`,
+      `${reqItem.approxLocation || ''}${reqItem.scheduledStartAt ? ` · ${new Date(reqItem.scheduledStartAt).toLocaleString('en-IN')}` : ''} · Est. ₹${reqItem.estimatedEarning || ''}`,
+      () => navigate(isAdvance ? '/worker/jobs?tab=requests' : '/worker/jobs')
     );
   };
 
-  // Sync valid pending requests + active booking flag initially & via Socket.IO
+  // Sync valid pending requests (FAST + ADVANCE) + active booking flag initially & via Socket.IO
   useEffect(() => {
     if (!token || !canOperate) return undefined;
 
     const syncBundle = () => {
       fetchWorkerJobsBundle(token)
         .then((bundle) => {
-          const list = (bundle.pendingRequests || []).filter((r) => r.bookingMode === 'FAST');
+          const list = (bundle.pendingRequests || []).filter(
+            (r) => r.bookingMode === 'FAST' || r.bookingMode === 'ADVANCE'
+          );
           setRequests(list);
           for (const r of list) {
             seenIdsRef.current.add(r.bookingId);
@@ -131,10 +143,25 @@ export default function WorkerFastPopupOverlay() {
     window.addEventListener('servecircle:duty-changed', onDutyEvt);
     window.addEventListener('servecircle:worker-job-updated', syncBundle);
 
+    const unsubReconnect = subscribeRealtimeEvent('connect', () => {
+      syncBundle();
+      if (lastSentGpsRef.current.lat !== null && lastSentGpsRef.current.lng !== null) {
+        emitWorkerHeartbeat({
+          latitude: lastSentGpsRef.current.lat,
+          longitude: lastSentGpsRef.current.lng,
+          locationPermissionState: 'granted',
+        });
+      } else {
+        emitWorkerHeartbeat({});
+      }
+    });
+
     const unsubSync = subscribeRealtimeEvent('booking:requests:sync', (payload) => {
-      const validFast = (payload?.requests || []).filter((r) => r.bookingMode === 'FAST');
-      setRequests(validFast);
-      for (const r of validFast) {
+      const valid = (payload?.requests || []).filter(
+        (r) => r.bookingMode === 'FAST' || r.bookingMode === 'ADVANCE'
+      );
+      setRequests(valid);
+      for (const r of valid) {
         if (!seenIdsRef.current.has(r.bookingId)) {
           seenIdsRef.current.add(r.bookingId);
           triggerUrgentFeedback(r);
@@ -142,17 +169,25 @@ export default function WorkerFastPopupOverlay() {
       }
     });
 
-    const unsubNew = subscribeRealtimeEvent('booking:fast_request', (payload) => {
+    const handleIncomingRequest = (payload, defaultMode) => {
       if (!payload?.bookingId) return;
+      const normalized = { ...payload, bookingMode: payload.bookingMode || defaultMode };
       setRequests((prev) => {
-        if (prev.some((x) => x.bookingId === payload.bookingId)) return prev;
-        return [payload, ...prev];
+        if (prev.some((x) => x.bookingId === normalized.bookingId)) return prev;
+        return [normalized, ...prev];
       });
-      if (!seenIdsRef.current.has(payload.bookingId)) {
-        seenIdsRef.current.add(payload.bookingId);
-        triggerUrgentFeedback(payload);
+      if (!seenIdsRef.current.has(normalized.bookingId)) {
+        seenIdsRef.current.add(normalized.bookingId);
+        triggerUrgentFeedback(normalized);
       }
-    });
+    };
+
+    const unsubNew = subscribeRealtimeEvent('booking:fast_request', (payload) =>
+      handleIncomingRequest(payload, 'FAST')
+    );
+    const unsubAdvance = subscribeRealtimeEvent('booking:advance_request', (payload) =>
+      handleIncomingRequest(payload, 'ADVANCE')
+    );
 
     const unsubRemoved = subscribeRealtimeEvent('booking:request_removed', (payload) => {
       if (!payload?.bookingId && !payload?.requestId) return;
@@ -189,8 +224,10 @@ export default function WorkerFastPopupOverlay() {
     return () => {
       window.removeEventListener('servecircle:duty-changed', onDutyEvt);
       window.removeEventListener('servecircle:worker-job-updated', syncBundle);
+      unsubReconnect();
       unsubSync();
       unsubNew();
+      unsubAdvance();
       unsubRemoved();
       unsubEmergency();
     };
@@ -290,13 +327,29 @@ export default function WorkerFastPopupOverlay() {
       { enableHighAccuracy: true, maximumAge: 15000, timeout: 8000 }
     );
 
-    // Periodic heartbeat keep-alive every 25s even if stationary
+    // Periodic heartbeat keep-alive every 25s even if stationary or GPS temporarily times out indoors
+    const sendKeepAliveOnly = () => {
+      if (lastSentGpsRef.current.lat !== null) {
+        const sent = emitWorkerHeartbeat({});
+        if (!sent) {
+          sendWorkerHeartbeat(token, {}).catch(() => {});
+        }
+        lastSentGpsRef.current = { ...lastSentGpsRef.current, ts: Date.now() };
+      }
+    };
+
     const keepAlive = setInterval(() => {
       const now = Date.now();
       if (now - lastSentGpsRef.current.ts >= 25000) {
         navigator.geolocation.getCurrentPosition(
           (pos) => transmitLocation(pos.coords),
-          () => {},
+          () => {
+            navigator.geolocation.getCurrentPosition(
+              (pos) => transmitLocation(pos.coords),
+              () => sendKeepAliveOnly(),
+              { enableHighAccuracy: false, maximumAge: 60000, timeout: 8000 }
+            );
+          },
           { enableHighAccuracy: true, maximumAge: 15000, timeout: 8000 }
         );
       }
@@ -334,11 +387,20 @@ export default function WorkerFastPopupOverlay() {
     if (!token) return;
     setBusyId(reqItem.bookingId);
     try {
-      await respondToJobRequest(token, reqItem.bookingId, 'accept');
+      const isAdvance = reqItem.bookingMode === 'ADVANCE';
+      if (isAdvance) {
+        await respondToJobRequest(token, reqItem.bookingId, 'advance', { decision: 'ACCEPT' });
+      } else {
+        await respondToJobRequest(token, reqItem.bookingId, 'accept');
+      }
       setRequests((prev) => prev.filter((r) => r.bookingId !== reqItem.bookingId));
       window.dispatchEvent(new CustomEvent('servecircle:worker-job-updated'));
-      showNotice(`Accepted ${reqItem.serviceName}! Redirecting to Job Cockpit...`);
-      navigate('/worker/jobs');
+      showNotice(
+        isAdvance
+          ? `Accepted scheduled ${reqItem.serviceName}! Waiting for customer payment confirmation.`
+          : `Accepted ${reqItem.serviceName}! Redirecting to Job Cockpit...`
+      );
+      navigate(isAdvance ? '/worker/schedule' : '/worker/jobs');
     } catch (err) {
       showNotice(err.message || 'Could not claim this request.');
       if (String(err.message || '').toLowerCase().includes('assigned') || String(err.message || '').toLowerCase().includes('expired')) {
@@ -353,7 +415,11 @@ export default function WorkerFastPopupOverlay() {
     if (!token) return;
     setBusyId(reqItem.bookingId);
     try {
-      await respondToJobRequest(token, reqItem.bookingId, 'ignore');
+      if (reqItem.bookingMode === 'ADVANCE') {
+        await respondToJobRequest(token, reqItem.bookingId, 'advance', { decision: 'REJECT' });
+      } else {
+        await respondToJobRequest(token, reqItem.bookingId, 'ignore');
+      }
       setRequests((prev) => prev.filter((r) => r.bookingId !== reqItem.bookingId));
     } catch {
       setRequests((prev) => prev.filter((r) => r.bookingId !== reqItem.bookingId));
@@ -449,8 +515,8 @@ export default function WorkerFastPopupOverlay() {
           }}
         >
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
-            <span className="pl inf" style={{ gap: '5px', fontWeight: 700 }}>
-              <HiOutlineBolt /> URGENT FAST REQUEST
+            <span className={req.bookingMode === 'ADVANCE' ? 'pl wn' : 'pl inf'} style={{ gap: '5px', fontWeight: 700 }}>
+              <HiOutlineBolt /> {req.bookingMode === 'ADVANCE' ? 'SCHEDULED ADVANCE REQUEST' : 'URGENT FAST REQUEST'}
             </span>
             <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
               <span className="pl er" style={{ gap: '4px', fontWeight: 700 }}>
@@ -471,12 +537,13 @@ export default function WorkerFastPopupOverlay() {
             {req.serviceName}
           </h4>
           <div style={{ fontSize: '12.5px', color: 'var(--sub)', marginBottom: '10px' }}>
-            {req.categoryName} · Est. Take-Home <strong style={{ color: '#2B8663' }}>₹{req.estimatedEarning}</strong>
+            {req.categoryName || 'Booking'} · Est. Take-Home <strong style={{ color: '#2B8663' }}>₹{req.estimatedEarning}</strong>
+            {req.scheduledStartAt ? ` · Slot: ${new Date(req.scheduledStartAt).toLocaleString('en-IN')}` : ''}
           </div>
 
           <div className="sk" style={{ fontSize: '12.5px', color: 'var(--ink)', padding: '10px 12px', borderRadius: '16px', marginBottom: '12px' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '6px', marginBottom: '4px', fontWeight: 600 }}>
-              <HiOutlineMapPin style={{ color: 'var(--bl)' }} /> {req.approxLocation}
+              <HiOutlineMapPin style={{ color: 'var(--bl)' }} /> {req.approxLocation || 'Service Area'}
               {typeof req.distanceKm === 'number' ? ` (${req.distanceKm.toFixed(1)} km away)` : ''}
             </div>
             <div style={{ color: 'var(--sub)' }}>{req.workDescription}</div>
@@ -490,7 +557,7 @@ export default function WorkerFastPopupOverlay() {
               disabled={busyId === req.bookingId}
               onClick={() => handleIgnore(req)}
             >
-              <HiOutlineXMark /> Ignore
+              <HiOutlineXMark /> {req.bookingMode === 'ADVANCE' ? 'Decline' : 'Ignore'}
             </button>
             <button
               type="button"

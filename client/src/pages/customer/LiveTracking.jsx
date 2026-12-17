@@ -206,7 +206,18 @@ export default function LiveTracking() {
     });
 
     const interval = setInterval(() => {
-      if (['SEARCHING', 'ACCEPTED', 'CONFIRMED', 'EN_ROUTE', 'ARRIVED', 'IN_PROGRESS'].includes(booking.status)) {
+      if (
+        [
+          'SEARCHING',
+          'PENDING_WORKER_ACCEPTANCE',
+          'AWAITING_PAYMENT',
+          'ACCEPTED',
+          'CONFIRMED',
+          'EN_ROUTE',
+          'ARRIVED',
+          'IN_PROGRESS',
+        ].includes(booking.status)
+      ) {
         loadBooking();
       }
     }, 8000);

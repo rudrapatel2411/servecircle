@@ -193,6 +193,9 @@ export const PanelBottomNav = ({ panel, onOpenMenu }) => {
   );
 };
 
+const navbarFeedCache = new Map();
+const NAVBAR_FEED_TTL_MS = 15_000;
+
 const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onToggleDrawer, hamburgerBtnRef, onOpenAiChat }) => {
  const { t } = useTranslation();
  const session = getSession();
@@ -206,6 +209,9 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
  const [dutyStatus, setDutyStatus] = useState(() => {
    return workerSession?.user?.dutyStatus || sessionUser?.dutyStatus || 'offline';
  });
+ const [isReadyToGo, setIsReadyToGo] = useState(() =>
+   Boolean(workerSession?.user?.isReadyToGo ?? sessionUser?.isReadyToGo)
+ );
  const [dutyLoading, setDutyLoading] = useState(false);
  const [showDutyMenu, setShowDutyMenu] = useState(false);
  const dutyMenuRef = useRef(null);
@@ -325,39 +331,50 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
     const token = workerSession?.token || session?.token;
     if (!token) return undefined;
 
-    if (panel === 'worker') {
+    const cacheKey = `${panel}:${token.slice(-16)}`;
+    const cached = navbarFeedCache.get(cacheKey);
+    const cacheFresh = cached && Date.now() - cached.ts < NAVBAR_FEED_TTL_MS;
+    if (cacheFresh) {
+      if (cached.notifications) setNotifications(cached.notifications);
+      if (cached.plan !== undefined) setCustomerPlan(cached.plan);
+    }
+
+    if (!cacheFresh && panel === 'worker') {
       fetchWorkerNotifications(token)
         .then((list) => {
-          setNotifications(
-            (list || []).map((n) => ({
-              id: n.id,
-              title: n.title,
-              message: n.message,
-              type: n.type || 'info',
-              read: Boolean(n.isRead),
-              date: new Date(n.createdAt).toLocaleString('en-IN'),
-            }))
-          );
-        })
-        .catch(() => {});
-    } else if (panel === 'customer' || panel === 'b2b') {
-      fetchMySubscription()
-        .then((d) => setCustomerPlan(d?.activePlan || null))
-        .catch(() => {});
-      fetchCustomerBookings()
-        .then((list) => {
-          const recent = (list || []).slice(0, 6).map((b) => ({
-            id: `bk-${b.id}`,
-            title: `${b.service?.name || 'Booking'} (${b.status})`,
-            message: `${b.bookingCode} · ${b.assignedWorker?.user?.fullName || b.city}`,
-            type: 'booking',
-            read: true,
-            date: new Date(b.updatedAt || b.createdAt).toLocaleString('en-IN'),
+          const items = (list || []).map((n) => ({
+            id: n.id,
+            title: n.title,
+            message: n.message,
+            type: n.type || 'info',
+            read: Boolean(n.isRead),
+            date: new Date(n.createdAt).toLocaleString('en-IN'),
           }));
-          setNotifications(recent);
+          navbarFeedCache.set(cacheKey, { ts: Date.now(), notifications: items });
+          setNotifications(items);
         })
         .catch(() => {});
-    } else if (panel === 'admin') {
+    } else if (!cacheFresh && (panel === 'customer' || panel === 'b2b')) {
+      Promise.all([
+        fetchMySubscription().catch(() => null),
+        fetchCustomerBookings({ limit: 6, summary: true }).catch(() => null),
+      ]).then(([subData, list]) => {
+        const plan = subData?.activePlan || null;
+        if (subData) setCustomerPlan(plan);
+        const recent = list
+          ? list.slice(0, 6).map((b) => ({
+              id: `bk-${b.id}`,
+              title: `${b.service?.name || 'Booking'} (${b.status})`,
+              message: `${b.bookingCode} · ${b.assignedWorker?.user?.fullName || b.city}`,
+              type: 'booking',
+              read: true,
+              date: new Date(b.updatedAt || b.createdAt).toLocaleString('en-IN'),
+            }))
+          : [];
+        if (list) setNotifications(recent);
+        navbarFeedCache.set(cacheKey, { ts: Date.now(), notifications: recent, plan });
+      });
+    } else if (!cacheFresh && panel === 'admin') {
       fetchAdminBookings({ limit: 8 })
         .then((list) => {
           const recent = (list || []).slice(0, 6).map((b) => ({
@@ -368,6 +385,7 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
             read: true,
             date: new Date(b.updatedAt || b.createdAt).toLocaleString('en-IN'),
           }));
+          navbarFeedCache.set(cacheKey, { ts: Date.now(), notifications: recent });
           setNotifications(recent);
         })
         .catch(() => {});
@@ -438,6 +456,39 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
         playAlertSound(p?.serviceDone ? 'URGENT' : 'NORMAL');
         triggerAlertVibration(p?.serviceDone ? 'URGENT' : 'NORMAL');
       }),
+      subscribeRealtimeEvent('booking:fast_request', (p) => {
+        pushLiveNotification({
+          id: p?.outboxId || (p?.requestId ? `fast_${p.requestId}` : undefined),
+          title: `Urgent FAST Job: ${p?.serviceName || 'New Request'}`,
+          message: `${p?.approxLocation || ''}${p?.estimatedEarning ? ` · Est. ₹${p.estimatedEarning}` : ''}`,
+          type: 'booking_update',
+          read: false,
+        });
+        playAlertSound('URGENT');
+        triggerAlertVibration('URGENT');
+      }),
+      subscribeRealtimeEvent('booking:advance_request', (p) => {
+        pushLiveNotification({
+          id: p?.outboxId || (p?.requestId ? `adv_${p.requestId}` : undefined),
+          title: `New ADVANCE Request: ${p?.serviceName || 'Scheduled Job'}`,
+          message: `${p?.scheduledStartAt ? new Date(p.scheduledStartAt).toLocaleString('en-IN') : ''}${p?.estimatedEarning ? ` · Est. ₹${p.estimatedEarning}` : ''}`,
+          type: 'booking_update',
+          read: false,
+        });
+        playAlertSound('NORMAL');
+        triggerAlertVibration('NORMAL');
+      }),
+      subscribeRealtimeEvent('booking:emergency_assigned', (p) => {
+        pushLiveNotification({
+          id: p?.outboxId || (p?.bookingId ? `emg_${p.bookingId}` : undefined),
+          title: `Emergency Dispatch: ${p?.serviceName || 'Urgent Job'}`,
+          message: `${p?.bookingCode || ''} · ${p?.address || 'Open Active Jobs immediately.'}`,
+          type: 'alert',
+          read: false,
+        });
+        playAlertSound('URGENT');
+        triggerAlertVibration('URGENT');
+      }),
     ];
 
     return () => unsubs.forEach((u) => u());
@@ -467,6 +518,11 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
         if (nextStatus !== dutyStatus.toLowerCase()) {
           setDutyStatus(nextStatus);
         }
+        if (typeof e.detail?.user?.isReadyToGo === 'boolean') {
+          setIsReadyToGo(e.detail.user.isReadyToGo);
+        } else if (nextStatus !== 'online') {
+          setIsReadyToGo(false);
+        }
         if (panel === 'worker') {
           const now = Date.now();
           const alreadyNotified =
@@ -487,6 +543,9 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
         if (refreshedUser?.dutyStatus) {
           setDutyStatus(String(refreshedUser.dutyStatus).toLowerCase());
         }
+        if (typeof refreshedUser?.isReadyToGo === 'boolean') {
+          setIsReadyToGo(refreshedUser.isReadyToGo);
+        }
       }
     };
     window.addEventListener('servecircle:worker-profile-refreshed', handleProfileRefreshed);
@@ -506,17 +565,15 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
     setShowDutyMenu(false);
     try {
       let coords = {};
-      let isCoarseLocation = false;
+      let updatedDuty = null;
       if (targetStatus === 'online' && panel === 'worker') {
         try {
           const loc = await getSmartBrowserLocation();
-          isCoarseLocation = typeof loc.accuracyMeters === 'number' && loc.accuracyMeters > 5000;
           coords = {
             latitude: loc.latitude,
             longitude: loc.longitude,
             accuracyMeters: loc.accuracyMeters,
             locationPermissionState: 'granted',
-            ...(isCoarseLocation ? { isReadyToGo: false } : {}),
           };
         } catch (geoErr) {
           const perm = geoErr?.permState || 'unavailable';
@@ -527,20 +584,35 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
         }
       }
       if (token && panel === 'worker') {
-        await updateDutyStatus(token, { dutyStatus: targetStatus, ...coords });
+        try {
+          updatedDuty = await updateDutyStatus(token, { dutyStatus: targetStatus, ...coords });
+        } catch (dutyErr) {
+          if (dutyErr?.code === 'INACCURATE_LOCATION' && targetStatus === 'online') {
+            updatedDuty = await updateDutyStatus(token, {
+              dutyStatus: targetStatus,
+              ...coords,
+              isReadyToGo: false,
+            });
+          } else {
+            throw dutyErr;
+          }
+        }
       }
+      const nextReady = Boolean(updatedDuty?.isReadyToGo ?? (targetStatus === 'online'));
       setDutyStatus(targetStatus);
-      if (targetStatus === 'online' && isCoarseLocation) {
+      setIsReadyToGo(nextReady);
+      if (targetStatus === 'online' && !nextReady) {
         pushLiveNotification({
-          title: 'Duty ON (ADVANCE & B2B Ready)',
-          message: 'Desktop/Wi-Fi location is coarse for instant FAST radar, so ADVANCE & B2B jobs are active.',
-          type: 'info',
+          title: 'Duty ON (FAST Radar Paused)',
+          message: `GPS accuracy (±${Math.round(coords.accuracyMeters || 0)}m) is too coarse for instant FAST matching. ADVANCE & B2B jobs are active; enable accurate GPS for FAST alerts.`,
+          type: 'warning',
           read: false,
         });
       }
       const nextUser = {
         ...(workerSession?.user || session?.user || {}),
         dutyStatus: targetStatus,
+        isReadyToGo: nextReady,
       };
       if (workerSession) {
         setWorkerSession({ ...workerSession, user: nextUser });
@@ -796,10 +868,25 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
             <span className="dash-duty-label" style={{
               fontSize: '12.5px',
               fontWeight: 600,
-              color: dutyStatus === 'online' ? '#1646D6' : dutyStatus === 'paused' ? '#98691F' : 'var(--sub)',
+              color:
+                dutyStatus === 'online'
+                  ? isReadyToGo
+                    ? '#1646D6'
+                    : '#98691F'
+                  : dutyStatus === 'paused'
+                    ? '#98691F'
+                    : 'var(--sub)',
               whiteSpace: 'nowrap',
             }}>
-              {dutyLoading ? 'Updating…' : dutyStatus === 'online' ? 'Duty ON' : dutyStatus === 'paused' ? 'Paused' : 'Duty OFF'}
+              {dutyLoading
+                ? 'Updating…'
+                : dutyStatus === 'online'
+                  ? isReadyToGo
+                    ? 'Duty ON'
+                    : 'ADV/B2B Only'
+                  : dutyStatus === 'paused'
+                    ? 'Paused'
+                    : 'Duty OFF'}
             </span>
             <button
               type="button"

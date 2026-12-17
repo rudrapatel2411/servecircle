@@ -7,15 +7,24 @@ function buildPoolSafeDatabaseUrl(): string | undefined {
   if (!raw) return undefined;
   try {
     const parsed = new URL(raw);
-    if (parsed.hostname.includes('pooler.supabase.com')) {
-      if (!parsed.searchParams.has('connection_limit')) parsed.searchParams.set('connection_limit', '3');
-      if (!parsed.searchParams.has('pool_timeout')) parsed.searchParams.set('pool_timeout', '30');
-      if (!parsed.searchParams.has('connect_timeout')) parsed.searchParams.set('connect_timeout', '20');
-      if (parsed.port === '6543' && !parsed.searchParams.has('pgbouncer')) parsed.searchParams.set('pgbouncer', 'true');
+    const isSupabasePooler = parsed.hostname.includes('pooler.supabase.com');
+    if (isSupabasePooler) {
+      if (!parsed.searchParams.has('connection_limit')) {
+        parsed.searchParams.set('connection_limit', '3');
+      }
+      if (!parsed.searchParams.has('pool_timeout')) {
+        parsed.searchParams.set('pool_timeout', '30');
+      }
+      if (!parsed.searchParams.has('connect_timeout')) {
+        parsed.searchParams.set('connect_timeout', '20');
+      }
+      if (parsed.port === '6543' && !parsed.searchParams.has('pgbouncer')) {
+        parsed.searchParams.set('pgbouncer', 'true');
+      }
       return parsed.toString();
     }
   } catch {
-    // ignore URL parse failure and use default env
+    // Fall back to raw env string cleanly if URL parsing fails
   }
   return raw;
 }

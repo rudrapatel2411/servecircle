@@ -634,6 +634,7 @@
 
 ---
 
+<<<<<<< HEAD
 ## Working Plan — Mobile UI Perfection, Booking Workflow Realism, Payment Checkout Page, Printable Invoice Receipt & De-Clutter Across All Roles
 
 ### 1. Mobile UI Arrangement & Shell Polish (All Roles, Menus & Pages)
@@ -744,3 +745,14 @@
   - `npm --prefix server run build` (`tsc`): passed (`exit code 0`).
   - `npm --prefix client run build` (`vite build`, 722 modules): passed (`exit code 0`).
   - Live E2E API verification against PostgreSQL: Admin login -> `POST /api/admin/managers` (`city: "Ahmedabad"`) -> removed `/api/admin/applications` & `/api/admin/training/overview` returned `404` -> Manager login (`role: "manager"`, `city: "Ahmedabad"`) -> all 7 `/api/manager/*` endpoints returned `200 OK` (synthetic test manager cleaned up afterward).
+
+---
+
+## Handoff Journal — Deployed Booking & Worker Notification Fixes (`main`)
+- **Root Causes Fixed on `main` (rebased onto `ac3aa97f`)**:
+  1. **Supabase pool exhaustion & Prisma 5s default transaction timeout**: added `buildPoolSafeDatabaseUrl()` (`connection_limit=3`, `pool_timeout=30`, `connect_timeout=20`, `pgbouncer=true` on `:6543`) + `transactionOptions: { maxWait: 10000, timeout: 25000 }` in `server/src/lib/prisma.ts`; added bounded `TtlCache` (`server/src/lib/ttlCache.ts`) + 15s `getValidatedAuthSession` cache reused by HTTP `requireAuth` and Socket.IO `authenticateSocket` (invalidated on `/logout`); mapped `P2002`/`P2025`/`P2024`/`P2028`/`P1001`/`P1002`/`EMAXCONNSESSION` cleanly in `server/src/lib/errors.ts`; added `$queryRaw` `EXISTS` probe guards in `outboxService.ts` and `matchingService.ts`; slowed `startMatchingScheduler` from `2000ms` to `8000ms` with throttled transient DB warnings; added explicit `{ maxWait: 10000, timeout: 25000 }` on `dispatchMatchingStage` and non-unique `workerBookingRequest.create` warning log.
+  2. **Consistent `maxLocationAccuracyM` & GPS keep-alive**: parameterized `maxLocationAccuracyM` across `evaluateWorkerFastEligibility` (`matchingService.ts`, `bookingService.ts`, `adminRoutes.ts`), `updateWorkerDutyStatus`, and `recordWorkerHeartbeat` (default `5000m`, matching Admin Config); prevented transient coarse Wi-Fi pings from overwriting an accurate GPS fix or wiping `presenceExpiresAt`; allowed pure keep-alive heartbeats to refresh `presenceExpiresAt` for online workers with an existing valid fix; fixed `WorkerFastPopupOverlay.jsx` `keepAlive` to fall back to standard positioning and send keep-alive pings instead of silently dropping timeouts (`() => {}`); removed hardcoded `> 5000` pre-override in `DashboardNavbar.jsx` and `WorkerDutySwitch.jsx` and added persistent `ADV/B2B Only` / `FAST Radar Paused` UI indicators when `isReadyToGo === false`.
+  3. **Realtime `ADVANCE` & `FAST` notifications + UTC/IST schedule fix + missing `MANAGER` migration**: updated `WorkerFastPopupOverlay.jsx` to handle both `FAST` and `ADVANCE` requests (plus reconnect sync & `servecircle:worker-profile-refreshed`), subscribed `DashboardNavbar.jsx` to `booking:fast_request`, `booking:advance_request`, and `booking:emergency_assigned`, added `?limit=&summary=1` lightweight booking list projection in `bookingRoutes.ts` + 15s cache in `DashboardNavbar.jsx`, added `PENDING_WORKER_ACCEPTANCE`/`AWAITING_PAYMENT` to `LiveTracking.jsx` fallback polling, converted `findEligibleAdvanceWorkers` slot checks to `Asia/Kolkata` (IST) so UTC Render servers match Indian worker weekly slots, and added idempotent `20261217080000_add_manager_role/migration.sql` (`ALTER TYPE "UserRole" ADD VALUE IF NOT EXISTS 'MANAGER'`).
+- **Follow-up Risks Flagged**:
+  - `origin/plan-b` (`2e724330`) is still unmerged and diverges on overlapping files (`brain.md`, `DashboardNavbar.jsx`, `authSession.js`, `bookingApi.js`, `prisma.ts`, `adminRoutes.ts`, `authRoutes.ts`).
+  - Render free tier sleeps after ~15 min idle (`keep-alive.yml` only pings every 2 days for Supabase pause protection).

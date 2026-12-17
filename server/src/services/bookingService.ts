@@ -526,6 +526,7 @@ export async function acceptFastBookingRequest(workerUserId: string, bookingId: 
       maxRadiusKm: 15,
       now,
       requireLiveSocket: false, // Worker actively calling Accept endpoint proves HTTP reachability at accept instant
+      maxLocationAccuracyM: matchingCfg.maxLocationAccuracyM ?? 5000,
     });
 
     if (!check.eligible) {

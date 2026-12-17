@@ -111,13 +111,11 @@ export default function WorkerDutySwitch({
     }
 
     try {
-      const isCoarse = typeof coords.accuracyMeters === 'number' && coords.accuracyMeters > 5000;
       let updatedUser;
       try {
         updatedUser = await updateDutyStatus(token, {
           dutyStatus: targetStatus,
           ...coords,
-          ...(isCoarse ? { isReadyToGo: false } : {}),
         });
       } catch (dutyErr) {
         if (dutyErr?.code === 'INACCURATE_LOCATION' && targetStatus === 'online') {
@@ -126,10 +124,17 @@ export default function WorkerDutySwitch({
             ...coords,
             isReadyToGo: false,
           });
-          setLocationNote('Duty ON (ADVANCE & B2B active; coarse desktop GPS paused FAST radar).');
+          setLocationNote(
+            `Duty ON (ADVANCE & B2B only — FAST radar paused because GPS accuracy ±${coords.accuracyMeters ?? '?'}m exceeds limit).`
+          );
         } else {
           throw dutyErr;
         }
+      }
+      if (targetStatus === 'online' && updatedUser && updatedUser.isReadyToGo === false) {
+        setError(
+          `FAST matching is paused: GPS accuracy (±${Math.round(coords.accuracyMeters || 0)}m) is too coarse. ADVANCE & B2B jobs are still active. Use mobile GPS or an open area for FAST alerts.`
+        );
       }
       if (onStatusChange) {
         onStatusChange(targetStatus, updatedUser);
@@ -254,6 +259,21 @@ export default function WorkerDutySwitch({
           action={
             <GlassButton size="s" onClick={() => handleToggle('online')}>
               Retry GPS
+            </GlassButton>
+          }
+        />
+      )}
+
+      {!error && status === 'online' && workerSession?.user?.isReadyToGo === false && (
+        <AlertBanner
+          tone="wn"
+          icon={HiOutlineExclamationCircle}
+          title="FAST Radar Paused (ADVANCE & B2B Active)"
+          message="Your current browser GPS accuracy is too coarse for instant FAST requests. Enable high-accuracy GPS on mobile or move to an open area to receive FAST alerts."
+          style={{ marginTop: '12px' }}
+          action={
+            <GlassButton size="s" onClick={() => handleToggle('online')}>
+              Recheck GPS
             </GlassButton>
           }
         />

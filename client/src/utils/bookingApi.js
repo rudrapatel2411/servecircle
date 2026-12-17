@@ -53,8 +53,12 @@ export async function createCustomerBooking(payload) {
   });
 }
 
-export async function fetchCustomerBookings() {
-  const data = await requestApi('/api/bookings');
+export async function fetchCustomerBookings(params = {}) {
+  const qs = new URLSearchParams();
+  if (params.limit) qs.set('limit', String(params.limit));
+  if (params.summary) qs.set('summary', '1');
+  const query = qs.toString();
+  const data = await requestApi(`/api/bookings${query ? `?${query}` : ''}`);
   return data.bookings || [];
 }
 

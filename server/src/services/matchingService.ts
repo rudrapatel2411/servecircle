@@ -134,6 +134,7 @@ export async function dispatchMatchingStage(sessionId: string): Promise<{
         maxRadiusKm: session.currentRadiusKm,
         now,
         requireLiveSocket: cfg.requireLiveSocket !== false,
+        maxLocationAccuracyM: cfg.maxLocationAccuracyM ?? 5000,
       });
 
       if (check.eligible && check.distanceKm !== null) {
@@ -191,7 +192,13 @@ export async function dispatchMatchingStage(sessionId: string): Promise<{
             },
           },
         })
-        .catch(() => null);
+        .catch((err: unknown) => {
+          const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : '';
+          if (code !== 'P2002') {
+            console.warn('[MatchingDispatch] workerBookingRequest.create failed:', code || (err instanceof Error ? err.message : err));
+          }
+          return null;
+        });
 
       if (!createdReq) continue;
       dispatchedCount++;
@@ -359,18 +366,43 @@ async function closeSessionNoWorkerFound(
 export async function processDueMatchingSessionsAndExpiries() {
   const now = new Date();
 
+  // Single lightweight probe so idle ticks cost 1 micro-query instead of opening transactions
+  const [probe] = await prisma.$queryRaw<
+    Array<{ has_exp: boolean; has_due: boolean; has_outbox: boolean }>
+  >`
+    SELECT
+      EXISTS(
+        SELECT 1 FROM "worker_booking_requests"
+        WHERE "status" = 'PENDING' AND "expiresAt" <= ${now}
+      ) AS has_exp,
+      EXISTS(
+        SELECT 1 FROM "matching_sessions"
+        WHERE "status" = 'ACTIVE' AND ("deadlineAt" <= ${now} OR "nextExpansionAt" <= ${now})
+      ) AS has_due,
+      EXISTS(
+        SELECT 1 FROM "notification_outbox"
+        WHERE "status" IN ('PENDING', 'FAILED') AND "nextRetryAt" <= ${now} AND "attempts" < "maxAttempts"
+      ) AS has_outbox
+  `;
+
+  if (probe && !probe.has_exp && !probe.has_due && !probe.has_outbox) {
+    return;
+  }
+
   // 1. Expire individual timed-out PENDING WorkerBookingRequests (no penalty to worker!)
-  const expiredRequests = await prisma.workerBookingRequest.findMany({
-    where: {
-      status: WorkerRequestStatus.PENDING,
-      expiresAt: { lte: now },
-    },
-    include: {
-      workerProfile: true,
-      booking: { select: { id: true, bookingCode: true, bookingMode: true, status: true, customerId: true, service: { select: { name: true } } } },
-    },
-    take: 100,
-  });
+  const expiredRequests = probe?.has_exp !== false
+    ? await prisma.workerBookingRequest.findMany({
+        where: {
+          status: WorkerRequestStatus.PENDING,
+          expiresAt: { lte: now },
+        },
+        include: {
+          workerProfile: true,
+          booking: { select: { id: true, bookingCode: true, bookingMode: true, status: true, customerId: true, service: { select: { name: true } } } },
+        },
+        take: 100,
+      })
+    : [];
 
   if (expiredRequests.length > 0) {
     await prisma.$transaction(async (tx) => {
@@ -425,16 +457,18 @@ export async function processDueMatchingSessionsAndExpiries() {
   }
 
   // 2. Process ACTIVE MatchingSessions whose nextExpansionAt or deadlineAt is due
-  const dueSessions = await prisma.matchingSession.findMany({
-    where: {
-      status: MatchingSessionStatus.ACTIVE,
-      OR: [{ deadlineAt: { lte: now } }, { nextExpansionAt: { lte: now } }],
-    },
-    include: {
-      booking: { include: { service: true } },
-    },
-    take: 50,
-  });
+  const dueSessions = probe?.has_due !== false
+    ? await prisma.matchingSession.findMany({
+        where: {
+          status: MatchingSessionStatus.ACTIVE,
+          OR: [{ deadlineAt: { lte: now } }, { nextExpansionAt: { lte: now } }],
+        },
+        include: {
+          booking: { include: { service: true } },
+        },
+        take: 50,
+      })
+    : [];
 
   for (const session of dueSessions) {
     if (now >= session.deadlineAt) {
@@ -492,10 +526,14 @@ export async function processDueMatchingSessionsAndExpiries() {
   }
 
   // 3. Flush due NotificationOutbox events
-  await flushNotificationOutbox();
+  if (probe?.has_outbox !== false) {
+    await flushNotificationOutbox();
+  }
 }
 
-export function startMatchingScheduler(intervalMs = 2000) {
+let lastSchedulerTransientLogAt = 0;
+
+export function startMatchingScheduler(intervalMs = 8000) {
   if (schedulerTimer) return;
   schedulerTimer = setInterval(async () => {
     if (schedulerRunning) return;
@@ -503,7 +541,24 @@ export function startMatchingScheduler(intervalMs = 2000) {
     try {
       await processDueMatchingSessionsAndExpiries();
     } catch (err) {
-      console.error('[MatchingScheduler]', err);
+      const msg = err instanceof Error ? err.message : String(err);
+      const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : '';
+      const isTransient =
+        code === 'P1001' ||
+        code === 'P1002' ||
+        code === 'P2024' ||
+        code === 'P2028' ||
+        msg.includes('EMAXCONNSESSION') ||
+        msg.includes("Can't reach database server");
+      if (isTransient) {
+        const now = Date.now();
+        if (now - lastSchedulerTransientLogAt > 30_000) {
+          lastSchedulerTransientLogAt = now;
+          console.warn('[MatchingScheduler] Database temporarily unreachable/busy, will retry next tick:', code || msg.split('\n')[0]);
+        }
+      } else {
+        console.error('[MatchingScheduler]', err);
+      }
     } finally {
       schedulerRunning = false;
     }

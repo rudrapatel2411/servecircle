@@ -367,6 +367,7 @@ adminRouter.get(
           maxRadiusKm: 15,
           now,
           requireLiveSocket: matchingCfg.requireLiveSocket !== false,
+          maxLocationAccuracyM: matchingCfg.maxLocationAccuracyM ?? 5000,
         });
         const exactSkill = w.approvedSkills.find(
           (s) => s.skillId === booking.requiredSkillId && s.approvalStatus === SkillApprovalStatus.ACTIVE

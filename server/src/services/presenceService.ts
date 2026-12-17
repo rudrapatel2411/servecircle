@@ -56,8 +56,10 @@ export function evaluateWorkerFastEligibility(params: {
   maxRadiusKm: number;
   now: Date;
   requireLiveSocket: boolean;
+  maxLocationAccuracyM?: number;
 }): EligibilityCheckResult {
   const { worker, requiredSkillId, targetLat, targetLng, maxRadiusKm, now, requireLiveSocket } = params;
+  const maxAccuracyM = params.maxLocationAccuracyM ?? 5000;
   const reasons: string[] = [];
 
   if (worker.user.accountStatus !== AccountStatus.ACTIVE) {
@@ -106,9 +108,9 @@ export function evaluateWorkerFastEligibility(params: {
   }
   if (
     typeof worker.locationAccuracyM === 'number' &&
-    worker.locationAccuracyM > 5000
+    worker.locationAccuracyM > maxAccuracyM
   ) {
-    reasons.push(`Worker GPS accuracy (${Math.round(worker.locationAccuracyM)}m) exceeds threshold`);
+    reasons.push(`Worker GPS accuracy (${Math.round(worker.locationAccuracyM)}m) exceeds threshold (${maxAccuracyM}m)`);
   }
 
   let distanceKm: number | null = null;
@@ -213,7 +215,7 @@ export async function updateWorkerDutyStatus(params: {
 
   const coarseAccuracy =
     typeof params.accuracyMeters === 'number' &&
-    params.accuracyMeters > (config.maxLocationAccuracyM || 1000);
+    params.accuracyMeters > (config.maxLocationAccuracyM || 5000);
 
   if (
     params.dutyStatus === 'online' &&
@@ -362,6 +364,7 @@ export async function recordWorkerHeartbeat(params: {
     return updated;
   }
 
+  const maxAccuracyM = config.maxLocationAccuracyM || 5000;
   const hasCoords =
     typeof params.latitude === 'number' &&
     typeof params.longitude === 'number' &&
@@ -370,23 +373,46 @@ export async function recordWorkerHeartbeat(params: {
 
   const coarseAccuracy =
     typeof params.accuracyMeters === 'number' &&
-    params.accuracyMeters > (config.maxLocationAccuracyM || 1000);
+    params.accuracyMeters > maxAccuracyM;
+
+  const hasPriorAccurateFix =
+    profile.latitude !== null &&
+    profile.longitude !== null &&
+    (profile.locationAccuracyM === null || profile.locationAccuracyM <= maxAccuracyM) &&
+    profile.locationPermissionState !== 'denied' &&
+    profile.locationPermissionState !== 'unavailable';
+
+  // Preserve an existing accurate GPS fix against a single transient coarse Wi-Fi ping
+  const shouldWriteCoords = hasCoords && (!coarseAccuracy || !hasPriorAccurateFix);
+  const canKeepPresenceFresh =
+    profile.dutyStatus === 'online' &&
+    (hasCoords ? !coarseAccuracy || hasPriorAccurateFix : hasPriorAccurateFix && profile.isReadyToGo);
+
+  const nextReadyToGo =
+    profile.dutyStatus !== 'online'
+      ? false
+      : typeof params.isReadyToGo === 'boolean'
+        ? coarseAccuracy && !hasPriorAccurateFix
+          ? false
+          : params.isReadyToGo
+        : hasCoords && !coarseAccuracy
+          ? true
+          : coarseAccuracy && !hasPriorAccurateFix
+            ? false
+            : profile.isReadyToGo;
 
   const updated = await prisma.workerProfile.update({
     where: { id: profile.id },
     data: {
       lastHeartbeatAt: now,
-      presenceExpiresAt:
-        profile.dutyStatus === 'online' && !coarseAccuracy
-          ? new Date(now.getTime() + config.presenceFreshnessSec * 1000)
-          : profile.dutyStatus === 'online' && coarseAccuracy
-            ? null
-            : profile.presenceExpiresAt,
-      ...(typeof params.isReadyToGo === 'boolean' && profile.dutyStatus === 'online'
-        ? { isReadyToGo: coarseAccuracy ? false : params.isReadyToGo }
-        : {}),
+      presenceExpiresAt: canKeepPresenceFresh
+        ? new Date(now.getTime() + config.presenceFreshnessSec * 1000)
+        : profile.dutyStatus === 'online' && coarseAccuracy && !hasPriorAccurateFix
+          ? null
+          : profile.presenceExpiresAt,
+      ...(profile.dutyStatus === 'online' ? { isReadyToGo: nextReadyToGo } : {}),
       ...(params.locationPermissionState ? { locationPermissionState: params.locationPermissionState } : {}),
-      ...(hasCoords
+      ...(shouldWriteCoords
         ? {
             latitude: params.latitude,
             longitude: params.longitude,
@@ -410,6 +436,34 @@ export async function recordWorkerHeartbeat(params: {
   return updated;
 }
 
+const WEEKDAY_INDEX: Record<string, number> = {
+  Sun: 0,
+  Mon: 1,
+  Tue: 2,
+  Wed: 3,
+  Thu: 4,
+  Fri: 5,
+  Sat: 6,
+};
+
+function getIstDayAndHHMM(date: Date): { dayOfWeek: number; hhmm: string } {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kolkata',
+    weekday: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).formatToParts(date);
+  const weekday = parts.find((p) => p.type === 'weekday')?.value ?? 'Sun';
+  const rawHour = parts.find((p) => p.type === 'hour')?.value ?? '00';
+  const hour = rawHour === '24' ? '00' : rawHour;
+  const minute = parts.find((p) => p.type === 'minute')?.value ?? '00';
+  return {
+    dayOfWeek: WEEKDAY_INDEX[weekday] ?? date.getDay(),
+    hhmm: `${hour}:${minute}`,
+  };
+}
+
 export async function findEligibleAdvanceWorkers(
   params: {
     requiredSkillId: string;
@@ -422,9 +476,11 @@ export async function findEligibleAdvanceWorkers(
   },
   db: DbClient = prisma
 ) {
-  const dayOfWeek = params.scheduledStartAt.getDay();
-  const startHHMM = params.scheduledStartAt.toTimeString().slice(0, 5);
-  const endHHMM = params.scheduledEndAt.toTimeString().slice(0, 5);
+  const startIst = getIstDayAndHHMM(params.scheduledStartAt);
+  const endIst = getIstDayAndHHMM(params.scheduledEndAt);
+  const dayOfWeek = startIst.dayOfWeek;
+  const startHHMM = startIst.hhmm;
+  const endHHMM = endIst.hhmm;
 
   const candidates = await db.workerProfile.findMany({
     where: {
