@@ -41,6 +41,12 @@ import {
   updateAdminB2BWorkOrderStatus,
 } from '../services/b2bService.js';
 import {
+  adminDispatchEmergencyWorker,
+  getActivityLedger,
+  getBookingDispatchBundle,
+  withEmergencyMeta,
+} from '../services/bookingService.js';
+import {
   approveTrainingEnrollment,
   createTrainingVideo,
   deleteTrainingVideo,
@@ -1676,5 +1682,168 @@ managerRouter.patch(
     const data = schema.parse(req.body);
     const invoice = await markAdminB2BInvoicePaid(String(req.params.id), data);
     res.json({ invoice });
+  })
+);
+
+// ── Emergency Dispatch (Shared with Admin, City-Scoped for Manager) ────────
+managerRouter.get(
+  '/emergency-bookings',
+  asyncHandler(async (req, res) => {
+    const { activeCityFilter } = await getManagerCityScope(req);
+    const bookings = await prisma.booking.findMany({
+      where: {
+        subStatus: { in: ['emergency_admin_dispatch', 'emergency_dispatched'] },
+        ...(activeCityFilter
+          ? {
+              OR: [
+                { city: { contains: activeCityFilter, mode: 'insensitive' } },
+                { city: { equals: 'Local City', mode: 'insensitive' } },
+                { city: { equals: 'Detected Area', mode: 'insensitive' } },
+              ],
+            }
+          : {}),
+      },
+      include: {
+        service: true,
+        category: true,
+        customer: { select: { id: true, fullName: true, phone: true, email: true, city: true } },
+        assignedWorker: {
+          include: { user: { select: { id: true, fullName: true, phone: true } } },
+        },
+        payments: true,
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+
+    res.json({ bookings: bookings.map(withEmergencyMeta) });
+  })
+);
+
+managerRouter.get(
+  '/emergency-bookings/:id',
+  asyncHandler(async (req, res) => {
+    const bundle = await getBookingDispatchBundle(String(req.params.id));
+    res.json(bundle);
+  })
+);
+
+managerRouter.post(
+  '/emergency-bookings/:id/dispatch-worker',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      workerProfileId: z.string().uuid(),
+      forceAssign: z.boolean().optional(),
+      note: z.string().trim().max(300).optional(),
+    });
+    const data = schema.parse(req.body);
+    const updated = await adminDispatchEmergencyWorker({
+      adminId: req.auth!.userId,
+      bookingId: String(req.params.id),
+      workerProfileId: data.workerProfileId,
+      forceAssign: data.forceAssign,
+      adminNote: data.note,
+    });
+    res.json({ booking: updated });
+  })
+);
+
+// ── All Bookings Management (Shared with Admin, City-Scoped for Manager) ──
+managerRouter.get(
+  '/bookings',
+  asyncHandler(async (req, res) => {
+    const { activeCityFilter } = await getManagerCityScope(req);
+    const status = typeof req.query.status === 'string' && req.query.status ? req.query.status : undefined;
+    const bookingMode = typeof req.query.bookingMode === 'string' && req.query.bookingMode ? req.query.bookingMode : undefined;
+    const isEmergencyOnly = req.query.isEmergency === 'true';
+
+    const bookings = await prisma.booking.findMany({
+      where: {
+        ...(status ? { status: status as any } : {}),
+        ...(bookingMode ? { bookingMode: bookingMode as any } : {}),
+        ...(isEmergencyOnly ? { subStatus: { in: ['emergency_admin_dispatch', 'emergency_dispatched'] } } : {}),
+        ...(activeCityFilter
+          ? {
+              OR: [
+                { city: { contains: activeCityFilter, mode: 'insensitive' } },
+                { city: { equals: 'Local City', mode: 'insensitive' } },
+                { city: { equals: 'Detected Area', mode: 'insensitive' } },
+              ],
+            }
+          : {}),
+      },
+      include: {
+        service: true,
+        category: true,
+        customer: { select: { id: true, fullName: true, phone: true, email: true, city: true } },
+        assignedWorker: {
+          include: { user: { select: { id: true, fullName: true, phone: true } } },
+        },
+        payments: true,
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 100,
+    });
+
+    res.json({ bookings: bookings.map(withEmergencyMeta) });
+  })
+);
+
+managerRouter.get(
+  '/bookings/:id',
+  asyncHandler(async (req, res) => {
+    const bundle = await getBookingDispatchBundle(String(req.params.id));
+    res.json(bundle);
+  })
+);
+
+managerRouter.post(
+  '/bookings/:id/dispatch-worker',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      workerProfileId: z.string().uuid(),
+      forceAssign: z.boolean().optional(),
+      note: z.string().trim().max(300).optional(),
+    });
+    const data = schema.parse(req.body);
+    const updated = await adminDispatchEmergencyWorker({
+      adminId: req.auth!.userId,
+      bookingId: String(req.params.id),
+      workerProfileId: data.workerProfileId,
+      forceAssign: data.forceAssign,
+      adminNote: data.note,
+    });
+    res.json({ booking: updated });
+  })
+);
+
+managerRouter.post(
+  '/notifications/read-all',
+  asyncHandler(async (req, res) => {
+    await prisma.notification.updateMany({
+      where: { userId: req.auth!.userId, isRead: false },
+      data: { isRead: true, readAt: new Date() },
+    });
+    res.json({ ok: true });
+  })
+);
+
+// ── Customer Service & Subscription-Wise Activity Ledger ──────────────────
+managerRouter.get(
+  '/activity',
+  asyncHandler(async (req, res) => {
+    const { activeCityFilter } = await getManagerCityScope(req);
+    const result = await getActivityLedger({
+      activeCityFilter,
+      fromDate: typeof req.query.fromDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.fromDate) ? new Date(`${req.query.fromDate}T00:00:00.000Z`) : undefined,
+      toDate: typeof req.query.toDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.toDate) ? new Date(`${req.query.toDate}T23:59:59.999Z`) : undefined,
+      categorySlug: typeof req.query.categorySlug === 'string' && req.query.categorySlug && req.query.categorySlug !== 'ALL' ? req.query.categorySlug : undefined,
+      subscriptionTier: typeof req.query.subscriptionTier === 'string' && req.query.subscriptionTier && req.query.subscriptionTier !== 'ALL' ? req.query.subscriptionTier.toUpperCase() : undefined,
+      status: typeof req.query.status === 'string' && req.query.status && req.query.status !== 'ALL' ? req.query.status : undefined,
+      paymentMethod: typeof req.query.paymentMethod === 'string' && req.query.paymentMethod && req.query.paymentMethod !== 'ALL' ? req.query.paymentMethod : undefined,
+      bookingMode: typeof req.query.bookingMode === 'string' && req.query.bookingMode && req.query.bookingMode !== 'ALL' ? req.query.bookingMode : undefined,
+      search: typeof req.query.search === 'string' ? req.query.search.trim() : '',
+    });
+    res.json(result);
   })
 );

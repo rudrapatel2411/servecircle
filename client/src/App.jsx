@@ -77,6 +77,7 @@ import WorkerEarnings from './pages/worker/WorkerEarnings';
 import WorkerTraining from './pages/worker/WorkerTraining';
 import WorkerProfile from './pages/worker/WorkerProfile';
 import BecomeAProHub from './pages/worker/BecomeAProHub';
+import WorkerEmergency from './pages/worker/WorkerEmergency';
 import WorkerRelocation from './pages/worker/WorkerRelocation';
 import WorkerTravel from './pages/worker/WorkerTravel';
 import WorkerFood from './pages/worker/WorkerFood';
@@ -100,6 +101,9 @@ import ManagerDashboard from './pages/manager/ManagerDashboard';
 import ManagerAssessments from './pages/manager/ManagerAssessments';
 import ManagerTraining from './pages/manager/ManagerTraining';
 import ManagerB2BHub from './pages/manager/ManagerB2BHub';
+import ManagerEmergency from './pages/manager/ManagerEmergency';
+import ManagerNotifications from './pages/manager/ManagerNotifications';
+import ManagerActivity from './pages/manager/ManagerActivity';
 
 /* B2B (Admin - Multi-Client View) */
 import B2BDashboard from './pages/b2b/B2BDashboard';
@@ -202,6 +206,7 @@ function App() {
         <Route path="/worker" element={<DashboardLayout panel="worker" />}>
           <Route index element={<WorkerDashboard />} />
           <Route path="jobs" element={<WorkerJobs />} />
+          <Route path="emergency" element={<WorkerEmergency />} />
           <Route path="travel-commute" element={<WorkerTravel />} />
           <Route path="travel" element={<WorkerTravel />} />
           <Route path="food-kitchen" element={<WorkerFood />} />
@@ -221,6 +226,8 @@ function App() {
         <Route path="/admin" element={<DashboardLayout panel="admin" />}>
           <Route index element={<AdminDashboard />} />
           <Route path="bookings" element={<AdminBookings />} />
+          <Route path="activity" element={<ManagerActivity mode="admin" />} />
+          <Route path="emergency" element={<ManagerEmergency mode="admin" />} />
           <Route path="managers" element={<AdminManagers />} />
           <Route path="analytics" element={<AdminAnalytics />} />
           <Route path="coupons" element={<AdminCoupons />} />
@@ -232,10 +239,14 @@ function App() {
         {/* Manager Portal (City-Scoped Assessments, Training, Complaints, Coupons & B2B) */}
         <Route path="/manager" element={<DashboardLayout panel="manager" />}>
           <Route index element={<ManagerDashboard />} />
+          <Route path="bookings" element={<AdminBookings mode="manager" />} />
           <Route path="workers" element={<ManagerAssessments />} />
           <Route path="training" element={<ManagerTraining />} />
+          <Route path="emergency" element={<ManagerEmergency />} />
           <Route path="complaints" element={<AdminComplaints mode="manager" />} />
           <Route path="coupons" element={<AdminCoupons mode="manager" />} />
+          <Route path="notifications" element={<ManagerNotifications />} />
+          <Route path="activity" element={<ManagerActivity />} />
           <Route path="b2b" element={<ManagerB2BHub />} />
           <Route path="b2b/contracts" element={<ManagerB2BHub initialTab="contracts" />} />
           <Route path="b2b/locations" element={<ManagerB2BHub initialTab="locations" />} />

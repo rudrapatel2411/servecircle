@@ -92,7 +92,6 @@ export default function WorkerFastPopupOverlay() {
 
   const showNotice = (msg) => {
     setFeedback(msg);
-    setTimeout(() => setFeedback(''), 4500);
   };
 
   const triggerUrgentFeedback = async (reqItem) => {
@@ -102,13 +101,6 @@ export default function WorkerFastPopupOverlay() {
       setAudioBlocked(true);
     }
     triggerAlertVibration(isAdvance ? 'NORMAL' : 'URGENT');
-    showBrowserNotification(
-      isAdvance
-        ? `Scheduled ADVANCE Job: ${reqItem.serviceName}`
-        : `New FAST Job: ${reqItem.serviceName}`,
-      `${reqItem.approxLocation || ''}${reqItem.scheduledStartAt ? ` · ${new Date(reqItem.scheduledStartAt).toLocaleString('en-IN')}` : ''} · Est. ₹${reqItem.estimatedEarning || ''}`,
-      () => navigate(isAdvance ? '/worker/jobs?tab=requests' : '/worker/jobs')
-    );
   };
 
   // Sync valid pending requests (FAST + ADVANCE) + active booking flag initially & via Socket.IO
@@ -209,13 +201,8 @@ export default function WorkerFastPopupOverlay() {
       if (!payload?.bookingId) return;
       playAlertSound('URGENT');
       triggerAlertVibration('URGENT');
-      showBrowserNotification(
-        `🚨 Admin Emergency Dispatch: ${payload.serviceName || 'Urgent Job'}`,
-        `${payload.customerName || 'Customer'} (${payload.address || ''})`,
-        () => navigate('/worker/jobs')
-      );
       showNotice(
-        `🚨 Admin Dispatched ${payload.serviceName || 'Emergency Job'} (${payload.bookingCode || ''}) — Open Active Jobs!`
+        `🚨 Emergency Dispatch: ${payload.serviceName || 'Urgent Job'} (${payload.bookingCode || ''}) — Open Emergency Jobs!`
       );
       syncBundle();
       window.dispatchEvent(new CustomEvent('servecircle:worker-job-updated'));

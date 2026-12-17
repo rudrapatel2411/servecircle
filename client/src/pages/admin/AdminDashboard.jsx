@@ -147,7 +147,7 @@ const AdminDashboard = () => {
                   </div>
                 </div>
                 <Link
-                  to={`/admin/bookings?bookingId=${encodeURIComponent(em.id)}`}
+                  to={`/admin/emergency?bookingId=${encodeURIComponent(em.id)}`}
                   className="pb sos sz-s"
                   style={{ whiteSpace: 'nowrap', textDecoration: 'none' }}
                 >

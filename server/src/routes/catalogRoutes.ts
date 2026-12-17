@@ -2,15 +2,15 @@ import { Router } from 'express';
 import jwt from 'jsonwebtoken';
 import { UserRole } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
+import { TtlCache } from '../lib/ttlCache.js';
 import { asyncHandler, AppError } from '../lib/errors.js';
 import { env } from '../config/env.js';
-import { TtlCache } from '../lib/ttlCache.js';
 import { getValidatedAuthSession } from '../middleware/auth.js';
 import { evaluateServiceEligibility } from '../services/subscriptionService.js';
 
 export const catalogRouter = Router();
-const catalogCache = new TtlCache<unknown>(80);
-const CATALOG_TTL_MS = 60_000;
+const catalogCache = new TtlCache<unknown>(100);
+const CATALOG_TTL_MS = 5 * 60_000;
 
 async function getOptionalUserId(reqHeader?: string): Promise<string | null> {
   if (!reqHeader || !reqHeader.startsWith('Bearer ')) return null;
@@ -77,7 +77,7 @@ catalogRouter.get(
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     const cacheKey = `services:${categorySlug || ''}:${search.toLowerCase()}`;
 
-    const services = await catalogCache.getOrSet(cacheKey, CATALOG_TTL_MS, () =>
+    const loadServices = () =>
       prisma.serviceCatalogItem.findMany({
         where: {
           isActive: true,
@@ -97,8 +97,11 @@ catalogRouter.get(
           requiredSkill: { select: { id: true, slug: true, name: true } },
         },
         orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }],
-      })
-    );
+      });
+
+    const services = search
+      ? await loadServices()
+      : await catalogCache.getOrSet(`services:${categorySlug || 'all'}`, CATALOG_TTL_MS, loadServices);
 
     res.json({ services, count: services.length });
   })

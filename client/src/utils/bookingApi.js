@@ -228,6 +228,26 @@ export async function dispatchWorkerToBooking(bookingId, payload) {
   });
 }
 
+export async function fetchManagerBookings(params = {}) {
+  const qs = new URLSearchParams();
+  if (params.status) qs.set('status', params.status);
+  if (params.bookingMode) qs.set('bookingMode', params.bookingMode);
+  if (params.isEmergency) qs.set('isEmergency', 'true');
+  const data = await requestApi(`/api/manager/bookings?${qs.toString()}`);
+  return data.bookings || [];
+}
+
+export async function fetchManagerBookingDetail(bookingId) {
+  return requestApi(`/api/manager/bookings/${encodeURIComponent(bookingId)}`);
+}
+
+export async function dispatchWorkerToManagerBooking(bookingId, payload) {
+  return requestApi(`/api/manager/bookings/${encodeURIComponent(bookingId)}/dispatch-worker`, {
+    method: 'POST',
+    body: payload,
+  });
+}
+
 export async function fetchAdminCatalogConfig() {
   return requestApi('/api/admin/catalog-config');
 }

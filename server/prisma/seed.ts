@@ -679,14 +679,13 @@ async function main() {
   });
 
   const portalCustomers = [
-    { fullName: 'Rahul Shah', email: 'rahul.shah@gmail.com', phone: '9876501001', balance: 2450, points: 320 },
-    { fullName: 'Priya Patel', email: 'priya.patel@gmail.com', phone: '9876501002', balance: 1800, points: 210 },
-    { fullName: 'Amit Mehta', email: 'amit.mehta@gmail.com', phone: '9876501003', balance: 3200, points: 450 },
-    { fullName: 'Neha Desai', email: 'neha.desai@gmail.com', phone: '9876501004', balance: 950, points: 120 },
-    { fullName: 'Krunal Joshi', email: 'krunal.joshi@gmail.com', phone: '9876501005', balance: 4100, points: 620 },
+    { fullName: 'Rahul Shah', email: 'rahul.shah@gmail.com', phone: '9876501001', balance: 2450, points: 320, tier: SubscriptionTier.ULTRA },
+    { fullName: 'Priya Patel', email: 'priya.patel@gmail.com', phone: '9876501002', balance: 1800, points: 210, tier: SubscriptionTier.PRO },
+    { fullName: 'Amit Mehta', email: 'amit.mehta@gmail.com', phone: '9876501003', balance: 3200, points: 450, tier: SubscriptionTier.PLUS },
+    { fullName: 'Neha Desai', email: 'neha.desai@gmail.com', phone: '9876501004', balance: 950, points: 120, tier: SubscriptionTier.FREE },
+    { fullName: 'Krunal Joshi', email: 'krunal.joshi@gmail.com', phone: '9876501005', balance: 4100, points: 620, tier: SubscriptionTier.ULTRA },
   ];
 
-  const freePlanForPortal = plans.get(SubscriptionTier.FREE);
   for (const cust of portalCustomers) {
     const savedCust = await prisma.user.upsert({
       where: { email: cust.email },
@@ -721,7 +720,8 @@ async function main() {
         },
       });
     }
-    if (freePlanForPortal) {
+    const targetPlan = plans.get(cust.tier) || plans.get(SubscriptionTier.FREE);
+    if (targetPlan) {
       const existingSub = await prisma.customerSubscription.findFirst({
         where: { userId: savedCust.id, status: SubscriptionStatus.ACTIVE },
       });
@@ -729,7 +729,7 @@ async function main() {
         await prisma.customerSubscription.create({
           data: {
             userId: savedCust.id,
-            planId: freePlanForPortal.id,
+            planId: targetPlan.id,
             status: SubscriptionStatus.ACTIVE,
             expiresAt: new Date(Date.now() + 3650 * 24 * 60 * 60 * 1000),
             isDemo: true,

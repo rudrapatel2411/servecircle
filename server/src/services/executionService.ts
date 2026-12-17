@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import {
+  AccountStatus,
   BookingMode,
   BookingPaymentStatus,
   BookingStatus,
@@ -894,15 +895,7 @@ export async function completeBookingExecution(params: {
     }
 
     const wfCfg = (booking.service.workflowConfig as { requiresBeforePhoto?: boolean; requiresAfterPhoto?: boolean } | null) || {};
-    if (wfCfg.requiresBeforePhoto || wfCfg.requiresAfterPhoto) {
-      const proofs = await tx.bookingProof.findMany({ where: { bookingId: booking.id } });
-      if (wfCfg.requiresBeforePhoto && !proofs.some((p) => p.stage === 'BEFORE_SERVICE')) {
-        throw new AppError(400, 'Before-service photo proof is required by this service workflow before completion.', 'BEFORE_PHOTO_REQUIRED');
-      }
-      if (wfCfg.requiresAfterPhoto && !proofs.some((p) => p.stage === 'AFTER_SERVICE')) {
-        throw new AppError(400, 'After-service photo proof is required by this service workflow before completion.', 'AFTER_PHOTO_REQUIRED');
-      }
-    }
+    // Photo proofs (BEFORE_SERVICE / AFTER_SERVICE) are optional and never block completion.
 
     const mergedState = {
       ...((booking.workflowState as Record<string, unknown>) || {}),
@@ -940,6 +933,57 @@ export async function completeBookingExecution(params: {
         completedBookingsCount: { increment: 1 },
       },
     });
+
+    // Auto-promote JUNIOR -> SENIOR once 10 services are completed on this skill
+    const juniorSkill = await tx.workerApprovedSkill.findFirst({
+      where: {
+        workerProfileId: profile.id,
+        skillId: booking.requiredSkillId,
+        currentLevel: 'JUNIOR',
+      },
+      include: { skill: { select: { name: true } } },
+    });
+    if (juniorSkill) {
+      const updatedSkill = await tx.workerApprovedSkill.update({
+        where: { id: juniorSkill.id },
+        data: { supervisedJobsCompleted: { increment: 1 } },
+      });
+      if (updatedSkill.supervisedJobsCompleted >= 10) {
+        await tx.workerApprovedSkill.update({
+          where: { id: juniorSkill.id },
+          data: { currentLevel: 'SENIOR' },
+        });
+        await tx.workerLevelHistory.create({
+          data: {
+            workerProfileId: profile.id,
+            skillId: booking.requiredSkillId,
+            previousLevel: 'JUNIOR',
+            newLevel: 'SENIOR',
+            changedById: params.workerUserId,
+            reason: `Auto-promoted to SENIOR after completing ${updatedSkill.supervisedJobsCompleted} services`,
+          },
+        });
+        await enqueueNotificationOutbox(
+          {
+            userId: profile.userId,
+            bookingId: booking.id,
+            eventType: 'notification:new',
+            room: `user:${profile.userId}`,
+            priority: NotificationPriority.HIGH,
+            title: `🎉 Promoted to Senior: ${juniorSkill.skill.name}!`,
+            message: `You completed 10 services in ${juniorSkill.skill.name} and are now promoted to Senior Worker (eligible for PLUS/PRO/ULTRA bookings).`,
+            actionUrl: '/worker/profile',
+            payload: {
+              skillId: booking.requiredSkillId,
+              newLevel: 'SENIOR',
+              supervisedJobsCompleted: updatedSkill.supervisedJobsCompleted,
+            },
+            dedupeKey: `auto_senior:${profile.id}:${booking.requiredSkillId}`,
+          },
+          tx
+        );
+      }
+    }
 
     await tx.bookingStatusHistory.create({
       data: {
@@ -1059,6 +1103,102 @@ export async function completeBookingExecution(params: {
             message: custMsg,
           },
           dedupeKey: `completed:${booking.id}`,
+        },
+        tx
+      );
+    }
+
+    // Notify both Admin and matching-city Managers that the service is completed
+    const staffRecipients = await tx.user.findMany({
+      where: {
+        accountStatus: AccountStatus.ACTIVE,
+        OR: [
+          { role: UserRole.ADMIN },
+          {
+            role: UserRole.MANAGER,
+            ...(booking.city
+              ? {
+                  OR: [
+                    { city: null },
+                    { city: '' },
+                    { city: { contains: booking.city, mode: 'insensitive' } },
+                  ],
+                }
+              : {}),
+          },
+        ],
+      },
+      select: { id: true, role: true },
+    });
+
+    const staffTitle = `✅ Service Completed: ${booking.bookingCode}`;
+    const staffMsg = `${profile.user.fullName} completed ${booking.service.name} for ${booking.city || 'customer'}.`;
+    if (staffRecipients.length > 0) {
+      await tx.notification.createMany({
+        data: staffRecipients.map((s) => ({
+          userId: s.id,
+          bookingId: booking.id,
+          type: 'SERVICE_COMPLETED',
+          title: staffTitle,
+          message: staffMsg,
+          actionUrl: s.role === UserRole.MANAGER ? '/manager/bookings' : '/admin/bookings',
+          metadata: {
+            bookingId: booking.id,
+            bookingCode: booking.bookingCode,
+            serviceName: booking.service.name,
+            workerName: profile.user.fullName,
+            status: nextStatus,
+          } as Prisma.InputJsonValue,
+        })),
+      });
+    }
+
+    const firstAdmin = staffRecipients.find((s) => s.role === UserRole.ADMIN);
+    const firstManager = staffRecipients.find((s) => s.role === UserRole.MANAGER);
+    if (firstAdmin) {
+      await enqueueNotificationOutbox(
+        {
+          userId: firstAdmin.id,
+          bookingId: booking.id,
+          eventType: 'notification:new',
+          room: 'admin:ops',
+          priority: NotificationPriority.NORMAL,
+          title: staffTitle,
+          message: staffMsg,
+          actionUrl: '/admin/bookings',
+          payload: {
+            bookingId: booking.id,
+            bookingCode: booking.bookingCode,
+            title: staffTitle,
+            message: staffMsg,
+            status: nextStatus,
+          },
+          dedupeKey: `service_completed_admin:${booking.id}`,
+          persistInApp: false,
+        },
+        tx
+      );
+    }
+    if (firstManager) {
+      await enqueueNotificationOutbox(
+        {
+          userId: firstManager.id,
+          bookingId: booking.id,
+          eventType: 'notification:new',
+          room: 'manager:ops',
+          priority: NotificationPriority.NORMAL,
+          title: staffTitle,
+          message: staffMsg,
+          actionUrl: '/manager/bookings',
+          payload: {
+            bookingId: booking.id,
+            bookingCode: booking.bookingCode,
+            title: staffTitle,
+            message: staffMsg,
+            status: nextStatus,
+          },
+          dedupeKey: `service_completed_manager:${booking.id}`,
+          persistInApp: false,
         },
         tx
       );

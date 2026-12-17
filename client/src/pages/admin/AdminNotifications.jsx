@@ -31,6 +31,7 @@ const audienceLabels = {
  all: 'All Users',
  customers: 'Customers',
  workers: 'Workers',
+ managers: 'Managers',
  b2b: 'B2B Partners',
 };
 
@@ -63,20 +64,18 @@ const AdminNotifications = () => {
     if (!form.title || !form.message) return;
     setSending(true);
     try {
-      const audienceMap = { all: 'ALL', customers: 'CUSTOMERS', workers: 'WORKERS', b2b: 'B2B' };
-      const priorityMap = { alert: 'URGENT', promotion: 'HIGH', broadcast: 'NORMAL', system: 'HIGH' };
       const res = await broadcastAdminNotification({
-        title: form.title,
-        message: form.message,
-        audience: audienceMap[form.audience] || 'ALL',
-        priority: priorityMap[form.type] || 'NORMAL',
+        title: form.title.trim(),
+        message: form.message.trim(),
+        type: form.type,
+        audience: form.audience,
       });
       const newNotif = {
         _id: `notif_${Date.now()}`,
         ...form,
         audience: form.audience,
         date: new Date().toLocaleString('en-IN', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }),
-        reads: res.recipientsCount || 0,
+        reads: res.sentCount ?? res.recipientsCount ?? 0,
       };
       setNotifications((p) => [newNotif, ...p]);
       setShowForm(false);
@@ -208,6 +207,7 @@ const AdminNotifications = () => {
  <option value="all">All Users</option>
  <option value="customers">Customers Only</option>
  <option value="workers">Workers Only</option>
+ <option value="managers">Managers Only</option>
  <option value="b2b">B2B Partners</option>
  </select>
  </div>

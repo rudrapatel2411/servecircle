@@ -88,7 +88,6 @@ export function errorHandler(err: unknown, _req: Request, res: Response, _next: 
       code: 'PAYLOAD_TOO_LARGE',
     });
   }
-
   console.error('[ServerError]', err);
   return res.status(500).json({
     error: 'Internal server error',

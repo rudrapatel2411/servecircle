@@ -9,6 +9,8 @@ import {
   NotificationPriority,
   Prisma,
   SkillApprovalStatus,
+  SubscriptionTier,
+  UserRole,
   WorkerLevel,
   WorkerRequestStatus,
 } from '@prisma/client';
@@ -26,6 +28,14 @@ function generateBookingCode(): string {
   const yr = new Date().getFullYear();
   const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
   return `SC-BK-${yr}-${suffix}`;
+}
+
+function getTargetWorkerLevelFromSnapshot(subscriptionSnapshot: unknown): WorkerLevel {
+  const planCode =
+    subscriptionSnapshot && typeof subscriptionSnapshot === 'object'
+      ? (subscriptionSnapshot as Record<string, unknown>).planCode
+      : undefined;
+  return planCode === SubscriptionTier.FREE ? WorkerLevel.JUNIOR : WorkerLevel.SENIOR;
 }
 
 export interface CreateBookingInput {
@@ -161,8 +171,11 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
       scheduledStart.getTime() + evaluation.service.estimatedDurationMin * 60 * 1000
     );
 
+    const targetWorkerLevel =
+      evaluation.entitlement.planCode === SubscriptionTier.FREE ? WorkerLevel.JUNIOR : WorkerLevel.SENIOR;
     const eligibleAdvance = await findEligibleAdvanceWorkers({
       requiredSkillId: evaluation.service.requiredSkillId,
+      requiredLevel: targetWorkerLevel,
       city: input.city,
       scheduledStartAt: scheduledStart,
       scheduledEndAt: scheduledEnd,
@@ -188,11 +201,35 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
 
   const adminsForEmergency = isEmergency
     ? await prisma.user.findMany({
-        where: { role: 'ADMIN' },
+        where: { role: UserRole.ADMIN },
         select: { id: true },
         take: 5,
       })
     : [];
+  let managersForEmergency = isEmergency
+    ? await prisma.user.findMany({
+        where: {
+          role: UserRole.MANAGER,
+          accountStatus: AccountStatus.ACTIVE,
+          ...(input.city
+            ? {
+                OR: [
+                  { city: null },
+                  { city: '' },
+                  { city: { contains: input.city, mode: 'insensitive' } },
+                ],
+              }
+            : {}),
+        },
+        select: { id: true },
+      })
+    : [];
+  if (isEmergency && managersForEmergency.length === 0) {
+    managersForEmergency = await prisma.user.findMany({
+      where: { role: UserRole.MANAGER, accountStatus: AccountStatus.ACTIVE },
+      select: { id: true },
+    });
+  }
 
   const customerUser = await prisma.user.findUnique({
     where: { id: customerId },
@@ -312,6 +349,18 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
 
     if (isEmergency) {
       const targetAdminUserId = adminsForEmergency[0]?.id ?? customerId;
+      const emergencyPayload = {
+        bookingId: booking.id,
+        bookingCode: booking.bookingCode,
+        serviceId: booking.serviceId,
+        serviceName: booking.service.name,
+        emergencyScenario: input.emergencyScenario || booking.service.name,
+        city: booking.city,
+        address: booking.address,
+        latitude: booking.latitude,
+        longitude: booking.longitude,
+        isEmergency: true,
+      };
       await enqueueNotificationOutbox(
         {
           userId: targetAdminUserId,
@@ -322,23 +371,44 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
           title: `🚨 EMERGENCY DISPATCH: ${input.emergencyScenario || booking.service.name}`,
           message: `${booking.bookingCode} · ${booking.city} (${booking.address}) — Assign nearest specialist now!`,
           actionUrl: '/admin/bookings',
-          payload: {
-            bookingId: booking.id,
-            bookingCode: booking.bookingCode,
-            serviceId: booking.serviceId,
-            serviceName: booking.service.name,
-            emergencyScenario: input.emergencyScenario || booking.service.name,
-            city: booking.city,
-            address: booking.address,
-            latitude: booking.latitude,
-            longitude: booking.longitude,
-            isEmergency: true,
-          },
+          payload: emergencyPayload,
           dedupeKey: `emergency_admin:${booking.id}`,
           persistInApp: adminsForEmergency.length > 0,
         },
         tx
       );
+
+      // Also notify matching-city Managers via manager:ops + per-manager DB Notification
+      const targetManagerUserId = managersForEmergency[0]?.id ?? targetAdminUserId;
+      await enqueueNotificationOutbox(
+        {
+          userId: targetManagerUserId,
+          bookingId: booking.id,
+          eventType: 'booking:emergency_request',
+          room: 'manager:ops',
+          priority: NotificationPriority.HIGH,
+          title: `🚨 EMERGENCY DISPATCH: ${input.emergencyScenario || booking.service.name}`,
+          message: `${booking.bookingCode} · ${booking.city} (${booking.address}) — Call & dispatch a related worker!`,
+          actionUrl: '/manager/emergency',
+          payload: emergencyPayload,
+          dedupeKey: `emergency_manager:${booking.id}`,
+          persistInApp: false,
+        },
+        tx
+      );
+
+      if (managersForEmergency.length > 0) {
+        await tx.notification.createMany({
+          data: managersForEmergency.map((m) => ({
+            userId: m.id,
+            type: 'EMERGENCY_DISPATCH_REQUEST',
+            title: `🚨 EMERGENCY: ${input.emergencyScenario || booking.service.name}`,
+            message: `${booking.bookingCode} · ${booking.city} (${booking.address}) — Call & send nearest worker!`,
+            actionUrl: `/manager/emergency?bookingId=${encodeURIComponent(booking.id)}`,
+            metadata: emergencyPayload as any,
+          })),
+        });
+      }
       return { booking, matchingSessionId: null };
     }
 
@@ -518,9 +588,11 @@ export async function acceptFastBookingRequest(workerUserId: string, bookingId: 
     }
 
     // Revalidate worker eligibility inside acceptance transaction
+    const requiredLevel = getTargetWorkerLevelFromSnapshot(booking.subscriptionSnapshot);
     const check = evaluateWorkerFastEligibility({
       worker,
       requiredSkillId: booking.requiredSkillId,
+      requiredLevel,
       targetLat: booking.latitude,
       targetLng: booking.longitude,
       maxRadiusKm: 15,
@@ -813,10 +885,11 @@ export async function respondAdvanceBookingRequest(params: {
       return b;
     }
 
-    // ACCEPT path: verify Senior skill & check schedule conflict inside TX
-    const hasSeniorSkill = worker.approvedSkills.some((s) => s.currentLevel === WorkerLevel.SENIOR);
-    if (!hasSeniorSkill || worker.user.accountStatus !== AccountStatus.ACTIVE || !worker.isApprovedWorker) {
-      throw new AppError(403, 'You are not approved at Senior level for this skill', 'WORKER_NOT_ELIGIBLE');
+    // ACCEPT path: verify required skill level for plan & check schedule conflict inside TX
+    const requiredLevel = getTargetWorkerLevelFromSnapshot(booking.subscriptionSnapshot);
+    const hasRequiredSkill = worker.approvedSkills.some((s) => s.currentLevel === requiredLevel);
+    if (!hasRequiredSkill || worker.user.accountStatus !== AccountStatus.ACTIVE || !worker.isApprovedWorker) {
+      throw new AppError(403, `You are not approved at ${requiredLevel} level for this skill`, 'WORKER_NOT_ELIGIBLE');
     }
 
     if (booking.scheduledStartAt && booking.scheduledEndAt) {
@@ -940,9 +1013,11 @@ export async function reassignOrRescheduleAdvanceBooking(params: {
     });
     const excludeSet = new Set(previouslyAsked.map((p) => p.workerProfileId));
 
+    const reassignPlanCode = String((booking.subscriptionSnapshot as any)?.planCode || 'FREE').toUpperCase();
     const candidates = await findEligibleAdvanceWorkers(
       {
         requiredSkillId: booking.requiredSkillId,
+        requiredLevel: reassignPlanCode === 'FREE' ? WorkerLevel.JUNIOR : WorkerLevel.SENIOR,
         city: booking.city,
         scheduledStartAt: start,
         scheduledEndAt: end,
@@ -1472,6 +1547,33 @@ export async function adminDispatchEmergencyWorker(params: {
       booking.subStatus === 'emergency_dispatched' ||
       Boolean(prevWf.isEmergency);
 
+    const existingActiveFast = await tx.booking.findFirst({
+      where: {
+        id: { not: booking.id },
+        assignedWorkerId: worker.id,
+        bookingMode: BookingMode.FAST,
+        status: {
+          in: [
+            BookingStatus.ACCEPTED,
+            BookingStatus.CONFIRMED,
+            BookingStatus.EN_ROUTE,
+            BookingStatus.ARRIVED,
+            BookingStatus.OTP_VERIFIED,
+            BookingStatus.IN_PROGRESS,
+          ],
+        },
+      },
+      select: { id: true },
+    });
+
+    if (existingActiveFast && !params.forceAssign) {
+      throw new AppError(
+        409,
+        `${worker.user.fullName} is currently occupied on another active job. Enable Force Dispatch if urgent.`,
+        'WORKER_OCCUPIED'
+      );
+    }
+
     await tx.workerProfile.update({
       where: { id: worker.id },
       data: {
@@ -1484,6 +1586,7 @@ export async function adminDispatchEmergencyWorker(params: {
       where: { id: booking.id },
       data: {
         assignedWorkerId: worker.id,
+        ...(existingActiveFast && params.forceAssign ? { bookingMode: BookingMode.ADVANCE } : {}),
         status: BookingStatus.ACCEPTED,
         subStatus: isEmergency ? 'emergency_dispatched' : 'admin_dispatched',
         assignedAt: now,
@@ -1583,8 +1686,8 @@ export async function adminDispatchEmergencyWorker(params: {
         room: `worker:${worker.id}`,
         priority: NotificationPriority.HIGH,
         title: `${isEmergency ? '🚨 EMERGENCY' : '⚡ ADMIN'} DISPATCH: ${booking.service.name}`,
-        message: `Admin sent you to ${booking.customer.fullName} (${booking.address}). Phone: ${booking.customer.phone}. Start Journey now!`,
-        actionUrl: '/worker/jobs',
+        message: `Dispatched to ${booking.customer.fullName} (${booking.address}). Phone: ${booking.customer.phone}. Start Journey now!`,
+        actionUrl: isEmergency ? '/worker/emergency' : '/worker/jobs',
         payload: {
           bookingId: booking.id,
           bookingCode: booking.bookingCode,
@@ -1672,4 +1775,397 @@ export async function adminDispatchEmergencyWorker(params: {
   }
 
   return updated;
+}
+
+export function withEmergencyMeta<T extends { subStatus?: string | null; workflowState?: unknown }>(b: T) {
+  const wf = (b.workflowState as Record<string, unknown> | null) || {};
+  const isEmergency =
+    b.subStatus === 'emergency_admin_dispatch' ||
+    b.subStatus === 'emergency_dispatched' ||
+    Boolean(wf.isEmergency);
+  return {
+    ...b,
+    isEmergency,
+    emergencyScenario: typeof wf.emergencyScenario === 'string' ? wf.emergencyScenario : null,
+  };
+}
+
+export async function getBookingDispatchBundle(bookingId: string) {
+  const booking = await prisma.booking.findUnique({
+    where: { id: bookingId },
+    include: {
+      service: true,
+      category: true,
+      requiredSkill: true,
+      customer: { select: { id: true, fullName: true, email: true, phone: true, city: true } },
+      assignedWorker: {
+        include: {
+          user: { select: { id: true, fullName: true, email: true, phone: true } },
+          approvedSkills: { include: { skill: true } },
+        },
+      },
+      matchingSession: true,
+      workerRequests: {
+        include: {
+          workerProfile: {
+            include: { user: { select: { id: true, fullName: true, phone: true } } },
+          },
+        },
+        orderBy: { notifiedAt: 'asc' },
+      },
+      statusHistory: { orderBy: { createdAt: 'asc' } },
+      quotations: { orderBy: { version: 'desc' } },
+      proofs: { orderBy: { createdAt: 'asc' } },
+      payments: { orderBy: { createdAt: 'desc' } },
+      earningLedger: true,
+      review: true,
+      cancellation: true,
+      complaints: true,
+      otpRecord: {
+        select: {
+          attempts: true,
+          maxAttempts: true,
+          expiresAt: true,
+          verifiedAt: true,
+          lockedUntil: true,
+        },
+      },
+    },
+  });
+  if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
+
+  const matchingCfg = await getMatchingConfig();
+  const now = new Date();
+  const bookingPlanCode = String((booking.subscriptionSnapshot as any)?.planCode || 'FREE').toUpperCase();
+  const targetWorkerLevel = bookingPlanCode === 'FREE' ? WorkerLevel.JUNIOR : WorkerLevel.SENIOR;
+
+  const allWorkers = await prisma.workerProfile.findMany({
+    where: {
+      OR: [
+        ...(booking.assignedWorkerId ? [{ id: booking.assignedWorkerId }] : []),
+        {
+          approvedSkills: {
+            some: {
+              approvalStatus: SkillApprovalStatus.ACTIVE,
+              currentLevel: { in: [WorkerLevel.JUNIOR, WorkerLevel.SENIOR] },
+            },
+          },
+        },
+      ],
+    },
+    include: {
+      user: { select: { id: true, fullName: true, phone: true, email: true, accountStatus: true } },
+      approvedSkills: {
+        include: { skill: { include: { category: { select: { id: true, name: true } } } } },
+      },
+    },
+    take: 500,
+  });
+
+  const requestByWorkerId = new Map(booking.workerRequests.map((r) => [r.workerProfileId, r]));
+  const workerDiagnostics = allWorkers
+    .map((w) => {
+      const reqRecord = requestByWorkerId.get(w.id);
+      const evalRes = evaluateWorkerFastEligibility({
+        worker: w,
+        requiredSkillId: booking.requiredSkillId,
+        requiredLevel: targetWorkerLevel,
+        targetLat: booking.latitude,
+        targetLng: booking.longitude,
+        maxRadiusKm: 15,
+        now,
+        requireLiveSocket: matchingCfg.requireLiveSocket !== false,
+      });
+      const exactSkill = w.approvedSkills.find(
+        (s) => s.skillId === booking.requiredSkillId && s.approvalStatus === SkillApprovalStatus.ACTIVE
+      );
+      const categorySkill = w.approvedSkills.find(
+        (s) => s.skill?.categoryId === booking.categoryId && s.approvalStatus === SkillApprovalStatus.ACTIVE
+      );
+      const rawDistKm =
+        evalRes.distanceKm ??
+        (w.latitude != null && w.longitude != null
+          ? haversineDistanceKm(w.latitude, w.longitude, booking.latitude, booking.longitude)
+          : null);
+      const etaMin = rawDistKm != null ? Math.max(2, Math.round((rawDistKm / 24) * 60)) : null;
+
+      return {
+        workerProfileId: w.id,
+        userId: w.user.id,
+        workerCode: w.workerCode,
+        fullName: w.user.fullName,
+        phone: w.user.phone,
+        email: w.user.email,
+        city: w.city,
+        accountStatus: w.user.accountStatus,
+        dutyStatus: w.dutyStatus,
+        isReadyToGo: w.isReadyToGo,
+        isOccupied: w.isOccupied,
+        activeFastBookingId: w.activeFastBookingId,
+        socketConnected: w.socketConnected,
+        locationPermissionState: w.locationPermissionState,
+        locationUpdatedAt: w.locationUpdatedAt,
+        latitude: w.latitude,
+        longitude: w.longitude,
+        etaMin,
+        ratingAvg: w.ratingAvg,
+        completedBookingsCount: w.completedBookingsCount,
+        hasExactSkill: Boolean(exactSkill),
+        hasCategorySkill: Boolean(categorySkill),
+        matchedSkillName: exactSkill?.skill?.name || categorySkill?.skill?.name || null,
+        requestStatus: reqRecord?.status ?? 'NOT_NOTIFIED',
+        distanceKm: rawDistKm,
+        skillLevel: exactSkill?.currentLevel || categorySkill?.currentLevel || evalRes.skillLevel || null,
+        targetWorkerLevel,
+        supervisedJobsCompleted: exactSkill?.supervisedJobsCompleted ?? categorySkill?.supervisedJobsCompleted ?? 0,
+        eligibleNow: evalRes.eligible,
+        eligible: evalRes.eligible,
+        reasons: evalRes.reasons,
+      };
+    })
+    .sort((a, b) => {
+      if (a.hasExactSkill !== b.hasExactSkill) return a.hasExactSkill ? -1 : 1;
+      if (a.hasCategorySkill !== b.hasCategorySkill) return a.hasCategorySkill ? -1 : 1;
+      if (a.isOccupied !== b.isOccupied) return a.isOccupied ? 1 : -1;
+      if (a.dutyStatus === 'online' && b.dutyStatus !== 'online') return -1;
+      if (b.dutyStatus === 'online' && a.dutyStatus !== 'online') return 1;
+      const da = a.distanceKm ?? 9999;
+      const db = b.distanceKm ?? 9999;
+      return da - db;
+    });
+
+  return { booking: withEmergencyMeta(booking), workerDiagnostics };
+}
+
+export async function getActivityLedger(params: {
+  activeCityFilter?: string | null;
+  fromDate?: Date;
+  toDate?: Date;
+  categorySlug?: string;
+  subscriptionTier?: string;
+  status?: string;
+  paymentMethod?: string;
+  bookingMode?: string;
+  search?: string;
+}) {
+  const { activeCityFilter, fromDate, toDate, categorySlug, subscriptionTier, status, paymentMethod, bookingMode, search } = params;
+
+  const where: Prisma.BookingWhereInput = {
+    ...(activeCityFilter
+      ? {
+          OR: [
+            { city: { contains: activeCityFilter, mode: 'insensitive' } },
+            { city: { equals: 'Local City', mode: 'insensitive' } },
+            { city: { equals: 'Detected Area', mode: 'insensitive' } },
+          ],
+        }
+      : {}),
+    ...(fromDate || toDate
+      ? {
+          createdAt: {
+            ...(fromDate ? { gte: fromDate } : {}),
+            ...(toDate ? { lte: toDate } : {}),
+          },
+        }
+      : {}),
+    ...(categorySlug ? { category: { slug: categorySlug } } : {}),
+    ...(status ? { status: status as BookingStatus } : {}),
+    ...(bookingMode === 'EMERGENCY'
+      ? { subStatus: { in: ['emergency_admin_dispatch', 'emergency_dispatched'] } }
+      : bookingMode && bookingMode !== 'ALL'
+      ? { bookingMode: bookingMode as BookingMode }
+      : {}),
+    ...(search
+      ? {
+          OR: [
+            { bookingCode: { contains: search, mode: 'insensitive' } },
+            { service: { name: { contains: search, mode: 'insensitive' } } },
+            { category: { name: { contains: search, mode: 'insensitive' } } },
+            { customer: { fullName: { contains: search, mode: 'insensitive' } } },
+            { customer: { phone: { contains: search, mode: 'insensitive' } } },
+            { customer: { email: { contains: search, mode: 'insensitive' } } },
+            { assignedWorker: { workerCode: { contains: search, mode: 'insensitive' } } },
+            { assignedWorker: { user: { fullName: { contains: search, mode: 'insensitive' } } } },
+          ],
+        }
+      : {}),
+  };
+
+  const [bookings, categories] = await Promise.all([
+    prisma.booking.findMany({
+      where,
+      include: {
+        service: { select: { id: true, name: true, slug: true } },
+        category: { select: { id: true, name: true, slug: true } },
+        customer: {
+          select: {
+            id: true,
+            fullName: true,
+            phone: true,
+            email: true,
+            city: true,
+            customerSubscriptions: {
+              where: { status: 'ACTIVE' },
+              include: { plan: { select: { code: true, name: true } } },
+              take: 1,
+            },
+          },
+        },
+        assignedWorker: {
+          select: {
+            id: true,
+            workerCode: true,
+            user: { select: { id: true, fullName: true, phone: true } },
+          },
+        },
+        quotations: {
+          select: { id: true, version: true, extraAmount: true, reason: true, status: true, createdAt: true },
+          orderBy: { version: 'desc' },
+        },
+        payments: {
+          select: { id: true, method: true, purpose: true, amount: true, status: true, createdAt: true },
+          orderBy: { createdAt: 'desc' },
+        },
+        cancellation: { select: { reason: true, cancelledByRole: true } },
+        review: { select: { rating: true, comment: true } },
+        earningLedger: {
+          select: {
+            grossAmount: true,
+            platformCommissionPct: true,
+            platformCommissionAmount: true,
+            passThroughAmount: true,
+            workerNetAmount: true,
+            cashCollectedByWorker: true,
+            cashDueToPlatform: true,
+            paymentMethod: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+      take: 250,
+    }),
+    prisma.serviceCategory.findMany({
+      where: { isActive: true },
+      select: { id: true, name: true, slug: true },
+      orderBy: { sortOrder: 'asc' },
+    }),
+  ]);
+
+  const enriched = bookings.map((b) => {
+    const snap = (b.subscriptionSnapshot as Record<string, any> | null) || {};
+    const planCode = String(
+      snap.planCode || b.customer?.customerSubscriptions?.[0]?.plan?.code || 'FREE'
+    ).toUpperCase();
+    const planName = String(
+      snap.planName || b.customer?.customerSubscriptions?.[0]?.plan?.name || planCode
+    );
+    const withMeta = withEmergencyMeta(b);
+    const commissionPct = b.earningLedger?.platformCommissionPct ?? Number(snap.commissionPctDemo ?? 25);
+    const baseWorkAmount = Number(b.baseAmount || 0) + Number(b.requirementsDelta || 0);
+    const ledgerSettled = Boolean(b.earningLedger);
+    const commissionAmount = b.earningLedger?.platformCommissionAmount ?? 0;
+    const companyProfit = commissionAmount + Number(b.platformFee || 0);
+    const workerPayout = b.earningLedger?.workerNetAmount ?? 0;
+    const successPayment = (b.payments || []).find((p) => p.status === DemoPaymentStatus.SUCCEEDED) || (b.payments || [])[0];
+    const resolvedPayMethod = String(
+      successPayment?.method || b.preferredPaymentMode || b.earningLedger?.paymentMethod || 'CASH_DEMO'
+    );
+    const payMethodLabelMap: Record<string, string> = {
+      UPI_DEMO: 'UPI',
+      CARD_DEMO: 'Card',
+      WALLET_DEMO: 'Wallet',
+      CASH_DEMO: 'Cash',
+      ONLINE_DEMO: 'Online',
+    };
+    const paymentMethodLabel = payMethodLabelMap[resolvedPayMethod] || resolvedPayMethod;
+
+    return {
+      id: b.id,
+      bookingCode: b.bookingCode,
+      createdAt: b.createdAt,
+      scheduledStartAt: b.scheduledStartAt,
+      completedAt: b.completedAt,
+      status: b.status,
+      bookingMode: b.bookingMode,
+      isEmergency: withMeta.isEmergency,
+      emergencyScenario: withMeta.emergencyScenario,
+      city: b.city,
+      address: b.address,
+      totalAmount: b.totalAmount,
+      paymentStatus: b.paymentStatus,
+      paymentMethod: resolvedPayMethod,
+      paymentMethodLabel,
+      payments: b.payments || [],
+      cancellation: b.cancellation || null,
+      subscriptionTier: planCode,
+      subscriptionName: planName,
+      service: b.service,
+      category: b.category,
+      customer: b.customer
+        ? {
+            id: b.customer.id,
+            fullName: b.customer.fullName,
+            phone: b.customer.phone,
+            email: b.customer.email,
+            city: b.customer.city,
+          }
+        : null,
+      assignedWorker: b.assignedWorker,
+      quotations: b.quotations || [],
+      review: b.review,
+      earningLedger: b.earningLedger,
+      financials: {
+        baseWorkAmount,
+        discountAmount: Number(b.discountAmount || 0),
+        couponCode: b.couponCode || null,
+        extraWorkAmount: Number(b.extraWorkAmount || 0),
+        platformFee: Number(b.platformFee || 0),
+        visitingFeeAmount: Number(b.visitingFeeAmount || 0),
+        tipAmount: Number(b.tipAmount || 0),
+        totalAmount: Number(b.totalAmount || 0),
+        commissionPct,
+        commissionAmount,
+        companyProfit,
+        workerPayout,
+        passThroughAmount: b.earningLedger?.passThroughAmount ?? 0,
+        cashCollectedByWorker: b.earningLedger?.cashCollectedByWorker ?? 0,
+        cashDueToPlatform: b.earningLedger?.cashDueToPlatform ?? 0,
+        ledgerSettled,
+      },
+    };
+  });
+
+  const subscriptionBreakdown = ['FREE', 'PLUS', 'PRO', 'ULTRA'].map((tier) => {
+    const items = enriched.filter((x) => x.subscriptionTier === tier);
+    return {
+      tier,
+      count: items.length,
+      completedCount: items.filter((x) => x.status === 'COMPLETED' || x.status === 'CLOSED').length,
+      revenueInr: items.reduce((s, x) => s + Number(x.totalAmount || 0), 0),
+      profitInr: items.reduce((s, x) => s + Number(x.financials.companyProfit || 0), 0),
+    };
+  });
+
+  let activities = subscriptionTier
+    ? enriched.filter((x) => x.subscriptionTier === subscriptionTier)
+    : enriched;
+  if (paymentMethod && paymentMethod !== 'ALL') {
+    activities = activities.filter((x) => x.paymentMethod === paymentMethod);
+  }
+
+  const summary = {
+    totalCount: activities.length,
+    completedCount: activities.filter((x) => x.status === 'COMPLETED' || x.status === 'CLOSED').length,
+    activeCount: activities.filter((x) =>
+      ['SEARCHING', 'ACCEPTED', 'CONFIRMED', 'EN_ROUTE', 'ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS'].includes(x.status)
+    ).length,
+    cancelledCount: activities.filter((x) => x.status === 'CANCELLED' || x.status === 'NO_WORKER_FOUND').length,
+    totalRevenueInr: activities.reduce((s, x) => s + Number(x.totalAmount || 0), 0),
+    totalDiscountsInr: activities.reduce((s, x) => s + Number(x.financials.discountAmount || 0), 0),
+    totalExtraWorkInr: activities.reduce((s, x) => s + Number(x.financials.extraWorkAmount || 0), 0),
+    totalCompanyProfitInr: activities.reduce((s, x) => s + Number(x.financials.companyProfit || 0), 0),
+    totalWorkerPayoutInr: activities.reduce((s, x) => s + Number(x.financials.workerPayout || 0), 0),
+  };
+
+  return { activities, summary, subscriptionBreakdown, categories };
 }

@@ -329,7 +329,6 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
       setLatestToast(normalized);
       setShowToast(true);
       if (toastTimerRef.current) clearTimeout(toastTimerRef.current);
-      toastTimerRef.current = setTimeout(() => setShowToast(false), 5500);
     }
   };
 
@@ -464,6 +463,7 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
         triggerAlertVibration(p?.serviceDone ? 'URGENT' : 'NORMAL');
       }),
       subscribeRealtimeEvent('booking:fast_request', (p) => {
+        if (panel !== 'worker') return;
         pushLiveNotification({
           id: p?.outboxId || (p?.requestId ? `fast_${p.requestId}` : undefined),
           title: `Urgent FAST Job: ${p?.serviceName || 'New Request'}`,
@@ -475,6 +475,7 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
         triggerAlertVibration('URGENT');
       }),
       subscribeRealtimeEvent('booking:advance_request', (p) => {
+        if (panel !== 'worker') return;
         pushLiveNotification({
           id: p?.outboxId || (p?.requestId ? `adv_${p.requestId}` : undefined),
           title: `New ADVANCE Request: ${p?.serviceName || 'Scheduled Job'}`,
@@ -485,11 +486,24 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
         playAlertSound('NORMAL');
         triggerAlertVibration('NORMAL');
       }),
-      subscribeRealtimeEvent('booking:emergency_assigned', (p) => {
+      subscribeRealtimeEvent('booking:emergency_request', (p) => {
+        if (panel !== 'admin' && panel !== 'manager') return;
         pushLiveNotification({
-          id: p?.outboxId || (p?.bookingId ? `emg_${p.bookingId}` : undefined),
-          title: `Emergency Dispatch: ${p?.serviceName || 'Urgent Job'}`,
-          message: `${p?.bookingCode || ''} · ${p?.address || 'Open Active Jobs immediately.'}`,
+          id: `em-${p?.bookingId || Date.now()}`,
+          title: `🚨 EMERGENCY: ${p?.emergencyScenario || p?.serviceName || p?.bookingCode || 'Urgent Request'}`,
+          message: `${p?.bookingCode || ''} · ${p?.city || ''} — ${p?.address || ''}`,
+          type: 'alert',
+          read: false,
+        });
+        playAlertSound('URGENT');
+        triggerAlertVibration('URGENT');
+      }),
+      subscribeRealtimeEvent('booking:emergency_assigned', (p) => {
+        if (panel !== 'worker') return;
+        pushLiveNotification({
+          id: `emw-${p?.bookingId || Date.now()}`,
+          title: `🚨 EMERGENCY DISPATCH: ${p?.serviceName || p?.bookingCode || 'Urgent Job'}`,
+          message: `${p?.customerName || 'Customer'} (${p?.address || ''}) — Open Emergency Jobs!`,
           type: 'alert',
           read: false,
         });

@@ -141,27 +141,9 @@ export function triggerAlertVibration(priority = 'NORMAL') {
   return false;
 }
 
-export function showBrowserNotification(title, body, onClick) {
-  const prefs = getRealtimePrefs();
-  if (!prefs.pushEnabled) return null;
-  if (typeof window === 'undefined' || typeof Notification === 'undefined') return null;
-  if (Notification.permission !== 'granted') return null;
-  try {
-    const n = new Notification(title, {
-      body,
-      tag: title,
-    });
-    if (onClick) {
-      n.onclick = () => {
-        window.focus();
-        onClick();
-        n.close();
-      };
-    }
-    return n;
-  } catch {
-    return null;
-  }
+export function showBrowserNotification(_title, _body, _onClick) {
+  // In-website notifications only (Chrome OS/browser Notification popups disabled)
+  return null;
 }
 
 export async function requestBrowserNotificationPermission() {

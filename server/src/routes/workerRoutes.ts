@@ -1505,3 +1505,41 @@ workerRouter.patch(
     res.json({ assignment });
   })
 );
+
+// ── Dedicated Emergency Jobs Endpoint for Worker Emergency Page ────────────
+workerRouter.get(
+  '/emergency-jobs',
+  asyncHandler(async (req, res) => {
+    const profile = await getWorkerProfileOrThrow(req.auth!.userId);
+    const bookings = await prisma.booking.findMany({
+      where: {
+        assignedWorkerId: profile.id,
+        subStatus: { in: ['emergency_admin_dispatch', 'emergency_dispatched'] },
+      },
+      include: {
+        service: true,
+        category: true,
+        requiredSkill: true,
+        customer: { select: { id: true, fullName: true, phone: true } },
+        proofs: { orderBy: { createdAt: 'asc' } },
+        quotations: { orderBy: { version: 'desc' } },
+        payments: { orderBy: { createdAt: 'desc' } },
+        earningLedger: true,
+        review: true,
+        statusHistory: { orderBy: { createdAt: 'asc' } },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+
+    const emergencyJobs = bookings.map((b) => {
+      const wf = (b.workflowState as Record<string, unknown> | null) || {};
+      return {
+        ...b,
+        isEmergency: true,
+        emergencyScenario: typeof wf.emergencyScenario === 'string' ? wf.emergencyScenario : null,
+      };
+    });
+
+    res.json({ jobs: emergencyJobs });
+  })
+);

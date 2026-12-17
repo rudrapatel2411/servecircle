@@ -4,6 +4,7 @@ import {
   MatchingSessionStatus,
   NotificationPriority,
   Prisma,
+  WorkerLevel,
   WorkerRequestStatus,
 } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
@@ -106,10 +107,14 @@ export async function dispatchMatchingStage(sessionId: string): Promise<{
       return { dispatchedCount: 0, expiredNoWorker: true };
     }
 
+    const planCode = String((booking.subscriptionSnapshot as any)?.planCode || 'FREE').toUpperCase();
+    const targetWorkerLevel = planCode === 'FREE' ? WorkerLevel.JUNIOR : WorkerLevel.SENIOR;
+
     const alreadyNotifiedIds = booking.workerRequests.map((r) => r.workerProfileId);
     const boundingCandidates = await queryBoundingBoxSeniorWorkers(
       {
         requiredSkillId: booking.requiredSkillId,
+        requiredLevel: targetWorkerLevel,
         targetLat: booking.latitude,
         targetLng: booking.longitude,
         radiusKm: session.currentRadiusKm,
@@ -129,6 +134,7 @@ export async function dispatchMatchingStage(sessionId: string): Promise<{
       const check = evaluateWorkerFastEligibility({
         worker,
         requiredSkillId: booking.requiredSkillId,
+        requiredLevel: targetWorkerLevel,
         targetLat: booking.latitude,
         targetLng: booking.longitude,
         maxRadiusKm: session.currentRadiusKm,
@@ -532,7 +538,6 @@ export async function processDueMatchingSessionsAndExpiries() {
 }
 
 let lastSchedulerTransientLogAt = 0;
-
 export function startMatchingScheduler(intervalMs = 8000) {
   if (schedulerTimer) return;
   schedulerTimer = setInterval(async () => {

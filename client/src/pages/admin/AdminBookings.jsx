@@ -13,12 +13,15 @@ import {
 import {
   cancelCustomerBooking,
   dispatchWorkerToBooking,
+  dispatchWorkerToManagerBooking,
   fetchAdminBookingDetail,
   fetchAdminBookings,
   fetchAdminCatalogConfig,
   fetchAdminConfigs,
   fetchAdminPayments,
   fetchAdminReviews,
+  fetchManagerBookingDetail,
+  fetchManagerBookings,
   moderateAdminReview,
   refundDemoPayment,
   updateAdminConfig,
@@ -32,7 +35,11 @@ import { SkeletonList, SkeletonTable } from '../../components/ui';
 import '../Dashboard.css';
 import './AdminPages.css';
 
-const AdminBookings = () => {
+const AdminBookings = ({ mode = 'admin' }) => {
+  const isManagerMode = mode === 'manager';
+  const loadListApi = isManagerMode ? fetchManagerBookings : fetchAdminBookings;
+  const loadDetailApi = isManagerMode ? fetchManagerBookingDetail : fetchAdminBookingDetail;
+  const dispatchApi = isManagerMode ? dispatchWorkerToManagerBooking : dispatchWorkerToBooking;
   const { t } = useTranslation();
   const [searchParams] = useSearchParams();
   const focusBookingId = searchParams.get('bookingId');
@@ -73,7 +80,7 @@ const AdminBookings = () => {
 
   const loadBookings = () => {
     setLoadingBookings(true);
-    fetchAdminBookings({
+    loadListApi({
       status: statusFilter,
       bookingMode: modeFilter,
       isEmergency: emergencyOnly,
@@ -118,7 +125,7 @@ const AdminBookings = () => {
     setDetailBundle(null);
     setShowAllWorkersInDetail(false);
     try {
-      const detail = await fetchAdminBookingDetail(bookingId);
+      const detail = await loadDetailApi(bookingId);
       setDetailBundle(detail);
     } catch (err) {
       showNotice(err.message || 'Could not load booking diagnostics');
@@ -128,14 +135,14 @@ const AdminBookings = () => {
   const handleDispatchWorker = async (bookingId, worker, forceAssign = false) => {
     setDispatchingWorkerId(worker.workerProfileId);
     try {
-      await dispatchWorkerToBooking(bookingId, {
+      await dispatchApi(bookingId, {
         workerProfileId: worker.workerProfileId,
         forceAssign,
-        adminNote: `Direct dispatch by Admin (${worker.fullName})`,
+        adminNote: `Direct dispatch by ${isManagerMode ? 'Manager' : 'Admin'} (${worker.fullName})`,
       });
       showNotice(`Dispatched ${worker.fullName} (${worker.workerCode}) directly to customer!`);
       await loadBookings();
-      setDetailBundle(await fetchAdminBookingDetail(bookingId));
+      setDetailBundle(await loadDetailApi(bookingId));
     } catch (err) {
       showNotice(err.message || 'Failed to dispatch worker');
     } finally {
@@ -152,7 +159,7 @@ const AdminBookings = () => {
     setExpandedId(bookingId);
     setDetailBundle(null);
     try {
-      const detail = await fetchAdminBookingDetail(bookingId);
+      const detail = await loadDetailApi(bookingId);
       setDetailBundle(detail);
     } catch (err) {
       showNotice(err.message || 'Could not load booking diagnostics');
@@ -225,20 +232,22 @@ const AdminBookings = () => {
       </div>
 
       {/* Top Navigation Tabs */}
-      <div className="tabs-bar" style={{ flexWrap: 'wrap' }}>
-        <button className={`tab-btn ${activeSection === 'bookings' ? 'active' : ''}`} onClick={() => setActiveSection('bookings')}>
-          <HiOutlineBolt /> Bookings & Matching Diagnostics
-        </button>
-        <button className={`tab-btn ${activeSection === 'catalog' ? 'active' : ''}`} onClick={() => setActiveSection('catalog')}>
-          <HiOutlineShieldCheck /> Service & Plan Entitlements
-        </button>
-        <button className={`tab-btn ${activeSection === 'configs' ? 'active' : ''}`} onClick={() => setActiveSection('configs')}>
-          <HiOutlineCog6Tooth /> Matching & Commercial Rules
-        </button>
-        <button className={`tab-btn ${activeSection === 'payments' ? 'active' : ''}`} onClick={() => setActiveSection('payments')}>
-          <HiOutlineCreditCard /> Payments & Review Moderation
-        </button>
-      </div>
+      {!isManagerMode && (
+        <div className="tabs-bar" style={{ flexWrap: 'wrap' }}>
+          <button className={`tab-btn ${activeSection === 'bookings' ? 'active' : ''}`} onClick={() => setActiveSection('bookings')}>
+            <HiOutlineBolt /> Bookings & Matching Diagnostics
+          </button>
+          <button className={`tab-btn ${activeSection === 'catalog' ? 'active' : ''}`} onClick={() => setActiveSection('catalog')}>
+            <HiOutlineShieldCheck /> Service & Plan Entitlements
+          </button>
+          <button className={`tab-btn ${activeSection === 'configs' ? 'active' : ''}`} onClick={() => setActiveSection('configs')}>
+            <HiOutlineCog6Tooth /> Matching & Commercial Rules
+          </button>
+          <button className={`tab-btn ${activeSection === 'payments' ? 'active' : ''}`} onClick={() => setActiveSection('payments')}>
+            <HiOutlineCreditCard /> Payments & Review Moderation
+          </button>
+        </div>
+      )}
 
       {/* SECTION 1: Bookings & Matching Diagnostics */}
       {activeSection === 'bookings' && (

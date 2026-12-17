@@ -171,9 +171,10 @@ const EmergencyHub = () => {
       const gps = await getSmartBrowserLocation({ onStatus: setLocNote });
       try {
         const rev = await reverseGeocodeLocation(gps.latitude, gps.longitude);
-        const formatted = [rev.houseNumber, rev.streetArea, rev.city, rev.state, rev.pinCode]
+        const parts = [rev.houseNumber, rev.streetArea, rev.landmark, rev.city, rev.state, rev.pinCode]
           .filter(Boolean)
           .join(', ');
+        const formatted = (rev.formattedAddress || parts || '').trim();
         setEmergencyLoc({
           address: formatted || `${gps.latitude.toFixed(4)}, ${gps.longitude.toFixed(4)}`,
           city: rev.city || rev.state || 'Local City',
@@ -209,7 +210,10 @@ const EmergencyHub = () => {
   };
 
   const handleSearchAddress = async () => {
-    if (!addressSearch.trim() || addressSearch.trim().length < 3) return;
+    if (!addressSearch.trim() || addressSearch.trim().length < 3) {
+      setLocError('Enter at least 3 characters to search.');
+      return;
+    }
     setLocLoading(true);
     setLocError('');
     try {
@@ -529,7 +533,7 @@ const EmergencyHub = () => {
                 </div>
               )}
 
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(140px, 100%), 1fr))', gap: '8px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 <input
                   type="text"
                   className="input-field"
@@ -573,7 +577,7 @@ const EmergencyHub = () => {
                     key={pm.id}
                     type="button"
                     onClick={() => setPayMode(pm.id)}
-                    className={`chip gl sm ${payMode === pm.id ? 'active' : ''}`}
+                    className={`chip gl sm ${payMode === pm.id ? 'on' : ''}`}
                   >
                     {pm.label}
                   </button>

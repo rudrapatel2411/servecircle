@@ -10,10 +10,12 @@ import {
   HiOutlineArrowPath,
 } from 'react-icons/hi2';
 import { requestApi } from '../../utils/authSession.js';
+import { subscribeRealtimeEvent } from '../../utils/realtimeClient.js';
 import '../admin/AdminPages.css';
 
 export default function ManagerDashboard() {
   const [data, setData] = useState(null);
+  const [pendingEmergencies, setPendingEmergencies] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
 
@@ -21,8 +23,12 @@ export default function ManagerDashboard() {
     setLoading(true);
     setError('');
     try {
-      const res = await requestApi('/api/manager/dashboard');
+      const [res, emRes] = await Promise.all([
+        requestApi('/api/manager/dashboard'),
+        requestApi('/api/manager/emergency-bookings').catch(() => ({ bookings: [] })),
+      ]);
       setData(res);
+      setPendingEmergencies((emRes?.bookings || []).filter((b) => b.status === 'SEARCHING'));
     } catch (err) {
       setError(err.message || 'Failed to load manager dashboard');
     } finally {
@@ -32,6 +38,12 @@ export default function ManagerDashboard() {
 
   useEffect(() => {
     loadDashboard();
+    const unsub1 = subscribeRealtimeEvent('booking:emergency_request', () => loadDashboard());
+    const unsub2 = subscribeRealtimeEvent('booking:status_updated', () => loadDashboard());
+    return () => {
+      unsub1();
+      unsub2();
+    };
   }, []);
 
   const stats = data?.stats || {};
@@ -90,6 +102,61 @@ export default function ManagerDashboard() {
       {error && (
         <div className="card" style={{ padding: '12px 16px', marginBottom: '16px', borderColor: '#fecaca', background: '#fef2f2', color: '#991b1b' }}>
           {error}
+        </div>
+      )}
+
+      {pendingEmergencies.length > 0 && (
+        <div
+          className="card"
+          style={{
+            padding: '16px 20px',
+            marginBottom: '18px',
+            border: '2px solid #ef4444',
+            background: '#fff5f5',
+          }}
+        >
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '10px' }}>
+            <strong style={{ color: '#991b1b', fontSize: '0.98rem' }}>
+              🚨 Incoming Emergency Requests ({pendingEmergencies.length})
+            </strong>
+            <Link to="/manager/emergency" style={{ color: '#b91c1c', fontWeight: 700, fontSize: '0.85rem' }}>
+              Open Emergency Desk →
+            </Link>
+          </div>
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
+            {pendingEmergencies.slice(0, 4).map((em) => (
+              <div
+                key={em.id}
+                style={{
+                  display: 'flex',
+                  justifyContent: 'space-between',
+                  alignItems: 'center',
+                  flexWrap: 'wrap',
+                  gap: '10px',
+                  padding: '10px 12px',
+                  borderRadius: '10px',
+                  background: '#fff',
+                  border: '1px solid #fecaca',
+                }}
+              >
+                <div>
+                  <strong style={{ color: '#b91c1c', fontSize: '0.86rem' }}>
+                    {em.bookingCode} · {em.emergencyScenario || em.service?.name}
+                  </strong>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--sub)' }}>
+                    {em.customer?.fullName} {em.customer?.phone ? `· ${em.customer.phone}` : ''} — {em.address}
+                  </div>
+                </div>
+                <Link
+                  to={`/manager/emergency?bookingId=${encodeURIComponent(em.id)}`}
+                  className="btn btn-primary btn-sm"
+                  style={{ background: '#dc2626', borderColor: '#dc2626', textDecoration: 'none' }}
+                >
+                  Call &amp; Send Worker →
+                </Link>
+              </div>
+            ))}
+          </div>
         </div>
       )}
 

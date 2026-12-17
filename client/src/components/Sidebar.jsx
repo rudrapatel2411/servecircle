@@ -64,6 +64,7 @@ const sidebarConfig = {
   worker: [
     { path: '/worker', menuKey: 'dashboard', icon: <HiOutlineHome />, labelKey: 'worker.dashboard', fallbackLabel: 'Onboarding & Home', end: true },
     { path: '/worker/jobs', menuKey: 'jobs', icon: <HiOutlineBriefcase />, labelKey: 'worker.jobRequests', fallbackLabel: 'Job Requests' },
+    { path: '/worker/emergency', menuKey: 'jobs', icon: <HiOutlineExclamationTriangle style={{ color: '#dc2626' }} />, labelKey: 'worker.emergency', fallbackLabel: 'Emergency Jobs' },
     { path: '/worker/schedule', menuKey: 'schedule', icon: <HiOutlineClipboardDocumentList />, labelKey: 'worker.mySchedule', fallbackLabel: 'My Schedule' },
     { path: '/worker/earnings', menuKey: 'earnings', icon: <HiOutlineBanknotes />, labelKey: 'worker.earnings', fallbackLabel: 'Earnings' },
     { path: '/worker/training', menuKey: 'training', icon: <HiOutlineAcademicCap />, labelKey: 'worker.training', fallbackLabel: 'Training' },
@@ -72,6 +73,8 @@ const sidebarConfig = {
   admin: [
     { path: '/admin', icon: <HiOutlineHome />, labelKey: 'admin.dashboard', end: true },
     { path: '/admin/bookings', icon: <HiOutlineClipboardDocumentList />, labelKey: 'admin.bookings' },
+    { path: '/admin/activity', icon: <HiOutlineChartBar />, labelKey: 'admin.activity', fallbackLabel: 'Activity & Subscriptions' },
+    { path: '/admin/emergency', icon: <HiOutlineExclamationTriangle style={{ color: '#dc2626' }} />, labelKey: 'admin.emergency', fallbackLabel: 'Emergency Dispatch' },
     { path: '/admin/managers', icon: <HiOutlineUsers />, labelKey: 'admin.managers', fallbackLabel: 'Managers' },
     { path: '/admin/analytics', icon: <HiOutlineChartBar />, labelKey: 'admin.analytics' },
     { path: '/admin/coupons', icon: <HiOutlineTicket />, labelKey: 'admin.coupons' },
@@ -81,10 +84,14 @@ const sidebarConfig = {
   ],
   manager: [
     { path: '/manager', icon: <HiOutlineHome />, labelKey: 'manager.dashboard', fallbackLabel: 'Overview', end: true },
+    { path: '/manager/bookings', icon: <HiOutlineClipboardDocumentList />, labelKey: 'admin.bookings', fallbackLabel: 'All Bookings' },
+    { path: '/manager/activity', icon: <HiOutlineChartBar />, labelKey: 'manager.activity', fallbackLabel: 'Activity & Subscriptions' },
     { path: '/manager/workers', icon: <HiOutlineUsers />, labelKey: 'manager.workers', fallbackLabel: 'Worker Tests & Apps' },
     { path: '/manager/training', icon: <HiOutlineAcademicCap />, labelKey: 'manager.training', fallbackLabel: 'Rookie Training' },
+    { path: '/manager/emergency', icon: <HiOutlineExclamationTriangle style={{ color: '#dc2626' }} />, labelKey: 'manager.emergency', fallbackLabel: 'Emergency Dispatch' },
     { path: '/manager/complaints', icon: <HiOutlineExclamationTriangle />, labelKey: 'admin.complaints', fallbackLabel: 'Complaints' },
     { path: '/manager/coupons', icon: <HiOutlineTicket />, labelKey: 'admin.coupons', fallbackLabel: 'Coupons & Offers' },
+    { path: '/manager/notifications', icon: <HiOutlineBell />, labelKey: 'admin.notifications', fallbackLabel: 'Notifications & Broadcasts' },
     { path: '/manager/b2b', icon: <HiOutlineBuildingOffice2 style={{ color: '#2563eb' }} />, labelKey: 'admin.b2bPortal', fallbackLabel: 'B2B Operations' },
   ],
   b2b: [

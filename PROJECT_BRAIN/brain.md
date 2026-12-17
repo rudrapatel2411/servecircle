@@ -634,7 +634,6 @@
 
 ---
 
-<<<<<<< HEAD
 ## Working Plan — Mobile UI Perfection, Booking Workflow Realism, Payment Checkout Page, Printable Invoice Receipt & De-Clutter Across All Roles
 
 ### 1. Mobile UI Arrangement & Shell Polish (All Roles, Menus & Pages)
@@ -748,33 +747,47 @@
 
 ---
 
-## Handoff Journal — Deployed Booking & Worker Notification Fixes (`main`)
-- **Root Causes Fixed on `main` (rebased onto `ac3aa97f`)**:
-  1. **Supabase pool exhaustion & Prisma 5s default transaction timeout**: added `buildPoolSafeDatabaseUrl()` (`connection_limit=3`, `pool_timeout=30`, `connect_timeout=20`, `pgbouncer=true` on `:6543`) + `transactionOptions: { maxWait: 10000, timeout: 25000 }` in `server/src/lib/prisma.ts`; added bounded `TtlCache` (`server/src/lib/ttlCache.ts`) + 15s `getValidatedAuthSession` cache reused by HTTP `requireAuth` and Socket.IO `authenticateSocket` (invalidated on `/logout`); mapped `P2002`/`P2025`/`P2024`/`P2028`/`P1001`/`P1002`/`EMAXCONNSESSION` cleanly in `server/src/lib/errors.ts`; added `$queryRaw` `EXISTS` probe guards in `outboxService.ts` and `matchingService.ts`; slowed `startMatchingScheduler` from `2000ms` to `8000ms` with throttled transient DB warnings; added explicit `{ maxWait: 10000, timeout: 25000 }` on `dispatchMatchingStage` and non-unique `workerBookingRequest.create` warning log.
-  2. **Consistent `maxLocationAccuracyM` & GPS keep-alive**: parameterized `maxLocationAccuracyM` across `evaluateWorkerFastEligibility` (`matchingService.ts`, `bookingService.ts`, `adminRoutes.ts`), `updateWorkerDutyStatus`, and `recordWorkerHeartbeat` (default `5000m`, matching Admin Config); prevented transient coarse Wi-Fi pings from overwriting an accurate GPS fix or wiping `presenceExpiresAt`; allowed pure keep-alive heartbeats to refresh `presenceExpiresAt` for online workers with an existing valid fix; fixed `WorkerFastPopupOverlay.jsx` `keepAlive` to fall back to standard positioning and send keep-alive pings instead of silently dropping timeouts (`() => {}`); removed hardcoded `> 5000` pre-override in `DashboardNavbar.jsx` and `WorkerDutySwitch.jsx` and added persistent `ADV/B2B Only` / `FAST Radar Paused` UI indicators when `isReadyToGo === false`.
-  3. **Realtime `ADVANCE` & `FAST` notifications + UTC/IST schedule fix + missing `MANAGER` migration**: updated `WorkerFastPopupOverlay.jsx` to handle both `FAST` and `ADVANCE` requests (plus reconnect sync & `servecircle:worker-profile-refreshed`), subscribed `DashboardNavbar.jsx` to `booking:fast_request`, `booking:advance_request`, and `booking:emergency_assigned`, added `?limit=&summary=1` lightweight booking list projection in `bookingRoutes.ts` + 15s cache in `DashboardNavbar.jsx`, added `PENDING_WORKER_ACCEPTANCE`/`AWAITING_PAYMENT` to `LiveTracking.jsx` fallback polling, converted `findEligibleAdvanceWorkers` slot checks to `Asia/Kolkata` (IST) so UTC Render servers match Indian worker weekly slots, and added idempotent `20261217080000_add_manager_role/migration.sql` (`ALTER TYPE "UserRole" ADD VALUE IF NOT EXISTS 'MANAGER'`).
-- **Follow-up Risks Flagged**:
-  - `origin/plan-b` (`2e724330`) is still unmerged and diverges on overlapping files (`brain.md`, `DashboardNavbar.jsx`, `authSession.js`, `bookingApi.js`, `prisma.ts`, `adminRoutes.ts`, `authRoutes.ts`).
-  - Render free tier sleeps after ~15 min idle (`keep-alive.yml` only pings every 2 days for Supabase pause protection).
+## Working Plan — Dual Emergency Dispatch (Admin + Manager)
+1. **Realtime & Notifications (`server/src/services/realtime.ts`, `server/src/services/bookingService.ts`)**:
+   - Have `MANAGER` sockets join `manager:ops` room on connect.
+   - When an Emergency booking is created (`createBooking`), emit `booking:emergency_request` to both `admin:ops` and matching-city `MANAGER` accounts (plus DB `Notification` rows).
+   - Ensure `adminDispatchEmergencyWorker` works seamlessly when called by either `ADMIN` or `MANAGER` (and prevents double-dispatch once already `ACCEPTED`).
+2. **Backend Manager Emergency Endpoints (`server/src/routes/managerRoutes.ts`, `server/src/routes/adminRoutes.ts`)**:
+   - Extract shared helper or reuse the exact related-workers diagnostic roster logic so both `GET /api/admin/bookings/:id` and `GET /api/manager/emergency-bookings/:id` return full worker details (name, phone, dutyStatus, isOccupied, distanceKm, etaMin, exact/category skill match).
+   - Add `GET /api/manager/emergency-bookings`, `GET /api/manager/emergency-bookings/:id`, and `POST /api/manager/emergency-bookings/:id/dispatch-worker` in `managerRoutes.ts`.
+3. **Frontend Manager Emergency Dispatch (`client/src/pages/manager/ManagerEmergency.jsx`, `ManagerDashboard.jsx`, `Sidebar.jsx`, `DashboardNavbar.jsx`, `App.jsx`)**:
+   - Build `ManagerEmergency.jsx` (`/manager/emergency`) showing incoming & dispatched emergency bookings, live related workers list with details, direct **Call Worker (`tel:`)** button, and **Direct Send / Assign** button.
+   - Add live 🚨 Incoming Emergency banner on `ManagerDashboard.jsx` and `Emergency` link in `Sidebar.jsx` & `DashboardNavbar.jsx`.
+4. **Verification**:
+   - Run `tsc`, `vite build`, and live E2E test: Customer creates Emergency booking -> Manager & Admin both receive it + see worker roster -> Manager dispatches worker -> Booking becomes `ACCEPTED` & transitions normally (`EN_ROUTE -> ARRIVED`).
+
+## Handoff Journal — Dual Emergency Dispatch (Admin + Manager)
+- **Backend**:
+  - `server/src/services/realtime.ts`: `MANAGER` sockets now join the `manager:ops` room alongside `user:${userId}`.
+  - `server/src/services/bookingService.ts`: `createBooking` (when `isEmergency: true`) emits `booking:emergency_request` to both `admin:ops` and `manager:ops`, and persists `EMERGENCY_DISPATCH_REQUEST` DB notifications for matching-city `MANAGER` accounts. Extracted shared `withEmergencyMeta` and `getBookingDispatchBundle` helpers.
+  - `server/src/routes/managerRoutes.ts`: Added `GET /api/manager/emergency-bookings`, `GET /api/manager/emergency-bookings/:id`, and `POST /api/manager/emergency-bookings/:id/dispatch-worker` (calling `adminDispatchEmergencyWorker`).
+- **Frontend**:
+  - `client/src/pages/manager/ManagerEmergency.jsx` (`/manager/emergency`): Live Emergency Dispatch Desk showing pending & dispatched emergency requests, service-related workers list with phone/skill/online/distance details, direct **Call (`tel:`)** button, and **Direct Send / Force Send** button.
+  - `client/src/pages/manager/ManagerDashboard.jsx`: Added live `🚨 Incoming Emergency Requests` banner with `Call & Send Worker →` CTA and real-time socket refresh.
+  - `client/src/components/Sidebar.jsx` & `client/src/App.jsx`: Added `Emergency Dispatch` link and `/manager/emergency` route.
+- **Verification**:
+  - `npm --prefix server run build` (`tsc`): passed (`exit code 0`).
+  - `npm --prefix client run build` (`vite build`, 724 modules): passed (`exit code 0`).
+  - Live E2E check against PostgreSQL: Customer emergency booking (`SC-BK-2026-8ACFD0`, `ac-repair`) appeared in both `/api/admin/bookings?isEmergency=true` and `/api/manager/emergency-bookings`, Manager received `EMERGENCY_DISPATCH_REQUEST` notification, `/api/manager/emergency-bookings/:id` returned 24 related workers with phone numbers, and `POST /api/manager/emergency-bookings/:id/dispatch-worker` transitioned the booking to `ACCEPTED` (cleaned up synthetic test rows afterward).
 
 ---
 
-## Handoff Journal — Selective Verified Port from `origin/plan-b` (`2e724330`)
-- **Branch Audit**:
-  - `origin/aniket` (`ac3aa97f`): 0 commits ahead of `origin/main` (already fully included).
-  - `backup-plan-b-before-today-cleanup` (`f31ebdeb`): obsolete Nov 30 backup branch with reverted experiments — skipped.
-  - `origin/plan-b` (`2e724330`): Supabase pooler/TX timeout/scheduler/outbox/session-cache fixes were already applied on `main` (`590572d3`). Selectively ported the 3 worthy remaining bundles while fixing 3 bugs discovered during audit:
-    1. **Worker ID Card PNG Download, Auto-QR & Photo Sync**: `server/src/routes/workerRoutes.ts` (`formatWorkerIdCard`, `buildWorkerIdCardPayload`, `POST /profile/photo` returning `idCard`, auto-activating missing `qrToken`), `client/src/components/WorkerIDCardModal.jsx`, `WorkerProfile.jsx`, `WorkerDashboard.jsx`, `workerApi.js` (`uploadAndSyncWorkerPhoto`, `compressImageFileToDataUrl`), `authSession.js` (`servecircle:session-updated`), `DashboardNavbar.jsx`.
-    2. **Before & After Camera + Gallery Proof Photos**: `server/src/services/executionService.ts` (real image validation + ordering + live Socket.IO + `deleteBookingProof`), `workerRoutes.ts` (`DELETE /bookings/:id/proofs/:proofId`, `imageUrl` up to `2_200_000`), `client/src/components/ServiceProofPhotoCapture.jsx`, `WorkerJobs.jsx` (**bug fixed**: replaced undefined `setActionMsg` with `showToast`), `AdminBookings.jsx`.
-    3. **Catalog & Worker Access TTL Caching**: `server/src/lib/catalogLookup.ts`, `catalogRoutes.ts` (60s TTL cache + `getValidatedAuthSession`), `permissionService.ts` (20s TTL cache), `trainingService.ts` + **`managerRoutes.ts`** (**bug fixed**: wired `invalidateWorkerAccessCache` into `managerRoutes.ts` since assessment/progression routes moved out of `adminRoutes.ts`), `adminRoutes.ts` (`?limit=&summary=1`), `useWorkerAuth.js` (8s dedup + `worker:promoted_senior`; **bug fixed**: restored `if (err?.status === 401)` so transient network/`503` errors never log workers out).
+## Working Plan — Manager Activity & Subscription-Wise Ledger (`/manager/activity`)
+1. **Backend (`server/src/routes/managerRoutes.ts`)**:
+   - Add `GET /api/manager/activity` (city-scoped for Manager, supporting `?fromDate=`, `?toDate=`, `?categorySlug=`, `?subscriptionTier=`, `?status=`, `?search=`).
+   - Return full activity rows (bookingCode, createdAt, scheduledStartAt, completedAt, status, bookingMode, isEmergency, amount, paymentStatus, customer `{ fullName, phone, email, city }`, service `{ name, slug }`, category `{ name, slug }`, assignedWorker `{ workerCode, user: { fullName, phone } }`, subscriptionTier from `subscriptionSnapshot.planCode`, rating/review) plus summary KPIs & subscription-wise breakdown (`FREE`, `PLUS`, `PRO`, `ULTRA`).
+2. **Frontend (`client/src/pages/manager/ManagerActivity.jsx`, `App.jsx`, `Sidebar.jsx`)**:
+   - Create `ManagerActivity.jsx` at `/manager/activity` with Date range (`From` / `To`), Service Category dropdown, Search input, Subscription-tier tabs (`All`, `FREE`, `PLUS`, `PRO`, `ULTRA`), summary KPI cards, and full activity table/cards showing Customer, Service/Category, Worker, Subscription Plan, Status, Amount, and Date.
+   - Wire `/manager/activity` in `App.jsx` and `Sidebar.jsx` (`Activity & Subscriptions`).
+3. **Verification**:
+   - Run `tsc`, `vite build`, and live `GET /api/manager/activity` checks with date, category, subscriptionTier, and search filters.
 
----
-
-## Handoff Journal — Shared Adaptive Image Compressor Across All Upload Flows
-- Created `client/src/utils/imageCompressor.js` (`IMAGE_PRESETS`: `proof` 1280px/320KB target, `avatar` 512px/110KB target, `ai` 1280px/420KB target) using `createImageBitmap` (EXIF-aware, low memory) with `URL.createObjectURL` + `FileReader` fallbacks, white-background PNG flattening, progressive quality stepping, and smart downscaling so even 10–50 MB photos compress cleanly with decent quality instead of failing with "file too big".
-- Wired into every real upload flow:
-  - `ServiceProofPhotoCapture.jsx` (gallery + live `<video>` camera capture -> `proof` preset + shows compressed KB in toast).
-  - `SpecializedJobToolbar.jsx` (was previously raw uncompressed `FileReader.readAsDataURL` -> now `proof` preset with `Optimizing…` state & input reset).
-  - `workerApi.js` (`compressImageFileToDataUrl` & `uploadAndSyncWorkerPhoto` -> `avatar` preset, powering `WorkerProfile.jsx`, `WorkerDashboard.jsx`, and `WorkerIDCardModal.jsx`).
-  - `aiChatbotEngine.js` (`compressImageForAi` -> `ai` preset, removing the 12 MB raw upload rejection).
-  - Removed dead duplicate `compressProofPhoto` in `WorkerJobs.jsx` and aligned quotation `evidenceUrls` max size to `2_200_000` in `server/src/routes/workerRoutes.ts`.
+## Handoff Journal — Manager Activity & Subscription-Wise Ledger + Optimizations
+- Added `GET /api/manager/activity` in `server/src/routes/managerRoutes.ts` (city-scoped, supporting `fromDate`, `toDate`, `categorySlug`, `subscriptionTier`, `status`, and `search`, returning full booking/customer/worker/payout/subscription-tier activity + `subscriptionBreakdown`).
+- Created `client/src/pages/manager/ManagerActivity.jsx` (`/manager/activity`), wired into `App.jsx` and `Sidebar.jsx` (`Activity & Subscriptions`).
+- Verified `npm --prefix server run build` (`tsc`), `npm --prefix client run build` (`vite build`, 727 modules), and live `GET /api/manager/activity` (`200 OK` unfiltered & filtered by tier/date/search).

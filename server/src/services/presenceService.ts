@@ -51,6 +51,7 @@ export function evaluateWorkerFastEligibility(params: {
     }>;
   };
   requiredSkillId: string;
+  requiredLevel?: WorkerLevel;
   targetLat: number;
   targetLng: number;
   maxRadiusKm: number;
@@ -60,6 +61,7 @@ export function evaluateWorkerFastEligibility(params: {
 }): EligibilityCheckResult {
   const { worker, requiredSkillId, targetLat, targetLng, maxRadiusKm, now, requireLiveSocket } = params;
   const maxAccuracyM = params.maxLocationAccuracyM ?? 5000;
+  const requiredLevel = params.requiredLevel ?? WorkerLevel.SENIOR;
   const reasons: string[] = [];
 
   if (worker.user.accountStatus !== AccountStatus.ACTIVE) {
@@ -96,8 +98,8 @@ export function evaluateWorkerFastEligibility(params: {
   );
   if (!matchingSkill) {
     reasons.push('Worker does not hold an ACTIVE approved record for the required skill');
-  } else if (matchingSkill.currentLevel !== WorkerLevel.SENIOR) {
-    reasons.push(`Skill level is ${matchingSkill.currentLevel} (only SENIOR can accept independent jobs)`);
+  } else if (matchingSkill.currentLevel !== requiredLevel) {
+    reasons.push(`Skill level is ${matchingSkill.currentLevel} (requires ${requiredLevel} for this plan)`);
   }
 
   if (
@@ -467,6 +469,7 @@ function getIstDayAndHHMM(date: Date): { dayOfWeek: number; hhmm: string } {
 export async function findEligibleAdvanceWorkers(
   params: {
     requiredSkillId: string;
+    requiredLevel?: WorkerLevel;
     city: string;
     scheduledStartAt: Date;
     scheduledEndAt: Date;
@@ -491,7 +494,7 @@ export async function findEligibleAdvanceWorkers(
         some: {
           skillId: params.requiredSkillId,
           approvalStatus: SkillApprovalStatus.ACTIVE,
-          currentLevel: WorkerLevel.SENIOR,
+          currentLevel: params.requiredLevel ?? WorkerLevel.SENIOR,
         },
       },
     },
@@ -600,6 +603,7 @@ export async function findEligibleAdvanceWorkers(
 export async function queryBoundingBoxSeniorWorkers(
   params: {
     requiredSkillId: string;
+    requiredLevel?: WorkerLevel;
     targetLat: number;
     targetLng: number;
     radiusKm: number;
@@ -625,7 +629,7 @@ export async function queryBoundingBoxSeniorWorkers(
         some: {
           skillId: params.requiredSkillId,
           approvalStatus: SkillApprovalStatus.ACTIVE,
-          currentLevel: WorkerLevel.SENIOR,
+          currentLevel: params.requiredLevel ?? WorkerLevel.SENIOR,
         },
       },
     },
