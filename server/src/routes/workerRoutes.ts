@@ -3,6 +3,7 @@ import crypto from 'node:crypto';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import {
+  AccountStatus,
   ApplicationStatus,
   AppointmentStatus,
   BookingMode,
@@ -469,6 +470,41 @@ workerRouter.post(
         tx
       );
 
+      const workerCity = profile.city || '';
+      const reviewers = await tx.user.findMany({
+        where: {
+          accountStatus: AccountStatus.ACTIVE,
+          OR: [
+            { role: UserRole.ADMIN },
+            {
+              role: UserRole.MANAGER,
+              ...(workerCity
+                ? {
+                    OR: [
+                      { city: null },
+                      { city: '' },
+                      { city: { equals: workerCity, mode: 'insensitive' } },
+                    ],
+                  }
+                : {}),
+            },
+          ],
+        },
+        select: { id: true },
+      });
+      for (const reviewer of reviewers) {
+        await createNotification(
+          {
+            userId: reviewer.id,
+            type: 'NEW_WORKER_APPLICATION',
+            title: 'New Worker Skill Application',
+            message: `${req.auth!.fullName} applied for ${skills.map((s) => s.name).join(', ')}.`,
+            metadata: { workerProfileId: profile.id, applicationIds: apps.map((a) => a.id) },
+          },
+          tx
+        );
+      }
+
       return apps;
     });
 
@@ -512,14 +548,32 @@ workerRouter.post(
         include: { skill: { include: { category: true } } },
       });
 
-      const admins = await tx.user.findMany({
-        where: { role: UserRole.ADMIN },
+      const workerCity = profile.city || profile.user.city || '';
+      const reviewers = await tx.user.findMany({
+        where: {
+          accountStatus: AccountStatus.ACTIVE,
+          OR: [
+            { role: UserRole.ADMIN },
+            {
+              role: UserRole.MANAGER,
+              ...(workerCity
+                ? {
+                    OR: [
+                      { city: null },
+                      { city: '' },
+                      { city: { equals: workerCity, mode: 'insensitive' } },
+                    ],
+                  }
+                : {}),
+            },
+          ],
+        },
         select: { id: true },
       });
-      for (const admin of admins) {
+      for (const reviewer of reviewers) {
         await createNotification(
           {
-            userId: admin.id,
+            userId: reviewer.id,
             type: 'INFO_RESPONSE_RECEIVED',
             title: 'Worker Submitted Requested Info',
             message: `${profile.user.fullName} responded to info request for ${app.skill.name} (${app.applicationCode}).`,

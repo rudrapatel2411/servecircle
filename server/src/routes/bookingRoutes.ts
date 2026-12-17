@@ -3,6 +3,7 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import {
+  AccountStatus,
   BookingMode,
   BookingStatus,
   DemoPaymentMethod,
@@ -306,6 +307,26 @@ bookingRouter.post(
         description: data.description,
       },
     });
+
+    const staff = await prisma.user.findMany({
+      where: {
+        role: { in: [UserRole.MANAGER, UserRole.ADMIN] },
+        accountStatus: AccountStatus.ACTIVE,
+      },
+      select: { id: true },
+    });
+    if (staff.length > 0) {
+      await prisma.notification.createMany({
+        data: staff.map((s) => ({
+          userId: s.id,
+          type: 'NEW_COMPLAINT',
+          title: `New Support Complaint: ${complaint.complaintCode}`,
+          message: `${data.subject} (${data.priority})`,
+          metadata: { complaintId: complaint.id, bookingId: data.bookingId ?? null },
+        })),
+      });
+    }
+
     res.status(201).json({ complaint });
   })
 );

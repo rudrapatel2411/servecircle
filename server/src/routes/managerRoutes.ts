@@ -463,10 +463,10 @@ managerRouter.post(
 
       const [centre, assessor] = await Promise.all([
         tx.assessmentCentre.findUnique({ where: { id: data.centreId } }),
-        tx.user.findFirst({ where: { id: assessorId, role: UserRole.ADMIN } }),
+        tx.user.findFirst({ where: { id: assessorId, role: { in: [UserRole.MANAGER, UserRole.ADMIN] } } }),
       ]);
       if (!centre) throw new AppError(404, 'Assessment centre not found', 'CENTRE_NOT_FOUND');
-      if (!assessor) throw new AppError(404, 'Assessor admin user not found', 'ASSESSOR_NOT_FOUND');
+      if (!assessor) throw new AppError(404, 'Assessor user not found', 'ASSESSOR_NOT_FOUND');
 
       await checkAppointmentConflicts(tx, {
         assessorId,
