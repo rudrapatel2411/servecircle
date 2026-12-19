@@ -16,6 +16,7 @@ interface CachedSessionRecord {
     role: UserRole;
     email: string;
     fullName: string;
+    city: string | null;
     accountStatus: AccountStatus;
   };
 }
@@ -53,6 +54,7 @@ export async function getValidatedAuthSession(jti: string): Promise<CachedSessio
           role: true,
           email: true,
           fullName: true,
+          city: true,
           accountStatus: true,
         },
       },
@@ -73,6 +75,7 @@ export interface AuthContext {
   jti: string;
   email: string;
   fullName: string;
+  city: string | null;
 }
 
 declare global {
@@ -122,6 +125,7 @@ export async function requireAuth(req: Request, _res: Response, next: NextFuncti
       jti: session.jti,
       email: session.user.email,
       fullName: session.user.fullName,
+      city: session.user.city ?? null,
     };
 
     next();

@@ -1051,8 +1051,51 @@ textarea:focus-visible {
 /* On Phone (<=639px), turn heavy promo card grids into crisp horizontal swipe carousels to prevent vertical scroll fatigue */
 @media (max-width: 639px) {
   body:has(.mobile-sticky-footer) .call-me-back-float,
-  body:has(.sc-flow-footer) .call-me-back-float {
-    bottom: calc(var(--bottom-nav-height, 64px) + var(--safe-bottom, 0px) + 84px) !important;
+  body:has(.sc-flow-footer) .call-me-back-float,
+  body:has(.sc-checkout-sticky-bar) .call-me-back-float {
+    bottom: calc(var(--bottom-nav-height, 68px) + var(--safe-bottom, 0px) + 92px) !important;
+  }
+
+  /* Booking workflow phone polish: clear bottom nav, crisp full-width tap targets */
+  .sc-wf-page {
+    padding-bottom: calc(var(--bottom-nav-height, 68px) + var(--safe-bottom, 0px) + 40px) !important;
+  }
+
+  .sc-wf-actions {
+    display: flex;
+    flex-direction: column !important;
+    width: 100%;
+    gap: 10px !important;
+  }
+
+  .sc-wf-actions > .pb,
+  .sc-wf-actions > .sb,
+  .sc-wf-actions > a.pb,
+  .sc-wf-actions > a.sb,
+  .sc-wf-actions > button {
+    width: 100% !important;
+    min-height: 44px;
+    justify-content: center;
+    text-align: center;
+  }
+
+  .sc-wf-complaint-row {
+    width: 100% !important;
+    min-width: 0 !important;
+    justify-content: stretch !important;
+    flex-direction: column !important;
+    gap: 8px !important;
+  }
+
+  .sc-wf-complaint-row .input-field {
+    max-width: 100% !important;
+    width: 100% !important;
+  }
+
+  .sc-wf-complaint-row > button {
+    width: 100% !important;
+    min-height: 42px;
+    justify-content: center;
   }
   .sc-mobile-hscroll {
     display: flex !important;

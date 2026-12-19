@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   HiOutlineCalendarDays,
@@ -106,47 +106,108 @@ const WorkerVerification = () => {
   const [submitting, setSubmitting] = useState(false);
   const [previewCardWorker, setPreviewCardWorker] = useState(null);
 
-  const loadAll = async () => {
+  const loadedTabsRef = useRef({
+    meta: false,
+    applications: false,
+    appointments: false,
+    workers: false,
+    audit: false,
+  });
+
+  const loadMetadata = async () => {
+    const [catsRes, centresRes, assessorsRes] = await Promise.all([
+      requestApi('/api/catalog/categories'),
+      requestApi('/api/catalog/centres'),
+      requestApi('/api/manager/assessors'),
+    ]);
+    setCategories(catsRes.categories || []);
+    setCentres(centresRes.centres || []);
+    setAssessors(assessorsRes.assessors || []);
+    loadedTabsRef.current.meta = true;
+  };
+
+  const loadApplications = async () => {
+    const qs = new URLSearchParams();
+    if (statusFilter) qs.set('status', statusFilter);
+    if (categoryFilter) qs.set('categorySlug', categoryFilter);
+    if (search.trim()) qs.set('search', search.trim());
+    const appsRes = await requestApi(`/api/manager/applications?${qs.toString()}`);
+    setApplications(appsRes.applications || []);
+    loadedTabsRef.current.applications = true;
+  };
+
+  const loadTabData = async (tab = activeTab, force = false) => {
+    if (!force && loadedTabsRef.current[tab]) return;
     setLoading(true);
     setError('');
     try {
-      const qs = new URLSearchParams();
-      if (statusFilter) qs.set('status', statusFilter);
-      if (categoryFilter) qs.set('categorySlug', categoryFilter);
-      if (search.trim()) qs.set('search', search.trim());
-
-      const [appsRes, apptsRes, workersRes, logsRes, catsRes, centresRes, assessorsRes] = await Promise.all([
-        requestApi(`/api/manager/applications?${qs.toString()}`),
-        requestApi('/api/manager/appointments'),
-        requestApi('/api/manager/workers'),
-        requestApi('/api/manager/audit-logs'),
-        requestApi('/api/catalog/categories'),
-        requestApi('/api/catalog/centres'),
-        requestApi('/api/manager/assessors'),
-      ]);
-
-      setApplications(appsRes.applications || []);
-      setAppointments(apptsRes.appointments || []);
-      setWorkers(workersRes.workers || []);
-      setAuditLogs(logsRes.logs || []);
-      setCategories(catsRes.categories || []);
-      setCentres(centresRes.centres || []);
-      setAssessors(assessorsRes.assessors || []);
+      const jobs = [];
+      if (!loadedTabsRef.current.meta) jobs.push(loadMetadata());
+      if (tab === 'applications') {
+        jobs.push(loadApplications());
+      } else if (tab === 'appointments') {
+        jobs.push(
+          requestApi('/api/manager/appointments').then((res) => {
+            setAppointments(res.appointments || []);
+            loadedTabsRef.current.appointments = true;
+          })
+        );
+      } else if (tab === 'workers') {
+        jobs.push(
+          requestApi('/api/manager/workers').then((res) => {
+            setWorkers(res.workers || []);
+            loadedTabsRef.current.workers = true;
+          })
+        );
+      } else if (tab === 'audit') {
+        jobs.push(
+          requestApi('/api/manager/audit-logs').then((res) => {
+            setAuditLogs(res.logs || []);
+            loadedTabsRef.current.audit = true;
+          })
+        );
+      }
+      await Promise.all(jobs);
     } catch (err) {
-      setError(err.message || 'Failed to load admin verification data');
+      setError(err.message || 'Failed to load manager verification data');
     } finally {
       setLoading(false);
     }
   };
 
+  const loadAll = async () => {
+    loadedTabsRef.current = {
+      meta: loadedTabsRef.current.meta,
+      applications: false,
+      appointments: false,
+      workers: false,
+      audit: false,
+    };
+    await loadTabData(activeTab, true);
+  };
+
   useEffect(() => {
-    loadAll();
+    loadTabData(activeTab, false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [activeTab]);
+
+  useEffect(() => {
+    if (!loadedTabsRef.current.applications) return;
+    setLoading(true);
+    setError('');
+    loadApplications()
+      .catch((err) => setError(err.message || 'Failed to filter applications'))
+      .finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [statusFilter, categoryFilter]);
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
-    loadAll();
+    setLoading(true);
+    setError('');
+    loadApplications()
+      .catch((err) => setError(err.message || 'Failed to search applications'))
+      .finally(() => setLoading(false));
   };
 
   // ── Review Application ──────────────────────────────────────────────────
@@ -434,10 +495,10 @@ const WorkerVerification = () => {
       {/* Navigation Tabs */}
       <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '20px' }}>
         {[
-          { id: 'applications', label: `Applications (${applications.length})`, icon: HiOutlineClipboardDocumentCheck },
-          { id: 'appointments', label: `Appointments (${appointments.length})`, icon: HiOutlineCalendarDays },
-          { id: 'workers', label: `Workers & Progression (${workers.length})`, icon: HiOutlineUserGroup },
-          { id: 'audit', label: `Audit Logs (${auditLogs.length})`, icon: HiOutlineShieldCheck },
+          { id: 'applications', label: loadedTabsRef.current.applications ? `Applications (${applications.length})` : 'Applications', icon: HiOutlineClipboardDocumentCheck },
+          { id: 'appointments', label: loadedTabsRef.current.appointments ? `Appointments (${appointments.length})` : 'Appointments', icon: HiOutlineCalendarDays },
+          { id: 'workers', label: loadedTabsRef.current.workers ? `Workers & Progression (${workers.length})` : 'Workers & Progression', icon: HiOutlineUserGroup },
+          { id: 'audit', label: loadedTabsRef.current.audit ? `Audit Logs (${auditLogs.length})` : 'Audit Logs', icon: HiOutlineShieldCheck },
         ].map((t) => {
           const Icon = t.icon;
           const active = activeTab === t.id;

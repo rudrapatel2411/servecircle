@@ -180,7 +180,7 @@ const BookingHistory = () => {
   });
 
   return (
-    <div className="page-content" style={{ paddingBottom: '80px' }}>
+    <div className="page-content sc-wf-page" style={{ paddingBottom: '80px' }}>
       {invoiceDoc && (
         <InvoiceReceipt invoice={invoiceDoc} type="customer" onClose={() => setInvoiceDoc(null)} />
       )}
@@ -577,7 +577,7 @@ const BookingHistory = () => {
 
                     {/* Cancel & Support Complaint Row */}
                     <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '10px', alignItems: 'center' }}>
-                      <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                      <div className="sc-wf-actions" style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
                         {(['SEARCHING', 'PENDING_WORKER_ACCEPTANCE', 'AWAITING_PAYMENT', 'CONFIRMED', 'ASSIGNED', 'ACCEPTED', 'EN_ROUTE', 'ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS'].includes(b.status) ||
                           (b.status === 'COMPLETED' && !isPaidDone)) && (
                           <Link to={`/customer/live-tracking/${b.id}`} className="pb sz-s" style={{ textDecoration: 'none' }}>
@@ -599,19 +599,19 @@ const BookingHistory = () => {
                             </Link>
                           </>
                         )}
+                        {['SEARCHING', 'PENDING_WORKER_ACCEPTANCE', 'AWAITING_PAYMENT', 'CONFIRMED', 'ASSIGNED', 'ACCEPTED', 'EN_ROUTE', 'ARRIVED'].includes(b.status) && (
+                          <button
+                            type="button"
+                            className="pb rd sz-s"
+                            disabled={busyId === b.id}
+                            onClick={() => runAction(b.id, () => cancelCustomerBooking(b.id), 'Booking cancelled cleanly.')}
+                          >
+                            {busyId === b.id ? 'Updating...' : 'Cancel Booking'}
+                          </button>
+                        )}
                       </div>
-                      {['SEARCHING', 'PENDING_WORKER_ACCEPTANCE', 'AWAITING_PAYMENT', 'CONFIRMED', 'ASSIGNED', 'ACCEPTED', 'EN_ROUTE', 'ARRIVED'].includes(b.status) && (
-                        <button
-                          type="button"
-                          className="pb rd sz-s"
-                          disabled={busyId === b.id}
-                          onClick={() => runAction(b.id, () => cancelCustomerBooking(b.id), 'Booking cancelled cleanly.')}
-                        >
-                          {busyId === b.id ? 'Updating...' : 'Cancel Booking'}
-                        </button>
-                      )}
 
-                      <div style={{ display: 'flex', gap: '8px', flex: 1, justifyContent: 'flex-end', minWidth: 'min(240px, 100%)', flexWrap: 'wrap' }}>
+                      <div className="sc-wf-complaint-row" style={{ display: 'flex', gap: '8px', flex: 1, justifyContent: 'flex-end', minWidth: 'min(240px, 100%)', flexWrap: 'wrap' }}>
                         <input
                           className="input-field"
                           style={{ maxWidth: '240px' }}

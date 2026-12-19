@@ -98,7 +98,7 @@ export default function PostServiceReview() {
     booking.status === 'CLOSED' || ['PAID', 'CASH_COLLECTED'].includes(booking.paymentStatus);
 
   return (
-    <div className="page-content" style={{ maxWidth: '900px', margin: '0 auto', paddingBottom: '80px' }}>
+    <div className="page-content sc-wf-page" style={{ maxWidth: '900px', margin: '0 auto', paddingBottom: '80px' }}>
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <Link to="/customer/bookings" className="sb gl sm sz-s" style={{ marginBottom: '8px', textDecoration: 'none' }}>
@@ -215,7 +215,7 @@ export default function PostServiceReview() {
               />
             </div>
 
-            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+            <div className="sc-wf-actions" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
               <button type="submit" disabled={submitting} className="pb">
                 {submitting ? 'Submitting...' : `Submit Review${effectiveTip > 0 ? ` & ₹${effectiveTip} Tip` : ''}`}
               </button>

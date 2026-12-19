@@ -97,7 +97,13 @@
   .dashboard-content--with-category,
   .dashboard-layout--customer .dashboard-content,
   .dashboard-layout--customer .dashboard-content--with-category {
-    padding: 12px 12px calc(var(--bottom-nav-height, 64px) + var(--safe-bottom, 0px) + 88px) 12px;
+    padding: 12px 12px calc(var(--bottom-nav-height, 68px) + var(--safe-bottom, 0px) + 96px) 12px;
+  }
+
+  /* Extra clearance when a fixed bottom action bar sits above the bottom nav */
+  body:has(.sc-checkout-sticky-bar) .dashboard-content,
+  body:has(.sc-flow-footer) .dashboard-content {
+    padding-bottom: calc(var(--bottom-nav-height, 68px) + var(--safe-bottom, 0px) + 156px);
   }
 }
 

@@ -74,7 +74,7 @@ const ServiceDetail = () => {
   };
 
   return (
-    <div className="page-content" style={{ position: 'relative', maxWidth: '1240px', margin: '0 auto', width: '100%', minHeight: '92vh', padding: '8px 4px 32px' }}>
+    <div className="page-content sc-wf-page" style={{ position: 'relative', maxWidth: '1240px', margin: '0 auto', width: '100%', minHeight: '92vh', padding: '8px 4px 32px' }}>
       
       {/* Custom Toast Notification */}
       {toastMessage && (

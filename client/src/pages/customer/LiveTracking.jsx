@@ -468,7 +468,7 @@ export default function LiveTracking() {
   const balanceDue = Math.max(0, (booking.totalAmount || 0) - (booking.depositPaid || 0));
 
   return (
-    <div className="page-content" style={{ maxWidth: '960px', margin: '0 auto', paddingBottom: '80px' }}>
+    <div className="page-content sc-wf-page" style={{ maxWidth: '960px', margin: '0 auto', paddingBottom: '80px' }}>
       <ConfirmDialog
         open={cancelConfirmOpen}
         tone="rd"
@@ -780,7 +780,7 @@ export default function LiveTracking() {
           <p style={{ fontSize: '0.88rem', color: '#7F1D1D', marginBottom: '12px' }}>
             You can convert this request to a scheduled <strong>ADVANCE</strong> booking for tomorrow or any upcoming slot.
           </p>
-          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <div className="sc-wf-actions" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
             <input type="datetime-local" className="form-input" style={{ maxWidth: '240px' }} value={convertDate} onChange={(e) => setConvertDate(e.target.value)} />
             <button type="button" disabled={busy} onClick={handleConvertAdvance} className="pb sz-s">
               Schedule as ADVANCE Booking
@@ -808,7 +808,7 @@ export default function LiveTracking() {
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
+          <div className="sc-wf-actions" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
             {booking.status === 'AWAITING_PAYMENT' && (
               <Link to={`/customer/pay/${booking.id}`} className="pb" style={{ textDecoration: 'none' }}>
                 Pay Deposit (₹{booking.depositRequired}) →

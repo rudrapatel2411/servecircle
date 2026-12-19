@@ -355,7 +355,7 @@ const ServiceBookingPage = () => {
       createdBooking.status
     );
     return (
-      <div className="page-content" style={{ maxWidth: '880px', margin: '0 auto', paddingBottom: '80px' }}>
+      <div className="page-content sc-wf-page" style={{ maxWidth: '880px', margin: '0 auto', paddingBottom: '80px' }}>
         <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
           <div>
             <h1 className="page-title">Booking Live Tracker</h1>
@@ -519,7 +519,7 @@ const ServiceBookingPage = () => {
   }
 
   return (
-    <div className="page-content" style={{ maxWidth: '1160px', margin: '0 auto', paddingBottom: '80px' }}>
+    <div className="page-content sc-wf-page" style={{ maxWidth: '1160px', margin: '0 auto', paddingBottom: '80px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '18px' }}>
         <Link to="/customer/services" className="sb gl sm sz-s" style={{ textDecoration: 'none' }}>
           <HiOutlineArrowLeft /> All Services

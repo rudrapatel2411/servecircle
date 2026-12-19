@@ -15,6 +15,7 @@ import {
   WorkerRequestStatus,
 } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
+import { TtlCache } from '../lib/ttlCache.js';
 import { AppError } from '../lib/errors.js';
 import { getCommercialConfig, getMatchingConfig, type MatchingConfig } from './configService.js';
 import { buildArrivalDistanceNote, forwardGeocodeAddress, haversineDistanceKm } from './geoService.js';
@@ -1937,6 +1938,9 @@ export async function getBookingDispatchBundle(bookingId: string) {
   return { booking: withEmergencyMeta(booking), workerDiagnostics };
 }
 
+const activityCategoriesCache = new TtlCache<Array<{ id: string; name: string; slug: string }>>(10);
+const ACTIVITY_CATEGORIES_TTL_MS = 5 * 60_000;
+
 export async function getActivityLedger(params: {
   activeCityFilter?: string | null;
   fromDate?: Date;
@@ -2044,11 +2048,13 @@ export async function getActivityLedger(params: {
       orderBy: { createdAt: 'desc' },
       take: 250,
     }),
-    prisma.serviceCategory.findMany({
-      where: { isActive: true },
-      select: { id: true, name: true, slug: true },
-      orderBy: { sortOrder: 'asc' },
-    }),
+    activityCategoriesCache.getOrSet('active', ACTIVITY_CATEGORIES_TTL_MS, () =>
+      prisma.serviceCategory.findMany({
+        where: { isActive: true },
+        select: { id: true, name: true, slug: true },
+        orderBy: { sortOrder: 'asc' },
+      })
+    ),
   ]);
 
   const enriched = bookings.map((b) => {

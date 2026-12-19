@@ -791,3 +791,29 @@
 - Added `GET /api/manager/activity` in `server/src/routes/managerRoutes.ts` (city-scoped, supporting `fromDate`, `toDate`, `categorySlug`, `subscriptionTier`, `status`, and `search`, returning full booking/customer/worker/payout/subscription-tier activity + `subscriptionBreakdown`).
 - Created `client/src/pages/manager/ManagerActivity.jsx` (`/manager/activity`), wired into `App.jsx` and `Sidebar.jsx` (`Activity & Subscriptions`).
 - Verified `npm --prefix server run build` (`tsc`), `npm --prefix client run build` (`vite build`, 727 modules), and live `GET /api/manager/activity` (`200 OK` unfiltered & filtered by tier/date/search).
+
+## Handoff Journal — Manager Panel Performance Optimization (10–15s Load Fix)
+- **Root Cause Identified**:
+  - Remote Supabase Session Pooler (`aws-0-ap-northeast-2.pooler.supabase.com:5432`) has ~488ms RTT per SQL query, and `connection_limit=3` queued concurrent bursts.
+  - Deep Prisma `include` trees executed 10–14 separate SQL round-trips per request (`getActivityLedger`: 6.7s+ just for relation loading, up to 46.5s under contention; `training/overview`: 6.3s; `b2b/overview`: 9.0s).
+  - `ManagerAssessments.jsx` fired 7 parallel HTTP requests on mount and re-fired all 7 whenever `statusFilter` or `categoryFilter` changed.
+- **Changes Applied**:
+  - `server/src/lib/prisma.ts`: Increased Supabase pooler default `connection_limit` from `3` to `5`.
+  - `server/src/middleware/auth.ts`: Included `city` in cached `AuthContext` so `getManagerCityScope` executes with **0 DB queries** instead of `user.findUnique` per request.
+  - `server/src/routes/managerRoutes.ts`: Collapsed `/dashboard` from 6 parallel `count()` queries into 1 single parameterized `$queryRaw` query (**2,405ms → 516ms** cold, instant cached); added `TtlCache` (`15s`–`2m`) on `/dashboard`, `/assessors`, `/audit-logs`, `/training/overview`, `/b2b/overview`, and `/activity` with automatic invalidation on any successful manager mutation (`POST`/`PATCH`/`DELETE`).
+  - `server/src/services/bookingService.ts`: Cached `serviceCategory.findMany` in `getActivityLedger` for 5 minutes (saves ~973ms per cold activity request).
+  - `client/src/pages/manager/ManagerAssessments.jsx`: Replaced eager 7-request `loadAll()` with lazy per-tab fetching + one-time metadata loading; changing `statusFilter`/`categoryFilter`/`search` now only re-fetches `/api/manager/applications`.
+- **Verification**:
+  - `npm --prefix server run build` (`tsc`): passed (`exit code 0`).
+  - `npm --prefix client run build` (`vite build`, 729 modules): passed (`exit code 0`).
+  - Live SQL check against PostgreSQL confirmed `/dashboard` single SQL returns accurate counts in **516ms** (down from **2,405ms**).
+
+## Handoff Journal — Mobile Phone Booking Workflow Bottom-Nav Clearance Fix
+- **Issues Fixed (`<= 639px`)**:
+  - `.sc-bottom-nav` floats at `bottom: 8px + safe-area` (`height: 64px`, top edge `72px+`, `z-index: 950`).
+  - `PaymentCheckout.css`: `.sc-checkout-sticky-bar` was full-bleed at `bottom: 78px` (`z-index: 60`) and overlapped by `.call-me-back-float` (`z-index: 920`). Converted into a floating pill (`left/right: 10px`, `bottom: calc(var(--bottom-nav-height, 68px) + var(--safe-bottom, 0px) + 14px)`, `border-radius: 20px`, `z-index: 930`).
+  - `DashboardLayout.css`: Raised phone `.dashboard-content` bottom padding to `calc(var(--bottom-nav-height, 68px) + var(--safe-bottom, 0px) + 96px)` and `156px` when `.sc-checkout-sticky-bar` or `.sc-flow-footer` is present.
+  - `responsive.css`: Lifted `.call-me-back-float` above `.sc-checkout-sticky-bar` (`+ 92px`), and added `.sc-wf-page`, `.sc-wf-actions` (full-width `44px` tap targets), and `.sc-wf-complaint-row` phone utilities.
+  - Applied across all 6 workflow pages: `ServiceDetail.jsx`, `ServiceBookingPage.jsx`, `LiveTracking.jsx`, `PaymentCheckout.jsx`, `PostServiceReview.jsx`, and `BookingHistory.jsx` (moved `Cancel Booking` into `.sc-wf-actions` for uniform mobile stacking).
+- **Verification**:
+  - `npm --prefix client run build` (`vite build`, 729 modules): passed (`exit code 0`).

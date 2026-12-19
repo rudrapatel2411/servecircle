@@ -19,6 +19,7 @@ import {
   WorkerLevel,
 } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
+import { TtlCache } from '../lib/ttlCache.js';
 import { AppError, asyncHandler } from '../lib/errors.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { assertValidApplicationTransition, assertValidAppointmentTransition } from '../services/workflowRules.js';
@@ -65,12 +66,29 @@ export const managerRouter = Router();
 
 managerRouter.use(requireAuth, requireRole(UserRole.MANAGER));
 
-async function getManagerCityScope(req: import('express').Request): Promise<{ assignedCity: string | null; activeCityFilter: string | null }> {
-  const user = await prisma.user.findUnique({
-    where: { id: req.auth!.userId },
-    select: { city: true },
-  });
-  const assignedCity = user?.city?.trim() || null;
+// Invalidate short-lived manager read caches on any successful mutation.
+managerRouter.use((req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD' && req.method !== 'OPTIONS') {
+    res.on('finish', () => {
+      if (res.statusCode >= 200 && res.statusCode < 400) {
+        invalidateManagerCache();
+      }
+    });
+  }
+  next();
+});
+
+const managerCache = new TtlCache<unknown>(100);
+const DASHBOARD_TTL_MS = 15_000;
+const OVERVIEW_TTL_MS = 20_000;
+const ASSESSORS_TTL_MS = 2 * 60_000;
+
+function invalidateManagerCache() {
+  managerCache.clear();
+}
+
+function getManagerCityScope(req: import('express').Request): { assignedCity: string | null; activeCityFilter: string | null } {
+  const assignedCity = req.auth?.city?.trim() || null;
   const requested = typeof req.query.city === 'string' ? req.query.city.trim() : '';
   if (requested.toUpperCase() === 'ALL') {
     return { assignedCity, activeCityFilter: null };
@@ -81,62 +99,79 @@ async function getManagerCityScope(req: import('express').Request): Promise<{ as
 managerRouter.get(
   '/dashboard',
   asyncHandler(async (req, res) => {
-    const { assignedCity, activeCityFilter } = await getManagerCityScope(req);
-    const workerCityWhere: Prisma.WorkerProfileWhereInput = activeCityFilter
-      ? {
-          OR: [
-            { city: { equals: activeCityFilter, mode: 'insensitive' } },
-            { user: { city: { equals: activeCityFilter, mode: 'insensitive' } } },
-          ],
-        }
-      : {};
+    const { assignedCity, activeCityFilter } = getManagerCityScope(req);
+    const cacheKey = `dashboard:${(activeCityFilter || 'ALL').toLowerCase()}`;
 
-    const [
-      pendingApplications,
-      scheduledAppointments,
-      totalWorkers,
-      pendingTrainingRequests,
-      activeTrainees,
-      pendingGradeTests,
-    ] = await Promise.all([
-      prisma.workerSkillApplication.count({
-        where: {
-          status: { in: [ApplicationStatus.SUBMITTED, ApplicationStatus.UNDER_REVIEW, ApplicationStatus.INFO_REQUESTED, ApplicationStatus.RETEST_REQUIRED] },
-          workerProfile: workerCityWhere,
-        },
-      }),
-      prisma.assessmentAppointment.count({
-        where: {
-          status: { in: [AppointmentStatus.SCHEDULED, AppointmentStatus.RESCHEDULED, AppointmentStatus.CONFIRMED] },
-          workerProfile: workerCityWhere,
-        },
-      }),
-      prisma.workerProfile.count({ where: workerCityWhere }),
-      prisma.rookieTrainingEnrollment.count({
-        where: { status: 'REQUESTED', workerProfile: workerCityWhere },
-      }),
-      prisma.rookieTrainingEnrollment.count({
-        where: { status: { in: ['APPROVED_SCHEDULED', 'IN_TRAINING'] }, workerProfile: workerCityWhere },
-      }),
-      prisma.trainingTestRecord.count({
-        where: {
-          result: 'PENDING',
-          enrollment: { workerProfile: workerCityWhere },
-        },
-      }),
-    ]);
+    const stats = await managerCache.getOrSet(cacheKey, DASHBOARD_TTL_MS, async () => {
+      const cityFilter = activeCityFilter ? activeCityFilter.toLowerCase() : null;
+      const rows = await prisma.$queryRaw<
+        Array<{
+          pending_applications: bigint;
+          scheduled_appointments: bigint;
+          total_workers: bigint;
+          pending_training_requests: bigint;
+          active_trainees: bigint;
+          pending_grade_tests: bigint;
+        }>
+      >`
+        SELECT
+          (
+            SELECT COUNT(*) FROM worker_skill_applications a
+            JOIN worker_profiles wp ON wp.id = a."workerProfileId"
+            JOIN users u ON u.id = wp."userId"
+            WHERE a.status::text IN ('SUBMITTED', 'UNDER_REVIEW', 'INFO_REQUESTED', 'RETEST_REQUIRED')
+              AND (${cityFilter}::text IS NULL OR LOWER(COALESCE(wp.city, '')) = ${cityFilter} OR LOWER(COALESCE(u.city, '')) = ${cityFilter})
+          ) AS pending_applications,
+          (
+            SELECT COUNT(*) FROM assessment_appointments ap
+            JOIN worker_profiles wp ON wp.id = ap."workerProfileId"
+            JOIN users u ON u.id = wp."userId"
+            WHERE ap.status::text IN ('SCHEDULED', 'RESCHEDULED', 'CONFIRMED')
+              AND (${cityFilter}::text IS NULL OR LOWER(COALESCE(wp.city, '')) = ${cityFilter} OR LOWER(COALESCE(u.city, '')) = ${cityFilter})
+          ) AS scheduled_appointments,
+          (
+            SELECT COUNT(*) FROM worker_profiles wp
+            JOIN users u ON u.id = wp."userId"
+            WHERE (${cityFilter}::text IS NULL OR LOWER(COALESCE(wp.city, '')) = ${cityFilter} OR LOWER(COALESCE(u.city, '')) = ${cityFilter})
+          ) AS total_workers,
+          (
+            SELECT COUNT(*) FROM rookie_training_enrollments re
+            JOIN worker_profiles wp ON wp.id = re."workerProfileId"
+            JOIN users u ON u.id = wp."userId"
+            WHERE re.status::text = 'REQUESTED'
+              AND (${cityFilter}::text IS NULL OR LOWER(COALESCE(wp.city, '')) = ${cityFilter} OR LOWER(COALESCE(u.city, '')) = ${cityFilter})
+          ) AS pending_training_requests,
+          (
+            SELECT COUNT(*) FROM rookie_training_enrollments re
+            JOIN worker_profiles wp ON wp.id = re."workerProfileId"
+            JOIN users u ON u.id = wp."userId"
+            WHERE re.status::text IN ('APPROVED_SCHEDULED', 'IN_TRAINING')
+              AND (${cityFilter}::text IS NULL OR LOWER(COALESCE(wp.city, '')) = ${cityFilter} OR LOWER(COALESCE(u.city, '')) = ${cityFilter})
+          ) AS active_trainees,
+          (
+            SELECT COUNT(*) FROM training_test_records tt
+            JOIN rookie_training_enrollments re ON re.id = tt."enrollmentId"
+            JOIN worker_profiles wp ON wp.id = re."workerProfileId"
+            JOIN users u ON u.id = wp."userId"
+            WHERE tt.result::text = 'PENDING'
+              AND (${cityFilter}::text IS NULL OR LOWER(COALESCE(wp.city, '')) = ${cityFilter} OR LOWER(COALESCE(u.city, '')) = ${cityFilter})
+          ) AS pending_grade_tests
+      `;
+      const row = rows[0];
+      return {
+        pendingApplications: Number(row?.pending_applications ?? 0),
+        scheduledAppointments: Number(row?.scheduled_appointments ?? 0),
+        totalWorkers: Number(row?.total_workers ?? 0),
+        pendingTrainingRequests: Number(row?.pending_training_requests ?? 0),
+        activeTrainees: Number(row?.active_trainees ?? 0),
+        pendingGradeTests: Number(row?.pending_grade_tests ?? 0),
+      };
+    });
 
     res.json({
       assignedCity,
       activeCityFilter,
-      stats: {
-        pendingApplications,
-        scheduledAppointments,
-        totalWorkers,
-        pendingTrainingRequests,
-        activeTrainees,
-        pendingGradeTests,
-      },
+      stats,
     });
   })
 );
@@ -1256,11 +1291,13 @@ managerRouter.get(
 managerRouter.get(
   '/assessors',
   asyncHandler(async (_req, res) => {
-    const assessors = await prisma.user.findMany({
-      where: { role: { in: [UserRole.MANAGER, UserRole.ADMIN] } },
-      select: { id: true, fullName: true, email: true, city: true },
-      orderBy: { fullName: 'asc' },
-    });
+    const assessors = await managerCache.getOrSet('assessors', ASSESSORS_TTL_MS, () =>
+      prisma.user.findMany({
+        where: { role: { in: [UserRole.MANAGER, UserRole.ADMIN] } },
+        select: { id: true, fullName: true, email: true, city: true },
+        orderBy: { fullName: 'asc' },
+      })
+    );
     res.json({ assessors });
   })
 );
@@ -1268,11 +1305,13 @@ managerRouter.get(
 managerRouter.get(
   '/audit-logs',
   asyncHandler(async (_req, res) => {
-    const logs = await prisma.adminAuditLog.findMany({
-      include: { admin: { select: { id: true, fullName: true, email: true } } },
-      orderBy: { createdAt: 'desc' },
-      take: 100,
-    });
+    const logs = await managerCache.getOrSet('audit-logs', DASHBOARD_TTL_MS, () =>
+      prisma.adminAuditLog.findMany({
+        include: { admin: { select: { id: true, fullName: true, email: true } } },
+        orderBy: { createdAt: 'desc' },
+        take: 100,
+      })
+    );
     res.json({ logs });
   })
 );
@@ -1306,7 +1345,9 @@ managerRouter.patch(
 managerRouter.get(
   '/training/overview',
   asyncHandler(async (_req, res) => {
-    const overview = await getAdminTrainingOverview();
+    const overview = await managerCache.getOrSet('training:overview', OVERVIEW_TTL_MS, () =>
+      getAdminTrainingOverview()
+    );
     res.json(overview);
   })
 );
@@ -1614,7 +1655,9 @@ managerRouter.delete(
 managerRouter.get(
   '/b2b/overview',
   asyncHandler(async (_req, res) => {
-    const overview = await getAdminB2BOverview();
+    const overview = await managerCache.getOrSet('b2b:overview', OVERVIEW_TTL_MS, () =>
+      getAdminB2BOverview()
+    );
     res.json(overview);
   })
 );
@@ -1832,18 +1875,21 @@ managerRouter.post(
 managerRouter.get(
   '/activity',
   asyncHandler(async (req, res) => {
-    const { activeCityFilter } = await getManagerCityScope(req);
-    const result = await getActivityLedger({
-      activeCityFilter,
-      fromDate: typeof req.query.fromDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.fromDate) ? new Date(`${req.query.fromDate}T00:00:00.000Z`) : undefined,
-      toDate: typeof req.query.toDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.toDate) ? new Date(`${req.query.toDate}T23:59:59.999Z`) : undefined,
-      categorySlug: typeof req.query.categorySlug === 'string' && req.query.categorySlug && req.query.categorySlug !== 'ALL' ? req.query.categorySlug : undefined,
-      subscriptionTier: typeof req.query.subscriptionTier === 'string' && req.query.subscriptionTier && req.query.subscriptionTier !== 'ALL' ? req.query.subscriptionTier.toUpperCase() : undefined,
-      status: typeof req.query.status === 'string' && req.query.status && req.query.status !== 'ALL' ? req.query.status : undefined,
-      paymentMethod: typeof req.query.paymentMethod === 'string' && req.query.paymentMethod && req.query.paymentMethod !== 'ALL' ? req.query.paymentMethod : undefined,
-      bookingMode: typeof req.query.bookingMode === 'string' && req.query.bookingMode && req.query.bookingMode !== 'ALL' ? req.query.bookingMode : undefined,
-      search: typeof req.query.search === 'string' ? req.query.search.trim() : '',
-    });
+    const { activeCityFilter } = getManagerCityScope(req);
+    const cacheKey = `activity:${activeCityFilter || 'ALL'}:${JSON.stringify(req.query)}`;
+    const result = await managerCache.getOrSet(cacheKey, DASHBOARD_TTL_MS, () =>
+      getActivityLedger({
+        activeCityFilter,
+        fromDate: typeof req.query.fromDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.fromDate) ? new Date(`${req.query.fromDate}T00:00:00.000Z`) : undefined,
+        toDate: typeof req.query.toDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(req.query.toDate) ? new Date(`${req.query.toDate}T23:59:59.999Z`) : undefined,
+        categorySlug: typeof req.query.categorySlug === 'string' && req.query.categorySlug && req.query.categorySlug !== 'ALL' ? req.query.categorySlug : undefined,
+        subscriptionTier: typeof req.query.subscriptionTier === 'string' && req.query.subscriptionTier && req.query.subscriptionTier !== 'ALL' ? req.query.subscriptionTier.toUpperCase() : undefined,
+        status: typeof req.query.status === 'string' && req.query.status && req.query.status !== 'ALL' ? req.query.status : undefined,
+        paymentMethod: typeof req.query.paymentMethod === 'string' && req.query.paymentMethod && req.query.paymentMethod !== 'ALL' ? req.query.paymentMethod : undefined,
+        bookingMode: typeof req.query.bookingMode === 'string' && req.query.bookingMode && req.query.bookingMode !== 'ALL' ? req.query.bookingMode : undefined,
+        search: typeof req.query.search === 'string' ? req.query.search.trim() : '',
+      })
+    );
     res.json(result);
   })
 );

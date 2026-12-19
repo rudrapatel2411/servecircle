@@ -10,7 +10,7 @@ function buildPoolSafeDatabaseUrl(): string | undefined {
     const isSupabasePooler = parsed.hostname.includes('pooler.supabase.com');
     if (isSupabasePooler) {
       if (!parsed.searchParams.has('connection_limit')) {
-        parsed.searchParams.set('connection_limit', '3');
+        parsed.searchParams.set('connection_limit', '5');
       }
       if (!parsed.searchParams.has('pool_timeout')) {
         parsed.searchParams.set('pool_timeout', '30');
