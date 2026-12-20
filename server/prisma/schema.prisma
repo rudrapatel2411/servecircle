@@ -1320,7 +1320,7 @@ model B2BOrganization {
   contactPhone String
   contactEmail String?
   address      String
-  city         String   @default("Ahmedabad")
+  city         String   @default("Bhavnagar")
   pincode      String?
   status       String   @default("ACTIVE")
   createdAt    DateTime @default(now())

@@ -38,8 +38,8 @@ export async function ensureOrgForUser(userId: string) {
       contactName: user.fullName || 'Site Manager',
       contactPhone: user.phone || '9876543210',
       contactEmail: user.email,
-      address: user.address || 'Ahmedabad',
-      city: user.city || 'Ahmedabad',
+      address: user.address || 'Bhavnagar, Gujarat',
+      city: user.city || 'Bhavnagar',
       status: 'ACTIVE',
     },
   });

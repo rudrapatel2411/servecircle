@@ -41,7 +41,7 @@ b2bRouter.patch(
       contactPhone: z.string().trim().min(10).max(20),
       contactEmail: z.string().trim().email().optional().nullable(),
       address: z.string().trim().min(4).max(300),
-      city: z.string().trim().min(2).max(80).default('Ahmedabad'),
+      city: z.string().trim().min(2).max(80).default('Bhavnagar'),
       pincode: z.string().trim().max(12).optional().nullable(),
     });
     const data = schema.parse(req.body);

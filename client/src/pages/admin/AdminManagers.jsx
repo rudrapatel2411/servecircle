@@ -11,6 +11,7 @@ import { requestApi } from '../../utils/authSession.js';
 import '../admin/AdminPages.css';
 
 const CITY_OPTIONS = [
+  'Bhavnagar',
   'Ahmedabad',
   'Surat',
   'Vadodara',
@@ -36,7 +37,7 @@ export default function AdminManagers() {
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
-  const [cityChoice, setCityChoice] = useState('Ahmedabad');
+  const [cityChoice, setCityChoice] = useState('Bhavnagar');
   const [customCity, setCustomCity] = useState('');
 
   const [editingId, setEditingId] = useState(null);

@@ -200,7 +200,7 @@ const B2BClientDashboard = () => {
                 <div style={{ display: 'grid', gap: '8px', fontSize: '0.88rem', color: 'var(--ink2)' }}>
                   <div><strong>Name:</strong> {org?.name || 'Green Valley Society'}</div>
                   <div><strong>Type:</strong> {org?.orgType || 'Residential Society'} {org?.gstin ? `· GSTIN: ${org.gstin}` : ''}</div>
-                  <div><strong>Address:</strong> {org?.address || 'Ahmedabad'} {org?.pincode ? `- ${org.pincode}` : ''}</div>
+                  <div><strong>Address:</strong> {org?.address || org?.city || 'Bhavnagar, Gujarat'} {org?.pincode ? `- ${org.pincode}` : ''}</div>
                   <div><strong>Primary POC:</strong> {org?.contactName || 'Manager'}</div>
                   <div>
                     <strong><HiOutlinePhone style={{ verticalAlign: 'middle' }} /> Phone:</strong> {org?.contactPhone || '9876543210'}

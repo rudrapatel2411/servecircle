@@ -56,7 +56,7 @@ export async function downloadInvoicePdf(doc) {
   pdf.setFont('helvetica', 'normal');
   pdf.setFontSize(8.5);
   pdf.setTextColor(219, 234, 254);
-  pdf.text('ServeCircle Technologies Pvt. Ltd. | Ahmedabad, Gujarat', margin, 21.5);
+  pdf.text('ServeCircle Technologies Pvt. Ltd. | Bhavnagar, Gujarat', margin, 21.5);
   pdf.text(`GSTIN: 24AABCS9123K1Z5  |  SAC: ${doc.sacCode || '998599'}`, margin, 26.5);
 
   pdf.setTextColor(255, 255, 255);

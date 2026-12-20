@@ -1089,9 +1089,9 @@ adminRouter.get(
 const PARTNERS_CONFIG_KEY = 'admin_partners_directory';
 const DEFAULT_PARTNERS = [
   { id: 'pt-1', name: 'PM Kaushal Vikas Yojana', type: 'government', contact: 'District Officer', email: 'pmkvy@gov.in', phone: '1800-123-4567', desc: 'Skill development training for underprivileged youth.', partnership: 'training', status: 'active', city: 'Pan India', since: 'Jan 2025' },
-  { id: 'pt-2', name: 'Seva Foundation', type: 'ngo', contact: 'Rohit Sharma', email: 'info@sevafoundation.org', phone: '9876512345', desc: 'NGO supporting women empowerment through home-based services.', partnership: 'social_impact', status: 'active', city: 'Ahmedabad', since: 'Jun 2025' },
-  { id: 'pt-3', name: 'TechPark Offices', type: 'corporate', contact: 'Ankit Mehta', email: 'admin@techpark.co', phone: '9876598765', desc: 'Corporate office maintenance contract.', partnership: 'bulk_client', status: 'active', city: 'Ahmedabad', since: 'Jan 2026' },
-  { id: 'pt-4', name: 'Green Valley Society', type: 'society', contact: 'Secretary', email: 'gv@society.com', phone: '9876600001', desc: 'Residential society with 200+ flats.', partnership: 'bulk_client', status: 'active', city: 'Ahmedabad', since: 'Mar 2026' },
+  { id: 'pt-2', name: 'Seva Foundation', type: 'ngo', contact: 'Rohit Sharma', email: 'info@sevafoundation.org', phone: '9876512345', desc: 'NGO supporting women empowerment through home-based services.', partnership: 'social_impact', status: 'active', city: 'Bhavnagar', since: 'Jun 2025' },
+  { id: 'pt-3', name: 'TechPark Offices', type: 'corporate', contact: 'Ankit Mehta', email: 'admin@techpark.co', phone: '9876598765', desc: 'Corporate office maintenance contract.', partnership: 'bulk_client', status: 'active', city: 'Bhavnagar', since: 'Jan 2026' },
+  { id: 'pt-4', name: 'Green Valley Society', type: 'society', contact: 'Secretary', email: 'gv@society.com', phone: '9876600001', desc: 'Residential society with 200+ flats.', partnership: 'bulk_client', status: 'active', city: 'Bhavnagar', since: 'Mar 2026' },
   { id: 'pt-5', name: 'Skill India Foundation', type: 'ngo', contact: 'Meera Patel', email: 'contact@skillindia.org', phone: '9876500100', desc: 'Training and placement for ITI graduates.', partnership: 'training', status: 'pending', city: 'Gujarat', since: '' },
 ];
 

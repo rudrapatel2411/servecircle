@@ -157,7 +157,7 @@ const RegisterPage = () => {
                     className="fld"
                     value={form.city}
                     onChange={(event) => update('city', event.target.value)}
-                    placeholder="e.g., Ahmedabad, Pune"
+                    placeholder="e.g., Bhavnagar, Ahmedabad, Surat"
                   />
                 </div>
               </div>

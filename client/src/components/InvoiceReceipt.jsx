@@ -64,7 +64,7 @@ function normalizeInvoiceData(invoice, type = 'customer') {
       sacCode: '998599',
       billToName: org.name || 'Corporate Partner',
       billToSub1: org.contactName ? `Attn: ${org.contactName}${org.contactPhone ? ` (${org.contactPhone})` : ''}` : '',
-      billToSub2: org.address || 'Ahmedabad, Gujarat',
+      billToSub2: [org.address, org.city].filter(Boolean).join(', ') || 'Bhavnagar, Gujarat',
       billToGstin: org.gstin || '',
       providerLabel: 'ServeCircle Enterprise Facilities Team',
       rows: [
@@ -228,7 +228,7 @@ function buildDownloadHtml(doc) {
     <div class="head">
       <div>
         <div class="brand">ServeCircle</div>
-        <div class="sub">ServeCircle Technologies Pvt. Ltd. · Ahmedabad, Gujarat</div>
+        <div class="sub">ServeCircle Technologies Pvt. Ltd. · Bhavnagar, Gujarat</div>
         <div class="sub">GSTIN: 24AABCS9123K1Z5 · SAC: ${escapeHtml(doc.sacCode)}</div>
       </div>
       <div class="right">
@@ -286,7 +286,7 @@ function ReceiptSheet({ doc }) {
       <div className="sc-receipt-head">
         <div>
           <div className="sc-receipt-brand">ServeCircle</div>
-          <div className="sc-receipt-subbrand">ServeCircle Technologies Pvt. Ltd. · Ahmedabad, Gujarat</div>
+          <div className="sc-receipt-subbrand">ServeCircle Technologies Pvt. Ltd. · Bhavnagar, Gujarat</div>
           <div className="sc-receipt-subbrand">GSTIN: 24AABCS9123K1Z5 · SAC: {doc.sacCode}</div>
         </div>
         <div className="sc-receipt-badge-box">

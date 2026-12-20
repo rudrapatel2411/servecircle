@@ -276,7 +276,7 @@ const WorkerRegister = () => {
               <AlertBanner
                 tone="ok"
                 icon={HiOutlineMapPin}
-                title={`ServeCircle Hub, ${form.city || 'Ahmedabad'}`}
+                title={`ServeCircle Hub, ${form.city || 'Bhavnagar'}`}
                 message={`Our team will contact you on ${form.phone} to schedule your visit slot.`}
               />
             </div>
@@ -414,7 +414,7 @@ const WorkerRegister = () => {
                       required
                       value={form.city}
                       onChange={(e) => update('city', e.target.value)}
-                      placeholder="e.g., Ahmedabad, Surat, Vadodara"
+                      placeholder="e.g., Bhavnagar, Surat, Ahmedabad"
                     />
                   </div>
                 </div>
