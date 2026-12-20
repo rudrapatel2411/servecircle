@@ -1053,12 +1053,12 @@ input[type=range].sc-range::-moz-range-thumb {
    ========================================================================== */
 .tc {
   position: fixed;
-  top: 16px;
+  top: 72px;
   left: 16px;
   right: 16px;
   max-width: 390px;
   margin-left: auto;
-  z-index: var(--z-toast, 1300);
+  z-index: 1500;
   display: flex;
   flex-direction: column;
   gap: 10px;

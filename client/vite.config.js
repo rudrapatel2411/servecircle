@@ -16,7 +16,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     build: {
-      emptyOutDir: false,
+      emptyOutDir: true,
     },
     server: {
       host: true,

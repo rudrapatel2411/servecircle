@@ -2,6 +2,7 @@ import http from 'node:http';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import compression from 'compression';
 import { env } from './config/env.js';
 import { errorHandler } from './lib/errors.js';
 import { prisma } from './lib/prisma.js';
@@ -22,6 +23,7 @@ export function createApp() {
   const app = express();
 
   app.use(helmet());
+  app.use(compression());
   app.use(
     cors({
       origin: env.allowedOrigins.length === 1 ? env.allowedOrigins[0] : env.allowedOrigins,

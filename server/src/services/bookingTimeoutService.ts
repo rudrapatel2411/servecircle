@@ -334,6 +334,37 @@ async function notifyAdminEscalation(params: {
 export async function processBookingWorkflowTimeouts(now = new Date()) {
   const cfg = await getCommercialConfig();
 
+  // Single lightweight probe so idle sweeps cost 1 micro-query instead of 10 remote round-trips
+  const [probe] = await prisma.$queryRaw<Array<{ has_work: boolean }>>`
+    SELECT (
+      EXISTS(
+        SELECT 1 FROM "booking_quotations"
+        WHERE "status" = 'PENDING' AND "createdAt" <= ${new Date(now.getTime() - cfg.quotationExpiryMin * MIN_MS)}
+      )
+      OR EXISTS(
+        SELECT 1 FROM "bookings"
+        WHERE "status" IN (
+          'PENDING_WORKER_ACCEPTANCE',
+          'AWAITING_PAYMENT',
+          'ACCEPTED',
+          'CONFIRMED',
+          'ASSIGNED',
+          'EN_ROUTE',
+          'ARRIVED',
+          'OTP_VERIFIED',
+          'IN_PROGRESS',
+          'COMPLETED'
+        )
+        OR ("isEmergency" = true AND "status" = 'SEARCHING')
+        OR ("subStatus" IN ('cancelled_visiting_fee', 'cancelled_arrival_fee') AND "paymentStatus" = 'UNPAID')
+      )
+    ) AS has_work
+  `;
+
+  if (probe && !probe.has_work) {
+    return;
+  }
+
   // 1. Extra-work quotation expiry (15 min, NO ₹199 penalty)
   const quoteCutoff = new Date(now.getTime() - cfg.quotationExpiryMin * MIN_MS);
   const staleQuotes = await prisma.bookingQuotation.findMany({

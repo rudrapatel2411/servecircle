@@ -24,7 +24,6 @@ import { ConfirmDialog } from '../../components/ui';
 import {
   collectCodPayment,
   fetchWorkerJobsBundle,
-  rateCustomer,
   respondToJobRequest,
   sendWorkerHeartbeat,
   submitQuoteRevision,
@@ -113,13 +112,9 @@ const WorkerJobs = () => {
   const [quoteForms, setQuoteForms] = useState({});
   const [expandedQuoteIds, setExpandedQuoteIds] = useState({});
   const [completionNotes, setCompletionNotes] = useState({});
-  const [customerRatings, setCustomerRatings] = useState({});
-  const [ratingPromptJob, setRatingPromptJob] = useState(null);
-  const [ratingModalDraft, setRatingModalDraft] = useState({ rating: 5, note: '' });
   const [liveWorkerCoords, setLiveWorkerCoords] = useState(null);
   const [gpsRefreshing, setGpsRefreshing] = useState(false);
   const [confirmArrivalCancelJob, setConfirmArrivalCancelJob] = useState(null);
-  const promptedRatingIdsRef = useRef(new Set());
 
   const showToast = (msg) => {
     setToast(msg);
@@ -229,7 +224,7 @@ const WorkerJobs = () => {
     ].map((evt) => subscribeRealtimeEvent(evt, refresh));
 
     const unsubPay = subscribeRealtimeEvent('booking:payment_updated', async (payload) => {
-      const nextBundle = await loadJobs();
+      await loadJobs();
       const isDone =
         payload?.status === 'CLOSED' ||
         ['PAID', 'CASH_COLLECTED'].includes(payload?.paymentStatus) ||
@@ -238,14 +233,7 @@ const WorkerJobs = () => {
         playAlertSound('important');
         triggerAlertVibration('NORMAL');
         showToast(payload?.message || `Payment Done for ${payload?.bookingCode || 'booking'}! Service completed.`);
-        if (payload?.bookingId && !promptedRatingIdsRef.current.has(payload.bookingId)) {
-          const matched = (nextBundle?.jobs || []).find((j) => j.id === payload.bookingId);
-          if (matched && !matched.review?.workerToCustomerRating) {
-            promptedRatingIdsRef.current.add(payload.bookingId);
-            setRatingModalDraft({ rating: 5, note: '' });
-            setRatingPromptJob(matched);
-          }
-        }
+        setActiveTab('completed');
       } else if (payload?.message) {
         playAlertSound('NORMAL');
         showToast(payload.message);
@@ -850,7 +838,7 @@ const WorkerJobs = () => {
                       />
 
                       {/* Extra Work Quotation Revision (Collapsible unless active/pending) */}
-                      <div style={{ padding: '12px 14px', borderRadius: '14px', background: '#fefce8', border: '1px solid #fde047' }}>
+                      <div style={{ padding: '12px 14px', borderRadius: '14px', background: '#fefce8', border: '1px solid #fde047', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box', overflow: 'hidden' }}>
                         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                           <strong style={{ fontSize: '0.84rem' }}>Extra Parts / Work Quote</strong>
                           <button
@@ -899,7 +887,15 @@ const WorkerJobs = () => {
                                     }));
                                   }}
                                   className={`chip gl sm ${isAdded ? 'active' : ''}`}
-                                  style={!isAdded ? { borderColor: 'rgba(217, 119, 6, 0.35)' } : undefined}
+                                  style={{
+                                    whiteSpace: 'normal',
+                                    textAlign: 'left',
+                                    maxWidth: '100%',
+                                    height: 'auto',
+                                    lineHeight: 1.3,
+                                    wordBreak: 'break-word',
+                                    ...(!isAdded ? { borderColor: 'rgba(217, 119, 6, 0.35)' } : {}),
+                                  }}
                                 >
                                   {isAdded ? '✓ ' : '+ '}
                                   {preset.label} (₹{preset.amount})
@@ -910,14 +906,14 @@ const WorkerJobs = () => {
                         </div>
 
                         {selectedItems.length > 0 && (
-                          <div className="sk" style={{ marginTop: '10px', padding: '12px', borderRadius: '14px' }}>
+                          <div className="sk" style={{ marginTop: '10px', padding: '12px', borderRadius: '14px', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box', overflow: 'hidden' }}>
                             <div style={{ fontSize: '0.76rem', fontWeight: 700, color: 'var(--ink)', marginBottom: '6px' }}>
                               Selected Parts / Work Items ({selectedItems.length})
                             </div>
                             <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
                               {selectedItems.map((it, idx) => (
-                                <div key={`${it.label}-${idx}`} style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap' }}>
-                                  <span style={{ flex: 1, minWidth: '150px', fontSize: '0.8rem', fontWeight: 600 }}>
+                                <div key={`${it.label}-${idx}`} style={{ display: 'flex', gap: '6px', alignItems: 'center', flexWrap: 'wrap', minWidth: 0 }}>
+                                  <span style={{ flex: '1 1 140px', minWidth: 0, overflowWrap: 'anywhere', fontSize: '0.8rem', fontWeight: 600 }}>
                                     {it.label} <span style={{ color: '#64748b' }}>({it.category})</span>
                                   </span>
                                   <input
@@ -949,10 +945,10 @@ const WorkerJobs = () => {
                           </div>
                         )}
 
-                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '10px' }}>
+                        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '10px', minWidth: 0 }}>
                           <input
                             className="input-field"
-                            style={{ flex: 1.5, minWidth: '150px' }}
+                            style={{ flex: '1.5 1 160px', minWidth: 0, width: '100%', boxSizing: 'border-box' }}
                             placeholder="Reason (auto-filled or custom)"
                             value={quoteDraft.reason}
                             onChange={(e) =>
@@ -961,7 +957,7 @@ const WorkerJobs = () => {
                           />
                           <input
                             className="input-field"
-                            style={{ flex: 1, minWidth: '130px' }}
+                            style={{ flex: '1 1 130px', minWidth: 0, width: '100%', boxSizing: 'border-box' }}
                             placeholder="Custom item (optional)"
                             value={quoteDraft.label}
                             onChange={(e) =>
@@ -970,7 +966,7 @@ const WorkerJobs = () => {
                           />
                           <select
                             className="input-field"
-                            style={{ maxWidth: '105px' }}
+                            style={{ flex: '0 1 105px', minWidth: '90px', boxSizing: 'border-box' }}
                             value={quoteDraft.category || 'PART'}
                             onChange={(e) =>
                               setQuoteForms((q) => ({ ...q, [job.id]: { ...quoteDraft, category: e.target.value } }))
@@ -983,7 +979,7 @@ const WorkerJobs = () => {
                           <input
                             type="number"
                             className="input-field"
-                            style={{ maxWidth: '100px' }}
+                            style={{ flex: '0 1 100px', minWidth: '88px', boxSizing: 'border-box' }}
                             placeholder="₹ Amount"
                             value={quoteDraft.amount}
                             onChange={(e) =>
@@ -1049,10 +1045,8 @@ const WorkerJobs = () => {
                                   ? 'Payment Done! Service is now completed.'
                                   : 'Work finished! Waiting for customer payment.'
                             );
-                            if (res?.booking?.status === 'CLOSED' && !promptedRatingIdsRef.current.has(job.id)) {
-                              promptedRatingIdsRef.current.add(job.id);
-                              setRatingModalDraft({ rating: 5, note: '' });
-                              setRatingPromptJob({ ...job, ...res.booking });
+                            if (res?.booking?.status === 'CLOSED') {
+                              setActiveTab('completed');
                             }
                           }}
                         >
@@ -1129,151 +1123,140 @@ const WorkerJobs = () => {
               No completed jobs yet.
             </div>
           ) : (
-            completedJobs.map((j) => (
-              <div key={j.id} className="glass" style={{ padding: '18px', borderRadius: '18px' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: '6px' }}>
-                  <span className="pill s-ok">Service Done</span>
-                  <strong>{formatInr(j.totalAmount)}</strong>
-                </div>
-                <h4 style={{ margin: '0 0 4px' }}>{j.service?.name}</h4>
-                <div style={{ fontSize: '0.8rem', color: 'var(--ink-3)', marginBottom: '10px' }}>
-                  {j.bookingCode} · Payment: {String(j.paymentStatus || '').replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())} · {formatDate(j.closedAt || j.completedAt || j.createdAt)}
-                </div>
-                {j.review?.workerToCustomerRating ? (
-                  <div style={{ fontSize: '0.8rem', color: '#15803d', fontWeight: 700 }}>
-                    Customer Rated: {j.review.workerToCustomerRating}/5 ★
+            completedJobs.map((j) => {
+              const beforePhotos = (j.proofs || []).filter((p) => p.stage === 'BEFORE_SERVICE');
+              const afterPhotos = (j.proofs || []).filter((p) => p.stage === 'AFTER_SERVICE');
+              const hasPhotos = beforePhotos.length > 0 || afterPhotos.length > 0;
+              const wfNotes = typeof j.workflowState?.completionNotes === 'string' ? j.workflowState.completionNotes : '';
+
+              return (
+                <div key={j.id} className="glass" style={{ padding: '18px', borderRadius: '18px', display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                    <span className="pill s-ok">Service Done</span>
+                    <strong>{formatInr(j.totalAmount)}</strong>
                   </div>
-                ) : (
-                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
-                    <select
-                      className="input-field"
-                      style={{ width: '92px', flexShrink: 0 }}
-                      value={customerRatings[j.id]?.rating || 5}
-                      onChange={(e) =>
-                        setCustomerRatings((r) => ({ ...r, [j.id]: { ...r[j.id], rating: Number(e.target.value) } }))
-                      }
-                    >
-                      {[5, 4, 3, 2, 1].map((n) => (
-                        <option key={n} value={n}>{n} ★</option>
-                      ))}
-                    </select>
-                    <input
-                      className="input-field"
-                      style={{ flex: '1 1 200px', minWidth: '200px' }}
-                      placeholder="Optional customer feedback..."
-                      value={customerRatings[j.id]?.note || ''}
-                      onChange={(e) =>
-                        setCustomerRatings((r) => ({ ...r, [j.id]: { ...r[j.id], note: e.target.value } }))
-                      }
-                    />
-                    <button
-                      type="button"
-                      className="btn btn-outline btn-sm"
-                      disabled={busyId === j.id}
-                      onClick={() =>
-                        runAction(
-                          j.id,
-                          () =>
-                            rateCustomer(
-                              token,
-                              j.id,
-                              customerRatings[j.id]?.rating || 5,
-                              customerRatings[j.id]?.note || ''
-                            ),
-                          'Customer experience rated!'
-                        )
-                      }
-                    >
-                      Rate Customer (Optional)
-                    </button>
+
+                  <div>
+                    <h4 style={{ margin: '0 0 4px' }}>{j.service?.name}</h4>
+                    <div style={{ fontSize: '0.8rem', color: 'var(--ink-3)', lineHeight: 1.5 }}>
+                      <div>
+                        <strong>{j.bookingCode}</strong> · {j.category?.name || 'Service'} · {formatDate(j.closedAt || j.completedAt || j.createdAt)}
+                      </div>
+                      <div>
+                        Customer: <strong>{j.customer?.fullName || 'Customer'}</strong> · Payment: {String(j.paymentStatus || '').replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())}
+                      </div>
+                      {j.earningLedger?.workerNetAmount != null && (
+                        <div style={{ color: '#15803d', fontWeight: 700 }}>
+                          Your Net Earning: {formatInr(j.earningLedger.workerNetAmount)}
+                        </div>
+                      )}
+                      {j.problemDescription && (
+                        <div style={{ marginTop: '4px', color: 'var(--ink-2)' }}>
+                          Issue: {j.problemDescription}
+                        </div>
+                      )}
+                      {wfNotes && (
+                        <div style={{ marginTop: '2px', color: 'var(--ink-2)' }}>
+                          Note: {wfNotes}
+                        </div>
+                      )}
+                    </div>
                   </div>
-                )}
-              </div>
-            ))
+
+                  {/* Customer Rating Given to Worker */}
+                  <div
+                    style={{
+                      padding: '10px 12px',
+                      borderRadius: '12px',
+                      background: j.review?.rating ? '#fefce8' : 'rgba(148,163,184,0.1)',
+                      border: j.review?.rating ? '1px solid #fde68a' : '1px solid rgba(148,163,184,0.25)',
+                    }}
+                  >
+                    <div style={{ fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em', color: j.review?.rating ? '#92400e' : 'var(--ink-3)', marginBottom: '4px' }}>
+                      Customer Rating for You
+                    </div>
+                    {j.review?.rating ? (
+                      <>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+                          <span style={{ color: '#d97706', fontWeight: 800, fontSize: '0.95rem' }}>
+                            {'★'.repeat(Math.max(1, Math.min(5, j.review.rating)))}
+                            <span style={{ color: '#cbd5e1' }}>{'★'.repeat(Math.max(0, 5 - j.review.rating))}</span>{' '}
+                            {j.review.rating}/5
+                          </span>
+                          {j.review.tipAmount > 0 && (
+                            <span className="pill s-ok" style={{ fontSize: '0.72rem', padding: '2px 8px' }}>
+                              Tip: {formatInr(j.review.tipAmount)}
+                            </span>
+                          )}
+                        </div>
+                        {j.review.comment && (
+                          <div style={{ fontSize: '0.82rem', color: 'var(--navy, #0B1E4F)', marginTop: '4px' }}>
+                            &ldquo;{j.review.comment}&rdquo;
+                          </div>
+                        )}
+                      </>
+                    ) : (
+                      <div style={{ fontSize: '0.8rem', color: 'var(--ink-3)' }}>
+                        No rating submitted by customer yet.
+                      </div>
+                    )}
+                  </div>
+
+                  {/* Before & After Service Photos */}
+                  <div>
+                    <div style={{ fontSize: '0.72rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--ink-3)', marginBottom: '6px' }}>
+                      Before &amp; After Photos
+                    </div>
+                    {!hasPhotos ? (
+                      <div style={{ fontSize: '0.8rem', color: 'var(--ink-3)' }}>
+                        No before/after photos uploaded for this service.
+                      </div>
+                    ) : (
+                      <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px' }}>
+                        {[
+                          { label: 'Before', items: beforePhotos },
+                          { label: 'After', items: afterPhotos },
+                        ].map((group) => (
+                          <div key={group.label}>
+                            <div style={{ fontSize: '0.72rem', fontWeight: 700, color: 'var(--ink-2)', marginBottom: '4px' }}>
+                              {group.label} ({group.items.length})
+                            </div>
+                            {group.items.length === 0 ? (
+                              <div style={{ fontSize: '0.74rem', color: 'var(--ink-3)', padding: '10px 8px', borderRadius: '10px', border: '1px dashed rgba(148,163,184,0.4)', textAlign: 'center' }}>
+                                —
+                              </div>
+                            ) : (
+                              <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px' }}>
+                                {group.items.map((p) => (
+                                  <a
+                                    key={p.id}
+                                    href={p.imageUrl}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title={p.caption || `${group.label} photo`}
+                                    style={{ display: 'block', width: '100%', maxWidth: '140px', borderRadius: '10px', overflow: 'hidden', border: '1px solid rgba(148,163,184,0.3)' }}
+                                  >
+                                    <img
+                                      src={p.imageUrl}
+                                      alt={p.caption || `${group.label} service photo`}
+                                      style={{ width: '100%', height: '84px', objectFit: 'cover', display: 'block' }}
+                                    />
+                                  </a>
+                                ))}
+                              </div>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              );
+            })
           )}
         </div>
       )}
 
-      {/* Optional Post-Payment Customer Rating Modal */}
-      {ratingPromptJob && (
-        <div className="ov ov-sheet" onClick={(e) => e.target === e.currentTarget && setRatingPromptJob(null)}>
-          <div className="gl gl-modal" style={{ borderRadius: '28px', maxWidth: '460px', width: '100%', padding: '24px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', color: '#15803d', fontWeight: 800, fontSize: '0.88rem', marginBottom: '6px' }}>
-              <HiOutlineCheckCircle size={20} /> Payment Done · Service Completed!
-            </div>
-            <h3 style={{ margin: '0 0 6px', fontSize: '1.2rem', fontWeight: 800, color: 'var(--navy, #0B1E4F)' }}>
-              Rate Customer Experience (Optional)
-            </h3>
-            <p style={{ margin: '0 0 14px', fontSize: '0.86rem', color: 'var(--ink-2, #4E5F85)' }}>
-              {ratingPromptJob.service?.name || 'Service'} ({ratingPromptJob.bookingCode}) · Total {formatInr(ratingPromptJob.totalAmount || 0)}
-            </p>
-
-            <div style={{ marginBottom: '14px' }}>
-              <label className="lb">Star Rating</label>
-              <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginTop: '4px' }}>
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <button
-                    key={star}
-                    type="button"
-                    onClick={() => setRatingModalDraft((d) => ({ ...d, rating: star }))}
-                    className={`chip gl sm ${ratingModalDraft.rating >= star ? 'active' : ''}`}
-                    style={ratingModalDraft.rating >= star ? { background: 'linear-gradient(155deg, #F5A536, #D97E12)', color: '#FFFFFF' } : undefined}
-                  >
-                    <HiOutlineStar /> {star}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div style={{ marginBottom: '16px' }}>
-              <label className="lb">Feedback Note (Optional)</label>
-              <textarea
-                rows={2}
-                className="input-field"
-                placeholder="Share optional customer feedback..."
-                value={ratingModalDraft.note}
-                onChange={(e) => setRatingModalDraft((d) => ({ ...d, note: e.target.value }))}
-              />
-            </div>
-
-            <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-              <button
-                type="button"
-                className="sb gl sm sz-s"
-                onClick={() => {
-                  setRatingPromptJob(null);
-                  setActiveTab('completed');
-                }}
-              >
-                Skip Rating (Optional)
-              </button>
-              <button
-                type="button"
-                className="pb sz-s"
-                disabled={busyId === ratingPromptJob.id}
-                onClick={async () => {
-                  const targetId = ratingPromptJob.id;
-                  await runAction(
-                    targetId,
-                    () =>
-                      rateCustomer(
-                        token,
-                        targetId,
-                        ratingModalDraft.rating || 5,
-                        ratingModalDraft.note || ''
-                      ),
-                    'Customer experience rated!'
-                  );
-                  setRatingPromptJob(null);
-                  setActiveTab('completed');
-                }}
-              >
-                Submit Rating
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
       <ConfirmDialog
         open={Boolean(confirmArrivalCancelJob)}
         title="Cancel After Arrival?"

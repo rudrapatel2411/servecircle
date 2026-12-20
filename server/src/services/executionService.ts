@@ -20,6 +20,7 @@ import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { getCommercialConfig, getMatchingConfig } from './configService.js';
 import { enqueueNotificationOutbox, flushNotificationOutbox } from './outboxService.js';
+import { uploadImageToCloudinary } from './cloudinaryService.js';
 import { invalidateWorkerAccessCache } from './permissionService.js';
 import { emitToRoom } from './realtime.js';
 import { broadcastWorkerLocationToActiveBookings } from './presenceService.js';
@@ -548,12 +549,18 @@ export async function uploadBookingProof(params: {
     throw new AppError(400, 'Upload a valid JPG, PNG, WebP photo or image URL.', 'INVALID_PROOF_IMAGE');
   }
 
+  const uploaded = await uploadImageToCloudinary(
+    normalizedImg,
+    `booking-proofs/${params.stage.toLowerCase()}`,
+    `booking_${booking.id}_${params.stage.toLowerCase()}_${Date.now()}`
+  );
+
   const proof = await prisma.bookingProof.create({
     data: {
       bookingId: booking.id,
       uploadedById: params.workerUserId,
       stage: params.stage,
-      imageUrl: normalizedImg,
+      imageUrl: uploaded.url,
       caption: params.caption,
     },
   });

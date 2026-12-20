@@ -992,3 +992,189 @@ adminRouter.get(
     res.json(result);
   })
 );
+
+// ── Real PostgreSQL Analytics (Admin) ─────────────────────────────────────
+adminRouter.get(
+  '/analytics',
+  asyncHandler(async (_req, res) => {
+    const now = new Date();
+    const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+
+    const [
+      totalCustomers,
+      activeWorkers,
+      b2bPartners,
+      recentBookings,
+      allPaidBookingsAgg,
+      b2bPaidAgg,
+    ] = await Promise.all([
+      prisma.user.count({ where: { role: UserRole.CUSTOMER } }),
+      prisma.workerProfile.count({ where: { isApprovedWorker: true } }),
+      prisma.b2BOrganization.count(),
+      prisma.booking.findMany({
+        where: { createdAt: { gte: sixMonthsAgo }, status: { not: BookingStatus.CANCELLED } },
+        select: {
+          id: true,
+          totalAmount: true,
+          status: true,
+          createdAt: true,
+          service: { select: { name: true } },
+        },
+      }),
+      prisma.booking.aggregate({
+        where: { status: { in: [BookingStatus.COMPLETED, BookingStatus.CLOSED] } },
+        _sum: { totalAmount: true },
+        _count: { id: true },
+      }),
+      prisma.b2BInvoice.aggregate({
+        where: { status: 'PAID' },
+        _sum: { totalAmountInr: true },
+      }),
+    ]);
+
+    const monthLabels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+    const buckets: Array<{ key: string; month: string; revenue: number; bookings: number }> = [];
+    const bucketMap = new Map<string, { key: string; month: string; revenue: number; bookings: number }>();
+
+    for (let i = 5; i >= 0; i -= 1) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
+      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+      const entry = { key, month: monthLabels[d.getMonth()], revenue: 0, bookings: 0 };
+      buckets.push(entry);
+      bucketMap.set(key, entry);
+    }
+
+    const serviceMap = new Map<string, { name: string; count: number; revenue: number }>();
+    for (const b of recentBookings) {
+      const key = `${b.createdAt.getFullYear()}-${String(b.createdAt.getMonth() + 1).padStart(2, '0')}`;
+      const bucket = bucketMap.get(key);
+      if (bucket) {
+        bucket.bookings += 1;
+        bucket.revenue += b.totalAmount || 0;
+      }
+      const svcName = b.service?.name || 'Service';
+      const svc = serviceMap.get(svcName) || { name: svcName, count: 0, revenue: 0 };
+      svc.count += 1;
+      svc.revenue += b.totalAmount || 0;
+      serviceMap.set(svcName, svc);
+    }
+
+    const sortedServices = Array.from(serviceMap.values())
+      .sort((a, b) => b.count - a.count || b.revenue - a.revenue)
+      .slice(0, 5);
+    const maxCount = sortedServices[0]?.count || 1;
+    const topServices = sortedServices.map((s) => ({
+      ...s,
+      pct: Math.max(8, Math.round((s.count / maxCount) * 100)),
+    }));
+
+    const totalRevenue = (allPaidBookingsAgg._sum.totalAmount || 0) + (b2bPaidAgg._sum.totalAmountInr || 0);
+    const completedBookings = allPaidBookingsAgg._count.id || 0;
+
+    res.json({
+      kpis: {
+        totalCustomers,
+        activeWorkers,
+        b2bPartners,
+        totalRevenue,
+        completedBookings,
+      },
+      monthlyData: buckets.map(({ month, revenue, bookings }) => ({ month, revenue, bookings })),
+      topServices,
+    });
+  })
+);
+
+// ── Persistent Partners & NGOs Directory (stored in PlatformConfig) ───────
+const PARTNERS_CONFIG_KEY = 'admin_partners_directory';
+const DEFAULT_PARTNERS = [
+  { id: 'pt-1', name: 'PM Kaushal Vikas Yojana', type: 'government', contact: 'District Officer', email: 'pmkvy@gov.in', phone: '1800-123-4567', desc: 'Skill development training for underprivileged youth.', partnership: 'training', status: 'active', city: 'Pan India', since: 'Jan 2025' },
+  { id: 'pt-2', name: 'Seva Foundation', type: 'ngo', contact: 'Rohit Sharma', email: 'info@sevafoundation.org', phone: '9876512345', desc: 'NGO supporting women empowerment through home-based services.', partnership: 'social_impact', status: 'active', city: 'Ahmedabad', since: 'Jun 2025' },
+  { id: 'pt-3', name: 'TechPark Offices', type: 'corporate', contact: 'Ankit Mehta', email: 'admin@techpark.co', phone: '9876598765', desc: 'Corporate office maintenance contract.', partnership: 'bulk_client', status: 'active', city: 'Ahmedabad', since: 'Jan 2026' },
+  { id: 'pt-4', name: 'Green Valley Society', type: 'society', contact: 'Secretary', email: 'gv@society.com', phone: '9876600001', desc: 'Residential society with 200+ flats.', partnership: 'bulk_client', status: 'active', city: 'Ahmedabad', since: 'Mar 2026' },
+  { id: 'pt-5', name: 'Skill India Foundation', type: 'ngo', contact: 'Meera Patel', email: 'contact@skillindia.org', phone: '9876500100', desc: 'Training and placement for ITI graduates.', partnership: 'training', status: 'pending', city: 'Gujarat', since: '' },
+];
+
+async function readPartnersList(): Promise<Array<Record<string, unknown>>> {
+  const row = await prisma.platformConfig.findUnique({ where: { key: PARTNERS_CONFIG_KEY } });
+  if (!row || !Array.isArray(row.value)) {
+    await prisma.platformConfig.upsert({
+      where: { key: PARTNERS_CONFIG_KEY },
+      update: {},
+      create: {
+        key: PARTNERS_CONFIG_KEY,
+        value: DEFAULT_PARTNERS as unknown as Prisma.InputJsonValue,
+        description: 'Persistent Partners, NGOs & Corporate directory for Admin panel',
+        isDemoSetting: false,
+      },
+    });
+    return DEFAULT_PARTNERS;
+  }
+  return row.value as Array<Record<string, unknown>>;
+}
+
+adminRouter.get(
+  '/partners',
+  asyncHandler(async (_req, res) => {
+    const partners = await readPartnersList();
+    res.json({ partners });
+  })
+);
+
+adminRouter.post(
+  '/partners',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      name: z.string().trim().min(2).max(160),
+      type: z.enum(['ngo', 'government', 'corporate', 'society', 'other']).default('ngo'),
+      contact: z.string().trim().max(120).optional().default(''),
+      email: z.string().trim().max(160).optional().default(''),
+      phone: z.string().trim().max(30).optional().default(''),
+      desc: z.string().trim().max(500).optional().default(''),
+      partnership: z.string().trim().max(60).optional().default('service_provider'),
+      city: z.string().trim().max(80).optional().default(''),
+    });
+    const data = schema.parse(req.body);
+    const current = await readPartnersList();
+    const newPartner = {
+      id: `pt-${Date.now()}-${crypto.randomBytes(2).toString('hex')}`,
+      ...data,
+      status: 'pending',
+      since: new Date().toLocaleDateString('en-IN', { month: 'short', year: 'numeric' }),
+    };
+    const updated = [newPartner, ...current];
+    await prisma.platformConfig.upsert({
+      where: { key: PARTNERS_CONFIG_KEY },
+      update: { value: updated as unknown as Prisma.InputJsonValue, updatedById: req.auth!.userId },
+      create: {
+        key: PARTNERS_CONFIG_KEY,
+        value: updated as unknown as Prisma.InputJsonValue,
+        description: 'Persistent Partners, NGOs & Corporate directory for Admin panel',
+        isDemoSetting: false,
+        updatedById: req.auth!.userId,
+      },
+    });
+    res.status(201).json({ partner: newPartner, partners: updated });
+  })
+);
+
+adminRouter.delete(
+  '/partners/:id',
+  asyncHandler(async (req, res) => {
+    const targetId = String(req.params.id);
+    const current = await readPartnersList();
+    const updated = current.filter((p) => String(p.id) !== targetId);
+    await prisma.platformConfig.upsert({
+      where: { key: PARTNERS_CONFIG_KEY },
+      update: { value: updated as unknown as Prisma.InputJsonValue, updatedById: req.auth!.userId },
+      create: {
+        key: PARTNERS_CONFIG_KEY,
+        value: updated as unknown as Prisma.InputJsonValue,
+        description: 'Persistent Partners, NGOs & Corporate directory for Admin panel',
+        isDemoSetting: false,
+        updatedById: req.auth!.userId,
+      },
+    });
+    res.json({ ok: true, partners: updated });
+  })
+);

@@ -246,12 +246,6 @@ export const savePayoutAccount = async (token, accountData) =>
 export const requestWithdrawal = async () => ({ ok: true });
 export const fetchWorkerLedger = async (token) => requestApi('/api/worker/earnings', { token });
 export const triggerWorkerSos = async () => ({ ok: true });
-export const rateCustomer = async (token, bookingId, rating, note = '') =>
-  requestApi(`/api/worker/bookings/${bookingId}/rate-customer`, {
-    method: 'POST',
-    token,
-    body: { rating, ...(note ? { note } : {}) },
-  });
 
 export const compressImageFileToDataUrl = (file, maxDimOrPreset = 'proof') =>
   compressImageToDataUrl(file, maxDimOrPreset);

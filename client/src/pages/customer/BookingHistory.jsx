@@ -191,7 +191,7 @@ const BookingHistory = () => {
         <InvoiceReceipt invoice={invoiceDoc} type="customer" onClose={() => setInvoiceDoc(null)} />
       )}
       {toast && (
-        <div className="tc" style={{ top: '24px' }}>
+        <div className="tc">
           <div className="gl ts show" role="status">
             <span className="dt ok" />
             <span>{toast}</span>

@@ -1026,3 +1026,13 @@
 - **Verification**:
   - `npm --prefix server run build` (`tsc`): exited `0` (0 errors).
   - `npm --prefix client run build` (`vite build`): exited `0` (730 modules transformed).
+
+
+## Handoff Journal — Removed Worker-to-Customer Rating & Upgraded Worker Completed Job View
+- Removed worker-to-customer rating endpoint `POST /api/worker/bookings/:id/rate-customer` (`server/src/routes/workerRoutes.ts`) and helper `rateCustomer` (`client/src/pages/worker/workerApi.js`). DB columns kept intact for historical safety.
+- Updated `client/src/pages/worker/WorkerJobs.jsx`:
+  - Removed the inline rating form, state (`customerRatings`, `ratingPromptJob`, `ratingModalDraft`, `promptedRatingIdsRef`), and post-payment rating popup modal; payment completion now switches straight to the `completed` tab.
+  - Upgraded `Completed History` cards to display **Service details** (name, category, code, customer, date, total, net earning, payment status, issue/completion notes), **Customer Rating for You** (`review.rating/5 ★`, `review.comment`, `review.tipAmount`), and **Before & After Photos** (`BEFORE_SERVICE` & `AFTER_SERVICE` clickable thumbnails).
+- **Verification**:
+  - `npm --prefix server run build` (`tsc`): exited `0` (0 errors).
+  - `npm --prefix client run build` (`vite build`): exited `0` (730 modules transformed).

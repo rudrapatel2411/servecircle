@@ -20,6 +20,7 @@ import { computeWorkerAccess } from '../services/permissionService.js';
 import { createNotification } from '../services/notificationService.js';
 import { maskCustomerArea } from '../services/geoService.js';
 import { encryptWorkerIdQr } from '../lib/idCardCrypto.js';
+import { uploadImageToCloudinary } from '../services/cloudinaryService.js';
 import { recordWorkerHeartbeat, updateWorkerDutyStatus } from '../services/presenceService.js';
 import { computeStageDeadline } from '../services/bookingTimeoutService.js';
 import { getCommercialConfig } from '../services/configService.js';
@@ -37,7 +38,6 @@ import {
   deleteBookingProof,
   startBookingExecution,
   submitExtraWorkQuotation,
-  submitWorkerCustomerRating,
   transitionWorkerArrivalStage,
   updateBookingWorkflowState,
   uploadBookingProof,
@@ -413,12 +413,22 @@ workerRouter.post(
     });
     const parsed = schema.parse(req.body);
     const cleanedAvatar = parsed.avatarUrl.replace(/[\r\n\s]+/g, '');
+    const uploaded = await uploadImageToCloudinary(
+      cleanedAvatar,
+      'avatars',
+      `user_${req.auth!.userId}`
+    );
     await prisma.user.update({
       where: { id: req.auth!.userId },
-      data: { avatarUrl: cleanedAvatar },
+      data: { avatarUrl: uploaded.url },
     });
     const idCard = await buildWorkerIdCardPayload(req.auth!.userId);
-    res.json({ ok: true, avatarUrl: cleanedAvatar, idCard });
+    res.json({
+      ok: true,
+      avatarUrl: uploaded.url,
+      storedInCloudinary: uploaded.uploadedToCloudinary,
+      idCard,
+    });
   })
 );
 
@@ -1168,25 +1178,6 @@ workerRouter.post(
   asyncHandler(async (req, res) => {
     const booking = await confirmCashDemoCollected(req.auth!.userId, String(req.params.id));
     res.json({ booking, isDemo: true });
-  })
-);
-
-workerRouter.post(
-  '/bookings/:id/rate-customer',
-  requireWorkerCapability('canAccessIndependentJobs'),
-  asyncHandler(async (req, res) => {
-    const schema = z.object({
-      rating: z.number().int().min(1).max(5),
-      note: z.string().trim().max(500).optional(),
-    });
-    const data = schema.parse(req.body);
-    const review = await submitWorkerCustomerRating({
-      workerUserId: req.auth!.userId,
-      bookingId: String(req.params.id),
-      rating: data.rating,
-      note: data.note,
-    });
-    res.json({ review });
   })
 );
 

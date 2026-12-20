@@ -21,4 +21,9 @@ export const env = {
   aiDailyPhotoLimit: Math.max(1, Number(process.env.AI_DAILY_PHOTO_LIMIT || 10)),
   aiDailyGlobalLimit: Math.max(10, Number(process.env.AI_DAILY_GLOBAL_LIMIT || 400)),
   aiTimeoutMs: Math.max(4000, Number(process.env.AI_TIMEOUT_MS || 18000)),
+  cloudinaryCloudName: (process.env.CLOUDINARY_CLOUD_NAME || '').trim(),
+  cloudinaryApiKey: (process.env.CLOUDINARY_API_KEY || '').trim(),
+  cloudinaryApiSecret: (process.env.CLOUDINARY_API_SECRET || '').trim(),
+  cloudinaryUploadPreset: (process.env.CLOUDINARY_UPLOAD_PRESET || '').trim(),
+  cloudinaryFolder: (process.env.CLOUDINARY_FOLDER || 'servecircle').trim(),
 };

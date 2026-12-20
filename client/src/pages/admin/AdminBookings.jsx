@@ -365,6 +365,7 @@ const AdminBookings = ({ mode = 'admin' }) => {
                   <th>Service</th>
                   <th>Customer</th>
                   <th>Assigned Worker</th>
+                  <th>Date &amp; Time</th>
                   <th>Total</th>
                   <th>Status</th>
                   <th>Payment</th>
@@ -397,6 +398,16 @@ const AdminBookings = ({ mode = 'admin' }) => {
                         </td>
                         <td data-label="Customer">{b.customer?.fullName}</td>
                         <td data-label="Worker">{b.assignedWorker?.user?.fullName || '—'}</td>
+                        <td data-label="Date & Time" style={{ whiteSpace: 'nowrap', fontSize: '0.78rem' }}>
+                          {new Date(b.scheduledStartAt || b.createdAt).toLocaleString('en-IN', {
+                            day: '2-digit',
+                            month: 'short',
+                            year: 'numeric',
+                            hour: '2-digit',
+                            minute: '2-digit',
+                            hour12: true,
+                          })}
+                        </td>
                         <td data-label="Total"><strong>₹{b.totalAmount}</strong></td>
                         <td data-label="Status"><span className="pl pill s-in">{b.status}</span></td>
                         <td data-label="Payment"><span className={`pl pill ${b.paymentStatus === 'PAID' || b.paymentStatus === 'CASH_COLLECTED' ? 's-ok' : 's-wn'}`}>{b.paymentStatus}</span></td>
@@ -408,7 +419,7 @@ const AdminBookings = ({ mode = 'admin' }) => {
                       </tr>
                       {expandedId === b.id && (
                         <tr className="detail-row">
-                          <td colSpan={9} style={{ background: '#f8fafc', padding: '14px' }}>
+                          <td colSpan={10} style={{ background: '#f8fafc', padding: '14px' }}>
                             <div className="sc-detail-expansion" style={{ position: 'sticky', left: 0, width: 'min(100%, calc(100vw - 44px))' }}>
                               {!detailBundle ? (
                                 <SkeletonList rows={3} />
@@ -423,9 +434,49 @@ const AdminBookings = ({ mode = 'admin' }) => {
                                       </a>
                                     )}
                                   </div>
+                                  <div>
+                                    <strong>Worker:</strong> {detailBundle.booking.assignedWorker?.user?.fullName || 'Unassigned'}{' '}
+                                    {detailBundle.booking.assignedWorker?.user?.phone && (
+                                      <a href={`tel:${detailBundle.booking.assignedWorker.user.phone}`} style={{ color: '#047857', fontWeight: 700, marginLeft: '6px' }}>
+                                        📞 {detailBundle.booking.assignedWorker.user.phone}
+                                      </a>
+                                    )}
+                                  </div>
+                                  <div>
+                                    <strong>Booked:</strong>{' '}
+                                    {new Date(detailBundle.booking.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })}
+                                  </div>
+                                  {detailBundle.booking.scheduledStartAt && (
+                                    <div>
+                                      <strong>Scheduled:</strong>{' '}
+                                      {new Date(detailBundle.booking.scheduledStartAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })}
+                                    </div>
+                                  )}
+                                  {detailBundle.booking.startedAt && (
+                                    <div>
+                                      <strong>Started:</strong>{' '}
+                                      {new Date(detailBundle.booking.startedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })}
+                                    </div>
+                                  )}
+                                  {(detailBundle.booking.closedAt || detailBundle.booking.completedAt) && (
+                                    <div>
+                                      <strong>Completed:</strong>{' '}
+                                      {new Date(detailBundle.booking.closedAt || detailBundle.booking.completedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })}
+                                    </div>
+                                  )}
                                   <div><strong>Address:</strong> {detailBundle.booking.address}</div>
                                   <div><strong>Problem:</strong> {detailBundle.booking.problemDescription}</div>
                                   <div><strong>Required Skill:</strong> {detailBundle.booking.requiredSkill?.name || 'Service Skill'}</div>
+                                  {detailBundle.booking.review?.rating && (
+                                    <div>
+                                      <strong>Customer Rating:</strong>{' '}
+                                      <span style={{ color: '#d97706', fontWeight: 800 }}>
+                                        {detailBundle.booking.review.rating}/5 ★
+                                      </span>
+                                      {detailBundle.booking.review.tipAmount > 0 ? ` · Tip ₹${detailBundle.booking.review.tipAmount}` : ''}
+                                      {detailBundle.booking.review.comment ? ` — "${detailBundle.booking.review.comment}"` : ''}
+                                    </div>
+                                  )}
                                   {detailBundle.booking.matchingSession && (
                                     <div>
                                       <strong>Matching Radar:</strong> {detailBundle.booking.matchingSession.status} · Stage{' '}

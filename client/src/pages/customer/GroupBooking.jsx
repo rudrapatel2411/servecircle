@@ -7,6 +7,7 @@ import {
  HiOutlineGlobeAmericas, HiOutlineBuildingOffice
 } from 'react-icons/hi2';
 import { AlertBanner, IconTile } from '../../components/ui';
+import { requestApi } from '../../utils/authSession';
 import '../Dashboard.css';
 import './CustomerPages.css';
 
@@ -28,6 +29,8 @@ const GroupBooking = () => {
  const [preferredDate, setPreferredDate] = useState('');
  const [instructions, setInstructions] = useState('');
  const [isSubmitted, setIsSubmitted] = useState(false);
+ const [submitting, setSubmitting] = useState(false);
+ const [requestCode, setRequestCode] = useState('');
  const [errorMessage, setErrorMessage] = useState('');
 
  // Compute progressive discount
@@ -47,14 +50,35 @@ const GroupBooking = () => {
  // Eco travel impact
  const travelKmSaved = Math.max(0, (flatCount - 1) * 3.5);
 
- const handleSubmit = (e) => {
+ const handleSubmit = async (e) => {
  e.preventDefault();
  if (!societyName?.trim() || !contactName?.trim() || !preferredDate) {
  setErrorMessage('Please fill in all required fields (Society Name, Coordinator Name, Preferred Date)!');
  return;
  }
+ setSubmitting(true);
  setErrorMessage('');
+ try {
+ const res = await requestApi('/api/bookings/group-request', {
+ method: 'POST',
+ body: {
+ societyName: societyName.trim(),
+ contactName: contactName.trim(),
+ serviceName: selectedService.name,
+ flatCount: Number(flatCount),
+ preferredDate,
+ estimatedTotal: Number(totalAmount),
+ discountPercent: Number(discountPercent),
+ instructions: instructions.trim(),
+ },
+ });
+ setRequestCode(res?.requestCode || 'GRP-SAVED');
  setIsSubmitted(true);
+ } catch (err) {
+ setErrorMessage(err.message || 'Could not submit group request. Please try again.');
+ } finally {
+ setSubmitting(false);
+ }
  };
 
  if (isSubmitted) {
@@ -76,7 +100,7 @@ const GroupBooking = () => {
  <div className="success-row" style={{ color: 'var(--primary, #1646D6)' }}><HiOutlineGlobeAmericas /> <span>Eco-Impact: Saves ~{travelKmSaved}km of worker commuting!</span></div>
  </div>
 
- <p className="success-note">Group Request ID: <strong>#SC-GRP-{Math.floor(1000 + Math.random() * 9000)}</strong></p>
+ <p className="success-note">Group Request ID: <strong>#{requestCode || 'GRP-SAVED'}</strong></p>
  <p style={{ fontSize: '0.85rem', color: 'var(--ink-2, #4E5F85)', marginBottom: '20px' }}>
  Our B2B Operations Manager will contact you and your society coordinator within 2 hours to confirm the scheduling slots.
  </p>

@@ -170,10 +170,10 @@ export default function ServiceProofPhotoCapture({
   ].filter(Boolean);
 
   return (
-    <div style={{ padding: '14px', borderRadius: '18px', background: 'rgba(248, 250, 252, 0.85)', border: '1px solid #cbd5e1', display: 'flex', flexDirection: 'column', gap: '12px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
-        <strong style={{ fontSize: '0.88rem', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px' }}>
-          <HiOutlineCamera style={{ color: '#2563eb' }} /> Before &amp; After Service Proof Photos (Camera / Gallery)
+    <div style={{ padding: '14px', borderRadius: '18px', background: 'rgba(248, 250, 252, 0.85)', border: '1px solid #cbd5e1', display: 'flex', flexDirection: 'column', gap: '12px', minWidth: 0, maxWidth: '100%', boxSizing: 'border-box', overflow: 'hidden' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', minWidth: 0 }}>
+        <strong style={{ fontSize: '0.88rem', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, overflowWrap: 'anywhere' }}>
+          <HiOutlineCamera style={{ color: '#2563eb', flexShrink: 0 }} /> Before &amp; After Service Proof Photos (Camera / Gallery)
         </strong>
         <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#475569' }}>
           Before: <strong>{beforeProofs.length}</strong> · After: <strong>{afterProofs.length}</strong>
@@ -198,10 +198,14 @@ export default function ServiceProofPhotoCapture({
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '8px',
+                minWidth: 0,
+                maxWidth: '100%',
+                boxSizing: 'border-box',
+                overflow: 'hidden',
               }}
             >
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px' }}>
-                <strong style={{ fontSize: '0.84rem', color: '#0f172a' }}>{slot.title}</strong>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '6px', flexWrap: 'wrap', minWidth: 0 }}>
+                <strong style={{ fontSize: '0.84rem', color: '#0f172a', overflowWrap: 'anywhere' }}>{slot.title}</strong>
                 {slot.items.length > 0 ? (
                   <span className="pill s-ok" style={{ fontSize: '0.7rem' }}>
                     <HiOutlineCheckCircle style={{ verticalAlign: 'middle' }} /> Uploaded ({slot.items.length})
@@ -221,7 +225,7 @@ export default function ServiceProofPhotoCapture({
                 <>
                   <input
                     className="input-field"
-                    style={{ fontSize: '0.78rem', padding: '6px 10px' }}
+                    style={{ fontSize: '0.78rem', padding: '6px 10px', width: '100%', minWidth: 0, boxSizing: 'border-box' }}
                     placeholder={`Caption for ${slot.title.toLowerCase()} (optional)...`}
                     value={captions[slot.stage] || ''}
                     onChange={(e) => setCaptions((c) => ({ ...c, [slot.stage]: e.target.value }))}

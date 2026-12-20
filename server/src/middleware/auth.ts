@@ -22,7 +22,7 @@ interface CachedSessionRecord {
 }
 
 const sessionCache = new TtlCache<CachedSessionRecord | null>(800);
-const SESSION_CACHE_TTL_MS = 15_000;
+const SESSION_CACHE_TTL_MS = 60_000;
 
 export function invalidateSessionCache(jti?: string) {
   if (jti) {

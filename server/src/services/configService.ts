@@ -1,6 +1,10 @@
 import { Prisma } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
+import { TtlCache } from '../lib/ttlCache.js';
 import { recordAdminAudit } from './auditService.js';
+
+const configCache = new TtlCache<unknown>(20);
+const CONFIG_CACHE_TTL_MS = 60_000;
 
 export interface MatchingConfig {
   stageRadiiKm: number[];
@@ -136,11 +140,21 @@ export const DEFAULT_COMMERCIAL_CONFIG: CommercialConfig = {
 type DbClient = Prisma.TransactionClient | typeof prisma;
 
 export async function getPlatformConfig<T>(key: string, fallback: T, db: DbClient = prisma): Promise<T> {
-  const row = await db.platformConfig.findUnique({ where: { key } });
-  if (!row || !row.value || typeof row.value !== 'object') {
-    return fallback;
+  if (db === prisma) {
+    const cached = configCache.get(key);
+    if (cached !== undefined) {
+      return cached as T;
+    }
   }
-  return { ...fallback, ...(row.value as Record<string, unknown>) } as T;
+  const row = await db.platformConfig.findUnique({ where: { key } });
+  const merged =
+    !row || !row.value || typeof row.value !== 'object'
+      ? fallback
+      : ({ ...fallback, ...(row.value as Record<string, unknown>) } as T);
+  if (db === prisma) {
+    configCache.set(key, merged, CONFIG_CACHE_TTL_MS);
+  }
+  return merged;
 }
 
 export async function getMatchingConfig(db: DbClient = prisma): Promise<MatchingConfig> {
@@ -173,6 +187,8 @@ export async function updatePlatformConfig(
       updatedById: adminId,
     },
   });
+
+  configCache.del(key);
 
   await recordAdminAudit({
     adminId,

@@ -107,6 +107,22 @@ export default function PostServiceReview() {
           <h1 className="page-title" style={{ marginTop: '4px' }}>Service Completed</h1>
           <p className="page-subtitle">
             {booking.service?.name} · <strong>{booking.bookingCode}</strong>
+            {(booking.closedAt || booking.completedAt || booking.createdAt) && (
+              <>
+                {' · '}
+                {new Date(booking.closedAt || booking.completedAt || booking.createdAt).toLocaleString('en-IN', {
+                  day: '2-digit',
+                  month: 'short',
+                  year: 'numeric',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  hour12: true,
+                })}
+              </>
+            )}
+            {booking.assignedWorker?.user?.fullName && (
+              <> · Worker: <strong>{booking.assignedWorker.user.fullName}</strong></>
+            )}
           </p>
         </div>
       </div>
@@ -142,6 +158,56 @@ export default function PostServiceReview() {
           <AlertBanner tone="ok" message={toast} />
         </div>
       )}
+
+      {/* Before & After Service Photos */}
+      {(() => {
+        const beforePhotos = (booking.proofs || []).filter((p) => p.stage === 'BEFORE_SERVICE');
+        const afterPhotos = (booking.proofs || []).filter((p) => p.stage === 'AFTER_SERVICE');
+        if (beforePhotos.length === 0 && afterPhotos.length === 0) return null;
+        return (
+          <div className="gl gl-static" style={{ padding: '20px 24px', borderRadius: '26px', marginBottom: '20px' }}>
+            <h2 style={{ margin: '0 0 12px 0', fontSize: '1.05rem', fontWeight: 800, color: 'var(--navy, #0B1E4F)' }}>
+              Before &amp; After Service Photos
+            </h2>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '14px' }}>
+              {[
+                { label: 'Before Service', items: beforePhotos },
+                { label: 'After Service', items: afterPhotos },
+              ].map((group) => (
+                <div key={group.label}>
+                  <div style={{ fontSize: '0.76rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em', color: 'var(--ink-2, #4E5F85)', marginBottom: '8px' }}>
+                    {group.label} ({group.items.length})
+                  </div>
+                  {group.items.length === 0 ? (
+                    <div style={{ fontSize: '0.8rem', color: 'var(--ink-3)', padding: '18px 12px', borderRadius: '14px', border: '1px dashed rgba(148,163,184,0.45)', textAlign: 'center' }}>
+                      No {group.label.toLowerCase()} photo uploaded
+                    </div>
+                  ) : (
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: '8px' }}>
+                      {group.items.map((p) => (
+                        <a
+                          key={p.id}
+                          href={p.imageUrl}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={p.caption || group.label}
+                          style={{ display: 'block', borderRadius: '12px', overflow: 'hidden', border: '1px solid rgba(148,163,184,0.35)' }}
+                        >
+                          <img
+                            src={p.imageUrl}
+                            alt={p.caption || `${group.label} photo`}
+                            style={{ width: '100%', height: '104px', objectFit: 'cover', display: 'block' }}
+                          />
+                        </a>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Customer Review & Tip Card */}
       {isPaymentSettled && (

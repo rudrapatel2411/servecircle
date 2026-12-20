@@ -78,7 +78,7 @@ const ServiceDetail = () => {
       
       {/* Custom Toast Notification */}
       {toastMessage && (
-        <div className="tc" style={{ top: '24px' }}>
+        <div className="tc">
           <div className="gl ts show" role="status">
             <span className="dt er" />
             <span>{toastMessage}</span>

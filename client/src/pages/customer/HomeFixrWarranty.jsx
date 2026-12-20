@@ -11,6 +11,7 @@ import {
   HiOutlineArrowDownTray
 } from 'react-icons/hi2';
 import { AlertBanner, ConfirmDialog, IconTile, ProgressRing, StatusPill } from '../../components/ui';
+import { requestApi } from '../../utils/authSession';
 import '../Dashboard.css';
 import './CustomerPages.css';
 
@@ -55,6 +56,25 @@ const DEFAULT_APPLIANCES = [
 
 const HomeFixrWarranty = () => {
   const { t } = useTranslation();
+  const [liveWarranties, setLiveWarranties] = useState([]);
+  const [warrantiesLoading, setWarrantiesLoading] = useState(true);
+
+  useEffect(() => {
+    let active = true;
+    requestApi('/api/bookings/warranties/my')
+      .then((res) => {
+        if (active && Array.isArray(res?.warranties)) {
+          setLiveWarranties(res.warranties);
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setWarrantiesLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
   
   // Synchronized persistent state with MyHomeDashboard
   const [appliances, setAppliances] = useState(() => {
@@ -194,7 +214,7 @@ Customer Care: 1800-SERVE-CIRCLE`;
       
       {/* Toast */}
       {toast && (
-        <div className="tc" style={{ top: '24px' }}>
+        <div className="tc">
           <div className="gl ts show" role="status">
             <span className="dt ok" />
             <span>{toast}</span>
@@ -215,6 +235,47 @@ Customer Care: 1800-SERVE-CIRCLE`;
         <Link to="/customer/my-home" className="sb gl sm sz-s" style={{ textDecoration: 'none' }}>
           <HiOutlineHome /> Open My Home Cockpit
         </Link>
+      </div>
+
+      {/* Real DB-Synced ServeCircle Service Warranties */}
+      <div className="gl gl-static" style={{ padding: '20px 24px', borderRadius: '24px', marginBottom: '22px' }}>
+        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+          <h3 style={{ margin: 0, fontSize: '1.05rem', fontWeight: 800, color: 'var(--navy, #0B1E4F)', display: 'flex', alignItems: 'center', gap: '8px' }}>
+            <HiOutlineShieldCheck style={{ color: '#16a34a' }} /> Active Service Warranties (Live DB)
+          </h3>
+          <StatusPill tone={liveWarranties.length > 0 ? 'ok' : 'info'}>
+            {warrantiesLoading ? 'Syncing...' : `${liveWarranties.length} Covered`}
+          </StatusPill>
+        </div>
+        {warrantiesLoading ? (
+          <p style={{ margin: 0, color: 'var(--ink-2, #4E5F85)', fontSize: '0.88rem' }}>Loading your active service warranties...</p>
+        ) : liveWarranties.length === 0 ? (
+          <p style={{ margin: 0, color: 'var(--ink-2, #4E5F85)', fontSize: '0.88rem' }}>
+            Completed in-app bookings automatically activate 7–15 day rework warranty &amp; ₹10,000 Damage Cover here.
+          </p>
+        ) : (
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '12px' }}>
+            {liveWarranties.map((w) => {
+              const expired = new Date(w.expiresAt).getTime() < Date.now();
+              return (
+                <div key={w.id} className="sk" style={{ padding: '14px 16px', borderRadius: '16px' }}>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', gap: '8px', alignItems: 'center', marginBottom: '6px' }}>
+                    <strong style={{ fontSize: '0.92rem', color: 'var(--navy, #0B1E4F)' }}>
+                      {w.booking?.service?.name || 'Service Warranty'}
+                    </strong>
+                    <StatusPill tone={expired ? 'warn' : 'ok'}>{expired ? 'Expired' : w.status}</StatusPill>
+                  </div>
+                  <div style={{ fontSize: '0.8rem', color: 'var(--ink-2, #4E5F85)', display: 'grid', gap: '2px' }}>
+                    <span>Booking: <strong>{w.booking?.bookingCode || '—'}</strong></span>
+                    <span>Valid till: {new Date(w.expiresAt).toLocaleDateString('en-IN')} ({w.warrantyDays} days)</span>
+                    <span>Damage Cover: ₹{Number(w.damageCoverLimitInr || 10000).toLocaleString('en-IN')}</span>
+                    <span>Claims filed: {w.claims?.length || 0}</span>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
 
       <div className="dashboard-grid sc-split-aside">

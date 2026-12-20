@@ -627,3 +627,93 @@ bookingRouter.post(
     res.status(201).json({ claim });
   })
 );
+
+// ── Customer Real Warranties List (PostgreSQL) ────────────────────────────
+bookingRouter.get(
+  '/warranties/my',
+  requireRole(UserRole.CUSTOMER, UserRole.B2B),
+  asyncHandler(async (req, res) => {
+    const warranties = await prisma.serviceWarranty.findMany({
+      where: { customerId: req.auth!.userId },
+      include: {
+        booking: {
+          select: {
+            id: true,
+            bookingCode: true,
+            totalAmount: true,
+            completedAt: true,
+            closedAt: true,
+            service: { select: { name: true, slug: true } },
+            assignedWorker: {
+              select: {
+                workerCode: true,
+                user: { select: { fullName: true } },
+              },
+            },
+          },
+        },
+        claims: {
+          orderBy: { createdAt: 'desc' },
+          select: {
+            id: true,
+            claimCode: true,
+            claimType: true,
+            status: true,
+            description: true,
+            claimedAmountInr: true,
+            adminNote: true,
+            createdAt: true,
+          },
+        },
+      },
+      orderBy: { createdAt: 'desc' },
+    });
+    res.json({ warranties });
+  })
+);
+
+// ── Group / Society Booking Request (Persisted to DB + Admin Alert) ───────
+bookingRouter.post(
+  '/group-request',
+  requireRole(UserRole.CUSTOMER, UserRole.B2B),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      societyName: z.string().trim().min(2).max(160),
+      contactName: z.string().trim().min(2).max(120),
+      serviceName: z.string().trim().min(2).max(160),
+      flatCount: z.number().int().min(2).max(500),
+      preferredDate: z.string().trim().min(4).max(30),
+      estimatedTotal: z.number().int().min(0).max(10000000),
+      discountPercent: z.number().int().min(0).max(50).optional().default(0),
+      instructions: z.string().trim().max(1000).optional().default(''),
+    });
+    const data = schema.parse(req.body);
+    const complaintCode = `GRP-${Date.now().toString().slice(-6)}`;
+    const record = await prisma.supportComplaint.create({
+      data: {
+        complaintCode,
+        reporterId: req.auth!.userId,
+        category: 'GROUP_BOOKING',
+        priority: 'HIGH',
+        subject: `Group Booking: ${data.societyName} (${data.flatCount} flats)`,
+        description: [
+          `Service: ${data.serviceName}`,
+          `Coordinator: ${data.contactName}`,
+          `Flats: ${data.flatCount} (${data.discountPercent}% bulk discount)`,
+          `Preferred Date: ${data.preferredDate}`,
+          `Estimated Total: ₹${data.estimatedTotal.toLocaleString('en-IN')}`,
+          data.instructions ? `Notes: ${data.instructions}` : '',
+        ]
+          .filter(Boolean)
+          .join('\n'),
+        status: 'OPEN',
+      },
+    });
+    res.status(201).json({
+      ok: true,
+      requestCode: record.complaintCode,
+      id: record.id,
+      status: record.status,
+    });
+  })
+);

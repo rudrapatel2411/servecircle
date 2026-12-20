@@ -520,7 +520,7 @@ export default function LiveTracking() {
       </div>
 
       {toast && (
-        <div className="tc" style={{ top: '24px' }}>
+        <div className="tc">
           <div className="gl ts show" role="status">
             <span className="dt inf" />
             <span>{toast}</span>

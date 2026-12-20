@@ -313,8 +313,10 @@ authRouter.post(
       throw new AppError(401, 'Invalid email or password', 'INVALID_CREDENTIALS');
     }
 
-    const session = await issueSession(user, req.ip, req.headers['user-agent']);
-    const workerAccess = user.role === UserRole.WORKER ? await computeWorkerAccess(user.id) : null;
+    const [session, workerAccess] = await Promise.all([
+      issueSession(user, req.ip, req.headers['user-agent']),
+      user.role === UserRole.WORKER ? computeWorkerAccess(user.id) : Promise.resolve(null),
+    ]);
 
     res.json({
       token: session.token,

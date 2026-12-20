@@ -1,3 +1,4 @@
+import { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import i18next from 'i18next';
 
@@ -16,112 +17,112 @@ import Navbar from './components/Navbar';
 import DashboardLayout from './components/DashboardLayout';
 import ScrollToTop from './components/ScrollToTop';
 import ErrorBoundary from './components/ErrorBoundary';
+import LoadingScreen from './components/LoadingScreen';
 
 /* Public */
-import LandingPage from './pages/LandingPage';
-import LoginPage from './pages/auth/LoginPage';
-import RegisterPage from './pages/auth/RegisterPage';
-import WorkerRegister from './pages/auth/WorkerRegister';
-import ImpactDetail from './pages/ImpactDetail';
-import PoliciesPage from './pages/PoliciesPage';
+const LandingPage = lazy(() => import('./pages/LandingPage'));
+const LoginPage = lazy(() => import('./pages/auth/LoginPage'));
+const RegisterPage = lazy(() => import('./pages/auth/RegisterPage'));
+const WorkerRegister = lazy(() => import('./pages/auth/WorkerRegister'));
+const ImpactDetail = lazy(() => import('./pages/ImpactDetail'));
+const PoliciesPage = lazy(() => import('./pages/PoliciesPage'));
 
 /* Customer */
-import CustomerDashboard from './pages/customer/CustomerDashboard';
-import BrowseServices from './pages/customer/BrowseServices';
-import ServiceBookingPage from './pages/customer/ServiceBookingPage';
-import PaymentCheckout from './pages/customer/PaymentCheckout';
-import GeneralServicesPage from './pages/customer/GeneralServicesPage';
-// RepairServicesComingSoon and CleaningServicesComingSoon replaced by real Hubs
-import CategoryHub from './pages/customer/CategoryHub';
-import ServiceDetail from './pages/customer/ServiceDetail';
-import EmergencyHub from './pages/customer/EmergencyHub';
-import EventsHub from './pages/customer/EventsHub';
-import MyHomeDashboard from './pages/customer/MyHomeDashboard';
-import TrustSafety from './pages/customer/TrustSafety';
-import SecureWorkerVerification from './pages/customer/SecureWorkerVerification';
-import BookingHistory from './pages/customer/BookingHistory';
-import LiveTracking from './pages/customer/LiveTracking';
-import PostServiceReview from './pages/customer/PostServiceReview';
-import CustomerWallet from './pages/customer/CustomerWallet';
-import CustomerSubscriptions from './pages/customer/CustomerSubscriptions';
-import CustomerReviews from './pages/customer/CustomerReviews';
-import HomeFixrWarranty from './pages/customer/HomeFixrWarranty';
-import VideoConsultation from './pages/customer/VideoConsultation';
-import GroupBooking from './pages/customer/GroupBooking';
-import RelocationHub from './pages/customer/RelocationHub';
-import HealthWellnessHub from './pages/customer/HealthWellnessHub';
-import PetHub from './pages/customer/PetHub';
-import FoodKitchenHub from './pages/customer/FoodKitchenHub';
-import TravelCommuteHub from './pages/customer/TravelCommuteHub';
-import SocietyManagementHub from './pages/customer/SocietyManagementHub';
-import HomeRepairsHub from './pages/customer/HomeRepairsHub';
-import VehicleServicesHub from './pages/customer/VehicleServicesHub';
-import CleaningHygieneHub from './pages/customer/CleaningHygieneHub';
-import FurnitureDecorHub from './pages/customer/FurnitureDecorHub';
-import GardenOutdoorHub from './pages/customer/GardenOutdoorHub';
-import PackersDemo from './pages/customer/PackersDemo';
-import PetRelocationDemo from './pages/customer/PetRelocationDemo';
-import VehicleRelocationDemo from './pages/customer/VehicleRelocationDemo';
-import HealthWellnessDemo from './pages/customer/HealthWellnessDemo';
-import PetPremiumFlow from './pages/customer/PetPremiumFlow';
-import FoodPremiumFlow from './pages/customer/FoodPremiumFlow';
-import TravelPremiumFlow from './pages/customer/TravelPremiumFlow';
-import SocietyPremiumFlow from './pages/customer/SocietyPremiumFlow';
-import RelocationPremiumFlow from './pages/customer/RelocationPremiumFlow';
+const CustomerDashboard = lazy(() => import('./pages/customer/CustomerDashboard'));
+const BrowseServices = lazy(() => import('./pages/customer/BrowseServices'));
+const ServiceBookingPage = lazy(() => import('./pages/customer/ServiceBookingPage'));
+const PaymentCheckout = lazy(() => import('./pages/customer/PaymentCheckout'));
+const GeneralServicesPage = lazy(() => import('./pages/customer/GeneralServicesPage'));
+const CategoryHub = lazy(() => import('./pages/customer/CategoryHub'));
+const ServiceDetail = lazy(() => import('./pages/customer/ServiceDetail'));
+const EmergencyHub = lazy(() => import('./pages/customer/EmergencyHub'));
+const EventsHub = lazy(() => import('./pages/customer/EventsHub'));
+const MyHomeDashboard = lazy(() => import('./pages/customer/MyHomeDashboard'));
+const TrustSafety = lazy(() => import('./pages/customer/TrustSafety'));
+const SecureWorkerVerification = lazy(() => import('./pages/customer/SecureWorkerVerification'));
+const BookingHistory = lazy(() => import('./pages/customer/BookingHistory'));
+const LiveTracking = lazy(() => import('./pages/customer/LiveTracking'));
+const PostServiceReview = lazy(() => import('./pages/customer/PostServiceReview'));
+const CustomerWallet = lazy(() => import('./pages/customer/CustomerWallet'));
+const CustomerSubscriptions = lazy(() => import('./pages/customer/CustomerSubscriptions'));
+const CustomerReviews = lazy(() => import('./pages/customer/CustomerReviews'));
+const HomeFixrWarranty = lazy(() => import('./pages/customer/HomeFixrWarranty'));
+const VideoConsultation = lazy(() => import('./pages/customer/VideoConsultation'));
+const GroupBooking = lazy(() => import('./pages/customer/GroupBooking'));
+const RelocationHub = lazy(() => import('./pages/customer/RelocationHub'));
+const HealthWellnessHub = lazy(() => import('./pages/customer/HealthWellnessHub'));
+const PetHub = lazy(() => import('./pages/customer/PetHub'));
+const FoodKitchenHub = lazy(() => import('./pages/customer/FoodKitchenHub'));
+const TravelCommuteHub = lazy(() => import('./pages/customer/TravelCommuteHub'));
+const SocietyManagementHub = lazy(() => import('./pages/customer/SocietyManagementHub'));
+const HomeRepairsHub = lazy(() => import('./pages/customer/HomeRepairsHub'));
+const VehicleServicesHub = lazy(() => import('./pages/customer/VehicleServicesHub'));
+const CleaningHygieneHub = lazy(() => import('./pages/customer/CleaningHygieneHub'));
+const FurnitureDecorHub = lazy(() => import('./pages/customer/FurnitureDecorHub'));
+const GardenOutdoorHub = lazy(() => import('./pages/customer/GardenOutdoorHub'));
+const PackersDemo = lazy(() => import('./pages/customer/PackersDemo'));
+const PetRelocationDemo = lazy(() => import('./pages/customer/PetRelocationDemo'));
+const VehicleRelocationDemo = lazy(() => import('./pages/customer/VehicleRelocationDemo'));
+const HealthWellnessDemo = lazy(() => import('./pages/customer/HealthWellnessDemo'));
+const PetPremiumFlow = lazy(() => import('./pages/customer/PetPremiumFlow'));
+const FoodPremiumFlow = lazy(() => import('./pages/customer/FoodPremiumFlow'));
+const TravelPremiumFlow = lazy(() => import('./pages/customer/TravelPremiumFlow'));
+const SocietyPremiumFlow = lazy(() => import('./pages/customer/SocietyPremiumFlow'));
+const RelocationPremiumFlow = lazy(() => import('./pages/customer/RelocationPremiumFlow'));
 
 /* Worker */
-import WorkerDashboard from './pages/worker/WorkerDashboard';
-import WorkerJobs from './pages/worker/WorkerJobs';
-import WorkerSchedule from './pages/worker/WorkerSchedule';
-import WorkerEarnings from './pages/worker/WorkerEarnings';
-import WorkerTraining from './pages/worker/WorkerTraining';
-import WorkerProfile from './pages/worker/WorkerProfile';
-import BecomeAProHub from './pages/worker/BecomeAProHub';
-import WorkerEmergency from './pages/worker/WorkerEmergency';
-import WorkerRelocation from './pages/worker/WorkerRelocation';
-import WorkerTravel from './pages/worker/WorkerTravel';
-import WorkerFood from './pages/worker/WorkerFood';
-import WorkerPetServices from './pages/worker/WorkerPetServices';
-import WorkerHealthWellness from './pages/worker/WorkerHealthWellness';
-import WorkerSocietyManagement from './pages/worker/WorkerSocietyManagement';
-import WorkerEvents from './pages/worker/WorkerEvents';
+const WorkerDashboard = lazy(() => import('./pages/worker/WorkerDashboard'));
+const WorkerJobs = lazy(() => import('./pages/worker/WorkerJobs'));
+const WorkerSchedule = lazy(() => import('./pages/worker/WorkerSchedule'));
+const WorkerEarnings = lazy(() => import('./pages/worker/WorkerEarnings'));
+const WorkerTraining = lazy(() => import('./pages/worker/WorkerTraining'));
+const WorkerProfile = lazy(() => import('./pages/worker/WorkerProfile'));
+const BecomeAProHub = lazy(() => import('./pages/worker/BecomeAProHub'));
+const WorkerEmergency = lazy(() => import('./pages/worker/WorkerEmergency'));
+const WorkerRelocation = lazy(() => import('./pages/worker/WorkerRelocation'));
+const WorkerTravel = lazy(() => import('./pages/worker/WorkerTravel'));
+const WorkerFood = lazy(() => import('./pages/worker/WorkerFood'));
+const WorkerPetServices = lazy(() => import('./pages/worker/WorkerPetServices'));
+const WorkerHealthWellness = lazy(() => import('./pages/worker/WorkerHealthWellness'));
+const WorkerSocietyManagement = lazy(() => import('./pages/worker/WorkerSocietyManagement'));
+const WorkerEvents = lazy(() => import('./pages/worker/WorkerEvents'));
 
 /* Admin */
-import AdminDashboard from './pages/admin/AdminDashboard';
-import AdminBookings from './pages/admin/AdminBookings';
-import AdminManagers from './pages/admin/AdminManagers';
-import AdminAnalytics from './pages/admin/AdminAnalytics';
-import AdminCoupons from './pages/admin/AdminCoupons';
-import AdminComplaints from './pages/admin/AdminComplaints';
-import AdminPartners from './pages/admin/AdminPartners';
-import AdminNotifications from './pages/admin/AdminNotifications';
+const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
+const AdminBookings = lazy(() => import('./pages/admin/AdminBookings'));
+const AdminManagers = lazy(() => import('./pages/admin/AdminManagers'));
+const AdminAnalytics = lazy(() => import('./pages/admin/AdminAnalytics'));
+const AdminCoupons = lazy(() => import('./pages/admin/AdminCoupons'));
+const AdminComplaints = lazy(() => import('./pages/admin/AdminComplaints'));
+const AdminPartners = lazy(() => import('./pages/admin/AdminPartners'));
+const AdminNotifications = lazy(() => import('./pages/admin/AdminNotifications'));
 
 /* Manager */
-import ManagerDashboard from './pages/manager/ManagerDashboard';
-import ManagerAssessments from './pages/manager/ManagerAssessments';
-import ManagerTraining from './pages/manager/ManagerTraining';
-import ManagerB2BHub from './pages/manager/ManagerB2BHub';
-import ManagerEmergency from './pages/manager/ManagerEmergency';
-import ManagerNotifications from './pages/manager/ManagerNotifications';
-import ManagerActivity from './pages/manager/ManagerActivity';
+const ManagerDashboard = lazy(() => import('./pages/manager/ManagerDashboard'));
+const ManagerAssessments = lazy(() => import('./pages/manager/ManagerAssessments'));
+const ManagerTraining = lazy(() => import('./pages/manager/ManagerTraining'));
+const ManagerB2BHub = lazy(() => import('./pages/manager/ManagerB2BHub'));
+const ManagerEmergency = lazy(() => import('./pages/manager/ManagerEmergency'));
+const ManagerNotifications = lazy(() => import('./pages/manager/ManagerNotifications'));
+const ManagerActivity = lazy(() => import('./pages/manager/ManagerActivity'));
 
 /* B2B (Admin - Multi-Client View) */
-import B2BDashboard from './pages/b2b/B2BDashboard';
-import B2BBooking from './pages/b2b/B2BBooking';
-import B2BContracts from './pages/b2b/B2BContracts';
-import B2BLocations from './pages/b2b/B2BLocations';
-import B2BTeam from './pages/b2b/B2BTeam';
-import B2BInvoices from './pages/b2b/B2BInvoices';
+const B2BDashboard = lazy(() => import('./pages/b2b/B2BDashboard'));
+const B2BBooking = lazy(() => import('./pages/b2b/B2BBooking'));
+const B2BContracts = lazy(() => import('./pages/b2b/B2BContracts'));
+const B2BLocations = lazy(() => import('./pages/b2b/B2BLocations'));
+const B2BTeam = lazy(() => import('./pages/b2b/B2BTeam'));
+const B2BInvoices = lazy(() => import('./pages/b2b/B2BInvoices'));
 
 /* B2B Client Portal (Single Society/Building View) */
-import B2BClientDashboard from './pages/b2b/B2BClientDashboard';
-import B2BClientServices from './pages/b2b/B2BClientServices';
-import B2BRateCard from './pages/b2b/B2BRateCard';
-import B2BClientContracts from './pages/b2b/B2BClientContracts';
-import B2BClientLocations from './pages/b2b/B2BClientLocations';
-import B2BClientInvoices from './pages/b2b/B2BClientInvoices';
-import B2BClientHistory from './pages/b2b/B2BClientHistory';
-import B2BClientSupport from './pages/b2b/B2BClientSupport';
+const B2BClientDashboard = lazy(() => import('./pages/b2b/B2BClientDashboard'));
+const B2BClientServices = lazy(() => import('./pages/b2b/B2BClientServices'));
+const B2BRateCard = lazy(() => import('./pages/b2b/B2BRateCard'));
+const B2BClientContracts = lazy(() => import('./pages/b2b/B2BClientContracts'));
+const B2BClientLocations = lazy(() => import('./pages/b2b/B2BClientLocations'));
+const B2BClientInvoices = lazy(() => import('./pages/b2b/B2BClientInvoices'));
+const B2BClientHistory = lazy(() => import('./pages/b2b/B2BClientHistory'));
+const B2BClientSupport = lazy(() => import('./pages/b2b/B2BClientSupport'));
 
 import './styles/responsive.css';
 
@@ -130,6 +131,7 @@ function App() {
     <BrowserRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
       <ScrollToTop />
       <ErrorBoundary>
+        <Suspense fallback={<LoadingScreen />}>
         <Routes>
         <Route path="/" element={<><Navbar /><LandingPage /></>} />
         <Route path="/about/:id" element={<><Navbar /><ImpactDetail /></>} />
@@ -272,6 +274,7 @@ function App() {
         <Route path="/policies" element={<PoliciesPage />} />
         <Route path="/privacy-policy" element={<PoliciesPage />} />
       </Routes>
+        </Suspense>
       </ErrorBoundary>
     </BrowserRouter>
   );

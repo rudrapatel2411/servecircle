@@ -378,8 +378,8 @@ let lastTimeoutSweepAt = 0;
 export async function processDueMatchingSessionsAndExpiries() {
   const now = new Date();
 
-  // Periodically sweep booking & quotation safety timeouts (~30s)
-  if (now.getTime() - lastTimeoutSweepAt >= 30_000) {
+  // Periodically sweep booking & quotation safety timeouts (~60s)
+  if (now.getTime() - lastTimeoutSweepAt >= 60_000) {
     lastTimeoutSweepAt = now.getTime();
     await processBookingWorkflowTimeouts(now);
   }
