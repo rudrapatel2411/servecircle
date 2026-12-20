@@ -16,7 +16,7 @@ import './Dashboard.css';
 
 const SECTIONS = [
   { id: 'all', label: 'All Policies' },
-  { id: 'junior', label: 'Junior 5-Job Rule' },
+  { id: 'junior', label: 'Junior to Senior Rule' },
   { id: 'worker', label: 'Worker & Hygiene' },
   { id: 'customer', label: 'Customer Rules' },
   { id: 'accident', label: 'Accident & Safety' },
@@ -36,8 +36,8 @@ const PoliciesPage = () => {
         {/* Header Bar */}
         <div className="gl gl-static" style={{ padding: '22px 24px', borderRadius: '26px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '14px' }}>
           <div style={{ minWidth: 0, flex: '1 1 320px' }}>
-            <span className="pl inf" style={{ marginBottom: '10px' }}>
-              <HiOutlineShieldCheck size={14} /> ServeCircle India Trust &amp; Compliance Charter
+            <span className="pl inf" style={{ marginBottom: '10px', gap: '6px' }}>
+              <HiOutlineShieldCheck size={14} style={{ flexShrink: 0 }} /> ServeCircle India Trust &amp; Compliance Charter
             </span>
             <h1 style={{ margin: 0, fontSize: 'clamp(1.35rem, 3vw, 1.9rem)', fontWeight: 900, color: 'var(--navy, #0B1E4F)' }}>
               Platform Rules, Hygiene, Safety &amp; Privacy Policy
@@ -57,24 +57,38 @@ const PoliciesPage = () => {
         </div>
 
         {/* Category Tabs */}
-        <div style={{ overflowX: 'auto', paddingBottom: '2px' }}>
-          <SegmentedTabs tabs={SECTIONS} value={activeTab} onChange={setActiveTab} />
+        <div style={{ position: 'relative' }}>
+          <div style={{ overflowX: 'auto', paddingBottom: '2px', WebkitOverflowScrolling: 'touch', scrollbarWidth: 'none' }}>
+            <SegmentedTabs tabs={SECTIONS} value={activeTab} onChange={setActiveTab} />
+          </div>
+          <div
+            aria-hidden="true"
+            style={{
+              position: 'absolute',
+              top: 0,
+              right: 0,
+              bottom: 2,
+              width: '28px',
+              pointerEvents: 'none',
+              background: 'linear-gradient(to left, var(--bg, #E3EBFA), transparent)',
+            }}
+          />
         </div>
 
-        {/* 1. Junior 5-Job Mandatory Mentorship Rule */}
+        {/* 1. Junior to Senior Auto-Promotion Rule */}
         {showSection('junior') && (
           <section className="gl gl-static" style={{ padding: '24px', borderRadius: '26px', borderLeft: '4px solid var(--primary, #1646D6)' }}>
             <h2 style={{ margin: '0 0 10px', fontSize: '1.15rem', fontWeight: 800, color: 'var(--navy, #0B1E4F)', display: 'flex', alignItems: 'center', gap: '10px' }}>
-              <IconTile icon={HiOutlineUserGroup} tone="inf" /> Junior Worker 5-Job Mandatory Training Rule (With Senior)
+              <IconTile icon={HiOutlineUserGroup} tone="inf" /> Junior to Senior Auto-Promotion Rule (10 Completed Jobs)
             </h2>
             <p style={{ margin: '0 0 12px', fontSize: '0.88rem', color: 'var(--ink-2, #4E5F85)', lineHeight: 1.6 }}>
-              Naye / Junior professionals ko independent solo jobs milne se pehle <strong>minimum 5 supervised jobs</strong> ek verified <strong>Senior Specialist</strong> (same service category) ke saath complete karni mandatory hain:
+              ServeCircle par sirf <strong>tested aur approved workers</strong> ko hi jobs milti hain. Naye approved worker jinke <strong>10 platform jobs</strong> complete nahi hue hain unhe <strong>Junior Pro</strong> kaha jata hai:
             </p>
             <ul style={{ margin: 0, paddingLeft: '20px', display: 'grid', gap: '8px', fontSize: '0.86rem', color: 'var(--navy, #0B1E4F)', lineHeight: 1.55 }}>
-              <li><strong>Practical SOP &amp; Hygiene Learning:</strong> Junior on-site customer greeting, shoe-cover / clean uniform discipline, tool sanitization, aur safe repair steps Senior ki dekh-rekh me seekhta hai.</li>
-              <li><strong>App &amp; OTP Workflow Mastery:</strong> Live GPS tracking, Start OTP verification, before/after service photo proofs, aur transparent quotation billing Senior ke saath practice hoti hai.</li>
-              <li><strong>Customer Safety &amp; Etiquette:</strong> Ghar ya society me respectful bhasha, privacy respect, aur kaam ke baad safai ki aadat verify hoti hai.</li>
-              <li><strong>Senior Pairing &amp; Graduation:</strong> Same service category ka Senior apni booking me Junior ko saath bula sakta hai; 5 successful supervised jobs aur clean feedback ke baad Junior solo dispatch ke liye eligible hota hai.</li>
+              <li><strong>Subscription-Based Eligibility:</strong> Junior workers sirf un customers ke ghar job par jaate hain jinka plan Junior allow karta hai — <strong>FREE &amp; PLUS</strong> plans par verified Junior aur Senior dono match hote hain.</li>
+              <li><strong>PRO &amp; ULTRA Senior-Only Access:</strong> <strong>PRO aur ULTRA</strong> plans par sirf <strong>Senior Pros</strong> assign kiye jaate hain (Junior dispatch nahi hota).</li>
+              <li><strong>No Shadowing Required:</strong> Kyunki har worker pehle hi tested &amp; verified hai, kisi Senior ke saath compulsory shadowing/supervision ki zarurat nahi hai.</li>
+              <li><strong>Automatic Promotion at 10 Jobs:</strong> Jaise hi Junior worker apne <strong>10 platform jobs</strong> complete kar leta hai, system uski saari active Junior skills ko automatically <strong>Senior Pro</strong> promote kar deta hai — uske baad woh sabhi plans (including PRO &amp; ULTRA) ke liye eligible ho jata hai.</li>
             </ul>
           </section>
         )}

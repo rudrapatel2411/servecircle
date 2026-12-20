@@ -435,10 +435,10 @@ const WorkerEarnings = () => {
               <td data-label="Booking">{job.bookingId}</td>
               <td data-label="Service">{job.service}</td>
               <td data-label="Date">{formatDate(job.scheduledDate)}</td>
-              <td data-label="Amount"><HiOutlineCurrencyRupee style={{ verticalAlign: 'middle' }} /> {formatInr(job.amount)}</td>
+              <td data-label="Amount">{formatInr(job.amount)}</td>
               <td data-label="Payment">
                 <span className={`pl pill ${job.paymentStatus === 'PAID' || job.paymentStatus === 'CASH_COLLECTED' ? 's-ok' : 's-wn'}`}>
-                  {job.paymentStatus}
+                  {String(job.paymentStatus || '').replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())}
                 </span>
               </td>
             </tr>

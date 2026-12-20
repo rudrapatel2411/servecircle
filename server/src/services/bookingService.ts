@@ -22,21 +22,13 @@ import { buildArrivalDistanceNote, forwardGeocodeAddress, haversineDistanceKm } 
 import { createFastMatchingSession, dispatchMatchingStage } from './matchingService.js';
 import { enqueueNotificationOutbox, flushNotificationOutbox } from './outboxService.js';
 import { evaluateWorkerFastEligibility, findEligibleAdvanceWorkers, broadcastWorkerLocationToActiveBookings } from './presenceService.js';
-import { evaluateServiceEligibility } from './subscriptionService.js';
+import { evaluateServiceEligibility, getAllowedWorkerLevelsFromSnapshot } from './subscriptionService.js';
 import { chargeCompulsoryVisitingFee } from './walletService.js';
 
 function generateBookingCode(): string {
   const yr = new Date().getFullYear();
   const suffix = crypto.randomBytes(3).toString('hex').toUpperCase();
   return `SC-BK-${yr}-${suffix}`;
-}
-
-function getTargetWorkerLevelFromSnapshot(subscriptionSnapshot: unknown): WorkerLevel {
-  const planCode =
-    subscriptionSnapshot && typeof subscriptionSnapshot === 'object'
-      ? (subscriptionSnapshot as Record<string, unknown>).planCode
-      : undefined;
-  return planCode === SubscriptionTier.FREE ? WorkerLevel.JUNIOR : WorkerLevel.SENIOR;
 }
 
 export interface CreateBookingInput {
@@ -88,12 +80,43 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
   const effectiveMode = isEmergency ? BookingMode.FAST : input.bookingMode;
 
   if (!isEmergency) {
-    const wallet = await prisma.customerWallet.findUnique({ where: { userId: customerId } });
-    if (wallet && wallet.pendingDue > 0) {
+    const [wallet, unpaidCompleted] = await Promise.all([
+      prisma.customerWallet.findUnique({ where: { userId: customerId } }),
+      prisma.booking.findMany({
+        where: {
+          customerId,
+          status: BookingStatus.COMPLETED,
+          paymentStatus: {
+            in: [
+              BookingPaymentStatus.UNPAID,
+              BookingPaymentStatus.DEPOSIT_PAID,
+              BookingPaymentStatus.CASH_PENDING,
+            ],
+          },
+        },
+        select: { bookingCode: true, totalAmount: true, depositPaid: true },
+        take: 10,
+      }),
+    ]);
+
+    const visitingDue = wallet?.pendingDue ?? 0;
+    const unpaidCompletedTotal = unpaidCompleted.reduce(
+      (sum, b) => sum + Math.max(0, b.totalAmount - b.depositPaid),
+      0
+    );
+
+    if (visitingDue > 0 || unpaidCompletedTotal > 0) {
+      const parts: string[] = [];
+      if (visitingDue > 0) parts.push(`₹${visitingDue} visiting/arrival fee`);
+      if (unpaidCompletedTotal > 0) {
+        parts.push(
+          `₹${unpaidCompletedTotal} unpaid completed service (${unpaidCompleted.map((b) => b.bookingCode).join(', ')})`
+        );
+      }
       throw new AppError(
         402,
-        `You have an unpaid Platform Visiting Fee of ₹${wallet.pendingDue}. Please settle it in your Wallet or checkout before creating a new booking.`,
-        'VISITING_FEE_DUE'
+        `You have outstanding dues: ${parts.join(' + ')}. Please clear all pending dues in your Wallet/Bookings before creating a new booking.`,
+        visitingDue > 0 ? 'VISITING_FEE_DUE' : 'PAYMENT_PENDING_DUE'
       );
     }
   }
@@ -172,11 +195,13 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
       scheduledStart.getTime() + evaluation.service.estimatedDurationMin * 60 * 1000
     );
 
-    const targetWorkerLevel =
-      evaluation.entitlement.planCode === SubscriptionTier.FREE ? WorkerLevel.JUNIOR : WorkerLevel.SENIOR;
+    const allowedLevels = getAllowedWorkerLevelsFromSnapshot(
+      evaluation.snapshot,
+      input.preferredWorkerLevel
+    );
     const eligibleAdvance = await findEligibleAdvanceWorkers({
       requiredSkillId: evaluation.service.requiredSkillId,
-      requiredLevel: targetWorkerLevel,
+      allowedLevels,
       city: input.city,
       scheduledStartAt: scheduledStart,
       scheduledEndAt: scheduledEnd,
@@ -188,7 +213,7 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
     if (eligibleAdvance.length === 0) {
       throw new AppError(
         409,
-        `No verified Senior ${evaluation.service.requiredSkillName} specialist is available for that time slot in ${input.city}. Please pick another slot.`,
+        `No verified ${evaluation.service.requiredSkillName} specialist (${allowedLevels.join(' / ')}) is available for that time slot in ${input.city}. Please pick another slot.`,
         'NO_ADVANCE_SLOT_WORKER'
       );
     }
@@ -589,11 +614,14 @@ export async function acceptFastBookingRequest(workerUserId: string, bookingId: 
     }
 
     // Revalidate worker eligibility inside acceptance transaction
-    const requiredLevel = getTargetWorkerLevelFromSnapshot(booking.subscriptionSnapshot);
+    const allowedLevels = getAllowedWorkerLevelsFromSnapshot(
+      booking.subscriptionSnapshot,
+      booking.preferredWorkerLevel
+    );
     const check = evaluateWorkerFastEligibility({
       worker,
       requiredSkillId: booking.requiredSkillId,
-      requiredLevel,
+      allowedLevels,
       targetLat: booking.latitude,
       targetLng: booking.longitude,
       maxRadiusKm: 15,
@@ -886,11 +914,18 @@ export async function respondAdvanceBookingRequest(params: {
       return b;
     }
 
-    // ACCEPT path: verify required skill level for plan & check schedule conflict inside TX
-    const requiredLevel = getTargetWorkerLevelFromSnapshot(booking.subscriptionSnapshot);
-    const hasRequiredSkill = worker.approvedSkills.some((s) => s.currentLevel === requiredLevel);
+    // ACCEPT path: verify allowed skill level for plan & check schedule conflict inside TX
+    const allowedLevels = getAllowedWorkerLevelsFromSnapshot(
+      booking.subscriptionSnapshot,
+      booking.preferredWorkerLevel
+    );
+    const hasRequiredSkill = worker.approvedSkills.some((s) => allowedLevels.includes(s.currentLevel));
     if (!hasRequiredSkill || worker.user.accountStatus !== AccountStatus.ACTIVE || !worker.isApprovedWorker) {
-      throw new AppError(403, `You are not approved at ${requiredLevel} level for this skill`, 'WORKER_NOT_ELIGIBLE');
+      throw new AppError(
+        403,
+        `This booking requires an approved ${allowedLevels.join(' / ')} worker for this skill`,
+        'WORKER_NOT_ELIGIBLE'
+      );
     }
 
     if (booking.scheduledStartAt && booking.scheduledEndAt) {
@@ -1014,11 +1049,14 @@ export async function reassignOrRescheduleAdvanceBooking(params: {
     });
     const excludeSet = new Set(previouslyAsked.map((p) => p.workerProfileId));
 
-    const reassignPlanCode = String((booking.subscriptionSnapshot as any)?.planCode || 'FREE').toUpperCase();
+    const allowedLevels = getAllowedWorkerLevelsFromSnapshot(
+      booking.subscriptionSnapshot,
+      booking.preferredWorkerLevel
+    );
     const candidates = await findEligibleAdvanceWorkers(
       {
         requiredSkillId: booking.requiredSkillId,
-        requiredLevel: reassignPlanCode === 'FREE' ? WorkerLevel.JUNIOR : WorkerLevel.SENIOR,
+        allowedLevels,
         city: booking.city,
         scheduledStartAt: start,
         scheduledEndAt: end,
@@ -1837,8 +1875,10 @@ export async function getBookingDispatchBundle(bookingId: string) {
 
   const matchingCfg = await getMatchingConfig();
   const now = new Date();
-  const bookingPlanCode = String((booking.subscriptionSnapshot as any)?.planCode || 'FREE').toUpperCase();
-  const targetWorkerLevel = bookingPlanCode === 'FREE' ? WorkerLevel.JUNIOR : WorkerLevel.SENIOR;
+  const allowedLevels = getAllowedWorkerLevelsFromSnapshot(
+    booking.subscriptionSnapshot,
+    booking.preferredWorkerLevel
+  );
 
   const allWorkers = await prisma.workerProfile.findMany({
     where: {
@@ -1870,7 +1910,7 @@ export async function getBookingDispatchBundle(bookingId: string) {
       const evalRes = evaluateWorkerFastEligibility({
         worker: w,
         requiredSkillId: booking.requiredSkillId,
-        requiredLevel: targetWorkerLevel,
+        allowedLevels,
         targetLat: booking.latitude,
         targetLng: booking.longitude,
         maxRadiusKm: 15,
@@ -1917,8 +1957,7 @@ export async function getBookingDispatchBundle(bookingId: string) {
         requestStatus: reqRecord?.status ?? 'NOT_NOTIFIED',
         distanceKm: rawDistKm,
         skillLevel: exactSkill?.currentLevel || categorySkill?.currentLevel || evalRes.skillLevel || null,
-        targetWorkerLevel,
-        supervisedJobsCompleted: exactSkill?.supervisedJobsCompleted ?? categorySkill?.supervisedJobsCompleted ?? 0,
+        allowedLevels,
         eligibleNow: evalRes.eligible,
         eligible: evalRes.eligible,
         reasons: evalRes.reasons,

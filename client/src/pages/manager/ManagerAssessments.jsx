@@ -99,7 +99,7 @@ const WorkerVerification = () => {
   });
 
   const [promoteModal, setPromoteModal] = useState(null); // { worker, approvedSkill }
-  const [promoteForm, setPromoteForm] = useState({ newLevel: 'SENIOR', supervisedJobsCompleted: 0, reason: '' });
+  const [promoteForm, setPromoteForm] = useState({ newLevel: 'SENIOR', reason: '' });
   const [cancelModal, setCancelModal] = useState(null); // { apptId }
   const [cancelReason, setCancelReason] = useState('');
   const [modalError, setModalError] = useState('');
@@ -422,7 +422,6 @@ const WorkerVerification = () => {
         body: {
           skillId: promoteModal.approvedSkill.skillId,
           newLevel: promoteForm.newLevel,
-          supervisedJobsCompleted: Number(promoteForm.supervisedJobsCompleted),
           reason: promoteForm.reason,
         },
       });
@@ -700,10 +699,10 @@ const WorkerVerification = () => {
                       </div>
                       <div style={{ fontSize: '0.78rem', color: '#64748b', marginTop: '4px' }}>
                         {as.currentLevel === 'JUNIOR'
-                          ? `Supervised Jobs: ${as.supervisedJobsCompleted}/${as.supervisedJobsRequired}`
+                          ? `Completed Jobs: ${Math.min(w.completedBookingsCount ?? 0, 10)}/10 (FREE & PLUS)`
                           : as.currentLevel === 'ROOKIE'
                           ? 'Training Stage'
-                          : 'Independent Work Eligible'}
+                          : 'All Plans Eligible (incl. PRO & ULTRA)'}
                       </div>
                       <button
                         type="button"
@@ -712,7 +711,6 @@ const WorkerVerification = () => {
                         onClick={() => {
                           setPromoteForm({
                             newLevel: as.currentLevel === 'ROOKIE' ? 'JUNIOR' : 'SENIOR',
-                            supervisedJobsCompleted: as.supervisedJobsCompleted,
                             reason: '',
                           });
                           setPromoteModal({ worker: w, approvedSkill: as });
@@ -1055,8 +1053,8 @@ const WorkerVerification = () => {
                         <label className="form-label">Assign Level</label>
                         <select className="form-input" value={assessForm.assignedLevel} onChange={(e) => setAssessForm({ ...assessForm, assignedLevel: e.target.value })}>
                           <option value="ROOKIE">ROOKIE (Training)</option>
-                          <option value="JUNIOR">JUNIOR (Supervised)</option>
-                          <option value="SENIOR">SENIOR (Independent)</option>
+                          <option value="JUNIOR">JUNIOR (FREE &amp; PLUS · Auto-Senior at 10 jobs)</option>
+                          <option value="SENIOR">SENIOR (All Plans incl. PRO &amp; ULTRA)</option>
                         </select>
                       </div>
                     )}
@@ -1110,10 +1108,6 @@ const WorkerVerification = () => {
                   <option value="JUNIOR">JUNIOR</option>
                   <option value="SENIOR">SENIOR</option>
                 </select>
-              </div>
-              <div>
-                <label className="form-label">Supervised Jobs Completed</label>
-                <input type="number" min={0} className="form-input" value={promoteForm.supervisedJobsCompleted} onChange={(e) => setPromoteForm({ ...promoteForm, supervisedJobsCompleted: e.target.value })} />
               </div>
               <div>
                 <label className="form-label">Reason *</label>

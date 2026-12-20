@@ -164,11 +164,17 @@ const BookingHistory = () => {
     }
   };
 
+  const formatEnumLabel = (val) =>
+    String(val || '')
+      .replace(/_/g, ' ')
+      .toLowerCase()
+      .replace(/\b\w/g, (c) => c.toUpperCase());
+
   const tabs = [
     { key: 'all', label: 'All' },
     { key: 'active', label: t('customer.active', 'Active') },
     { key: 'completed', label: t('customer.completed', 'Completed') },
-    { key: 'cancelled', label: 'Cancelled / Expired' },
+    { key: 'cancelled', label: 'Cancelled' },
   ];
 
   const filtered = bookings.filter((b) => {
@@ -205,8 +211,19 @@ const BookingHistory = () => {
         </Link>
       </div>
 
-      <div style={{ overflowX: 'auto', marginBottom: '18px', paddingBottom: '2px' }}>
-        <div className="seg sk" role="tablist" aria-label="Booking filter tabs" style={{ width: 'max-content', minWidth: '100%' }}>
+      <div style={{ marginBottom: '18px' }}>
+        <div
+          className="seg sk"
+          role="tablist"
+          aria-label="Booking filter tabs"
+          style={{
+            width: '100%',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(4, minmax(0, 1fr))',
+            gap: '2px',
+            padding: '4px',
+          }}
+        >
           {tabs.map((tab) => {
             const count = bookings.filter((b) => {
               const isPaidDone = b.status === 'CLOSED' || ['PAID', 'CASH_COLLECTED'].includes(b.paymentStatus);
@@ -215,22 +232,32 @@ const BookingHistory = () => {
               if (tab.key === 'completed') return isPaidDone;
               return ['CANCELLED', 'NO_WORKER_FOUND', 'WORKER_REJECTED'].includes(b.status);
             }).length;
+            const isActive = activeTab === tab.key;
             return (
               <button
                 key={tab.key}
                 type="button"
                 role="tab"
-                aria-selected={activeTab === tab.key}
-                className={activeTab === tab.key ? 'active' : ''}
+                aria-selected={isActive}
+                className={isActive ? 'on active' : ''}
                 onClick={() => {
                   setActiveTab(tab.key);
                   setCurrentPage(1);
                   setExpandedId(null);
                 }}
-                style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', whiteSpace: 'nowrap' }}
+                style={{
+                  display: 'inline-flex',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '3px',
+                  whiteSpace: 'nowrap',
+                  minWidth: 0,
+                  padding: '8px 2px',
+                  fontSize: '0.73rem',
+                }}
               >
                 <span>{tab.label}</span>
-                <span style={{ opacity: 0.78, fontSize: '0.78em' }}>({count})</span>
+                <span style={{ opacity: 0.78, fontSize: '0.9em' }}>({count})</span>
               </button>
             );
           })}
@@ -267,11 +294,14 @@ const BookingHistory = () => {
                     </span>
                     <h4 className="booking-service">{b.service?.name || 'Service'}</h4>
                     <div className="booking-meta-row">
-                      <span>
+                      <span style={{ whiteSpace: 'nowrap' }}>
                         <HiOutlineCalendarDays />{' '}
-                        {b.scheduledStartAt
-                          ? new Date(b.scheduledStartAt).toLocaleString('en-IN')
-                          : new Date(b.createdAt).toLocaleString('en-IN')}
+                        {new Date(b.scheduledStartAt || b.createdAt).toLocaleString('en-IN', {
+                          day: '2-digit',
+                          month: 'short',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
                       </span>
                       <span>
                         <HiOutlineClock /> {b.assignedWorker?.user?.fullName || 'Matching / Unassigned'}
@@ -322,7 +352,7 @@ const BookingHistory = () => {
                       </div>
                       <div className="detail-item">
                         <span className="detail-label">Payment Status</span>
-                        <span className="detail-value">{b.paymentStatus} (Paid ₹{b.depositPaid || 0})</span>
+                        <span className="detail-value">{formatEnumLabel(b.paymentStatus)} (Paid ₹{b.depositPaid || 0})</span>
                       </div>
                       {b.estimatedArrivalNote && (
                         <div className="detail-item">
@@ -511,7 +541,7 @@ const BookingHistory = () => {
                       <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap' }}>
                         {b.proofs.map((p) => (
                           <div key={p.id} style={{ padding: '8px 12px', borderRadius: '10px', background: '#f8fafc', border: '1px solid #e2e8f0', fontSize: '0.78rem' }}>
-                            <strong>{p.stage}</strong>
+                            <strong>{formatEnumLabel(p.stage)}</strong>
                             <div style={{ color: 'var(--ink-3)', maxWidth: '220px', overflow: 'hidden', textOverflow: 'ellipsis' }}>
                               {p.caption || p.imageUrl}
                             </div>

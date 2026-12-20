@@ -358,7 +358,6 @@ model WorkerProfile {
   trainingProgress   WorkerTrainingProgress[]
   levelHistory       WorkerLevelHistory[]
   assignedBookings   Booking[]                @relation("BookingPrimaryWorker")
-  supervisedBookings Booking[]                @relation("BookingSupervisedJunior")
   bookingRequests    WorkerBookingRequest[]
   availabilitySlots  WorkerAvailabilitySlot[]
   leaves             WorkerLeave[]
@@ -571,7 +570,6 @@ model Booking {
   scheduledStartAt        DateTime?
   scheduledEndAt          DateTime?
   assignedWorkerId        String?
-  supervisedJuniorId      String?
   preferredWorkerLevel    WorkerLevel?
   preferredWorkerId       String?
   subscriptionSnapshot    Json
@@ -608,7 +606,6 @@ model Booking {
   category         ServiceCategory        @relation(fields: [categoryId], references: [id], onDelete: Restrict)
   requiredSkill    ServiceSkill           @relation(fields: [requiredSkillId], references: [id], onDelete: Restrict)
   assignedWorker   WorkerProfile?         @relation("BookingPrimaryWorker", fields: [assignedWorkerId], references: [id], onDelete: SetNull)
-  supervisedJunior WorkerProfile?         @relation("BookingSupervisedJunior", fields: [supervisedJuniorId], references: [id], onDelete: SetNull)
   statusHistory    BookingStatusHistory[]
   matchingSession  MatchingSession?
   workerRequests   WorkerBookingRequest[]
@@ -1075,10 +1072,7 @@ model WorkerApprovedSkill {
   applicationId           String              @unique
   currentLevel            WorkerLevel
   approvalStatus          SkillApprovalStatus @default(ACTIVE)
-  supervisedJobsRequired  Int                 @default(0)
-  supervisedJobsCompleted Int                 @default(0)
   trainingCompleted       Boolean             @default(false)
-  mentorNotes             String?
   approvedById            String
   approvedAt              DateTime            @default(now())
   createdAt               DateTime            @default(now())

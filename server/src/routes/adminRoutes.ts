@@ -346,6 +346,117 @@ adminRouter.post(
   })
 );
 
+adminRouter.post(
+  '/bookings/:id/acknowledge-emergency',
+  asyncHandler(async (req, res) => {
+    const bookingId = String(req.params.id);
+    const note = typeof req.body?.note === 'string' ? req.body.note.trim().slice(0, 300) : '';
+    const booking = await prisma.booking.findUnique({ where: { id: bookingId } });
+    if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
+    const wf = (booking.workflowState as Record<string, unknown> | null) || {};
+    const nowIso = new Date().toISOString();
+    const updated = await prisma.booking.update({
+      where: { id: bookingId },
+      data: {
+        workflowState: {
+          ...wf,
+          emergencyAcknowledgedAt: wf.emergencyAcknowledgedAt || nowIso,
+          emergencyAcknowledgedById: req.auth!.userId,
+          ...(note ? { emergencyAckNote: note } : {}),
+        },
+      },
+    });
+    await prisma.bookingStatusHistory.create({
+      data: {
+        bookingId,
+        fromStatus: booking.status,
+        toStatus: booking.status,
+        actorId: req.auth!.userId,
+        actorRole: 'ADMIN',
+        note: `Emergency acknowledged by Admin${note ? `: ${note}` : ''} (separate from worker dispatch).`,
+      },
+    });
+    res.json({ booking: withEmergencyMeta(updated) });
+  })
+);
+
+adminRouter.post(
+  '/bookings/:id/extend-duration',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      extraMinutes: z.number().int().min(15).max(1440),
+      reason: z.string().trim().min(3).max(300),
+    });
+    const data = schema.parse(req.body);
+    const bookingId = String(req.params.id);
+    const booking = await prisma.booking.findUnique({ where: { id: bookingId } });
+    if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
+    const wf = (booking.workflowState as Record<string, unknown> | null) || {};
+    const prevExt = typeof wf.durationExtensionMin === 'number' ? wf.durationExtensionMin : 0;
+    const nextExt = prevExt + data.extraMinutes;
+    const updated = await prisma.booking.update({
+      where: { id: bookingId },
+      data: {
+        workflowState: {
+          ...wf,
+          durationExtensionMin: nextExt,
+          lastExtensionReason: data.reason,
+          lastExtensionApprovedAt: new Date().toISOString(),
+          lastExtensionApprovedById: req.auth!.userId,
+        },
+      },
+    });
+    await prisma.bookingStatusHistory.create({
+      data: {
+        bookingId,
+        fromStatus: booking.status,
+        toStatus: booking.status,
+        actorId: req.auth!.userId,
+        actorRole: 'ADMIN',
+        note: `Duration extended by +${data.extraMinutes} min (total extension: ${nextExt} min). Reason: ${data.reason}`,
+      },
+    });
+    res.json({ booking: updated, durationExtensionMin: nextExt });
+  })
+);
+
+adminRouter.post(
+  '/bookings/:id/revise-eta',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      revisedEtaMin: z.number().int().min(5).max(360),
+      reason: z.string().trim().min(3).max(300).optional(),
+    });
+    const data = schema.parse(req.body);
+    const bookingId = String(req.params.id);
+    const booking = await prisma.booking.findUnique({ where: { id: bookingId } });
+    if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
+    const wf = (booking.workflowState as Record<string, unknown> | null) || {};
+    const updated = await prisma.booking.update({
+      where: { id: bookingId },
+      data: {
+        workflowState: {
+          ...wf,
+          revisedEtaMin: data.revisedEtaMin,
+          revisedEtaReason: data.reason || 'Traffic / weather / route update',
+          revisedEtaUpdatedAt: new Date().toISOString(),
+        },
+      },
+    });
+    await prisma.bookingStatusHistory.create({
+      data: {
+        bookingId,
+        fromStatus: booking.status,
+        toStatus: booking.status,
+        actorId: req.auth!.userId,
+        actorRole: 'ADMIN',
+        note: `ETA revised to ${data.revisedEtaMin} min${data.reason ? ` (${data.reason})` : ''}.`,
+      },
+    });
+    res.json({ booking: updated });
+  })
+);
+
 // ── Platform, Catalog & Subscription Entitlement Configuration ────────────
 adminRouter.get(
   '/configs',

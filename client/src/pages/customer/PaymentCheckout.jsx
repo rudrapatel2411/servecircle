@@ -484,8 +484,8 @@ export default function PaymentCheckout() {
                   <span className="sc-pay-radio" />
                   <HiOutlineQrCode size={20} style={{ color: '#1646d6', flexShrink: 0 }} />
                   <div>
-                    <strong style={{ fontSize: '0.94rem', display: 'block' }}>UPI (GPay, PhonePe, Paytm)</strong>
-                    <span style={{ fontSize: '0.76rem', color: 'var(--ink-3)' }}>Instant · Zero extra charges</span>
+                    <strong style={{ fontSize: '0.94rem', display: 'block', whiteSpace: 'nowrap' }}>UPI</strong>
+                    <span style={{ fontSize: '0.76rem', color: 'var(--ink-3)' }}>GPay, PhonePe, Paytm · Zero fees</span>
                   </div>
                 </div>
                 <span className="pill s-ok" style={{ fontSize: '0.7rem' }}>Fastest</span>

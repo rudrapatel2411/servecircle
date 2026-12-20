@@ -411,8 +411,6 @@ async function main() {
           applicationId: rameshApp.id,
           currentLevel: WorkerLevel.SENIOR,
           approvalStatus: SkillApprovalStatus.ACTIVE,
-          supervisedJobsRequired: 0,
-          supervisedJobsCompleted: 0,
           trainingCompleted: true,
           approvedById: admin.id,
         },
@@ -557,15 +555,13 @@ async function main() {
         applicationId: app.id,
         currentLevel: WorkerLevel.SENIOR,
         approvalStatus: SkillApprovalStatus.ACTIVE,
-        supervisedJobsRequired: 0,
-        supervisedJobsCompleted: 0,
         trainingCompleted: true,
         approvedById: admin.id,
       },
     });
   }
 
-  // Junior Electrician (Vijay) — requires supervised jobs alongside a Senior before independent access
+  // Junior Electrician (Vijay) — newly tested Junior, auto-promotes to Senior after 10 completed platform jobs
   const vijayUser = await prisma.user.upsert({
     where: { email: 'vijay.worker@servecircle.in' },
     update: {},
@@ -587,7 +583,7 @@ async function main() {
       workerCode: 'SC-W-1004',
       city: 'Ahmedabad',
       address: 'Vastrapur, Ahmedabad',
-      bio: 'Junior electrician completing supervised field jobs',
+      bio: 'Verified junior electrician eligible for FREE & PLUS plan jobs (auto-promotes to Senior after 10 completed jobs)',
       experienceBand: '1_2_years',
       yearsOfExperience: 2,
       profileCompleted: true,
@@ -623,8 +619,6 @@ async function main() {
         applicationId: vijayApp.id,
         currentLevel: WorkerLevel.JUNIOR,
         approvalStatus: SkillApprovalStatus.ACTIVE,
-        supervisedJobsRequired: 3,
-        supervisedJobsCompleted: 1,
         trainingCompleted: true,
         approvedById: admin.id,
       },
@@ -829,8 +823,6 @@ async function main() {
             applicationId: app.id,
             currentLevel: WorkerLevel.SENIOR,
             approvalStatus: SkillApprovalStatus.ACTIVE,
-            supervisedJobsRequired: 0,
-            supervisedJobsCompleted: 0,
             trainingCompleted: true,
             approvedById: admin.id,
           },
@@ -975,8 +967,6 @@ async function main() {
           applicationId: jrApp.id,
           currentLevel: WorkerLevel.JUNIOR,
           approvalStatus: SkillApprovalStatus.ACTIVE,
-          supervisedJobsRequired: 5,
-          supervisedJobsCompleted: 0,
           trainingCompleted: true,
           approvedById: admin.id,
         },

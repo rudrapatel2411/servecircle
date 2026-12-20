@@ -161,14 +161,14 @@ const GroupBooking = () => {
 
  <hr style={{ border: 'none', borderTop: '1px solid rgba(22, 70, 214, 0.08)', margin: '14px 0' }} />
 
- <div style={{ display: 'flex', justifySpace: 'between', justifyContent: 'space-between', marginBottom: '10px' }}>
+ <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '10px' }}>
  <span style={{ fontWeight: 800, color: 'var(--navy-800)' }}>Total Coordinated Cost:</span>
- <span style={{ fontWeight: 900, color: 'var(--navy-800)', fontSize: '1.3rem' }}>₹{totalAmount}</span>
+ <span style={{ fontWeight: 900, color: 'var(--navy-800)', fontSize: '1.3rem', whiteSpace: 'nowrap' }}>₹{Number(totalAmount || 0).toLocaleString('en-IN')}</span>
  </div>
 
- <div style={{ display: 'flex', justifySpace: 'between', justifyContent: 'space-between', color: 'var(--success)', fontSize: '0.9rem', fontWeight: 700 }}>
+ <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', color: 'var(--success)', fontSize: '0.9rem', fontWeight: 700 }}>
  <span>Total Coordinated Savings:</span>
- <span>Saved ₹{totalSavings}</span>
+ <span style={{ whiteSpace: 'nowrap' }}>Saved ₹{Number(totalSavings || 0).toLocaleString('en-IN')}</span>
  </div>
  </div>
 

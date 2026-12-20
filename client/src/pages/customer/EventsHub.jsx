@@ -368,7 +368,7 @@ const EventsHub = () => {
  const activeVendorDetail = activeVendorKey ? getDynamicVendorDetails(activeVendorKey) : null;
 
  return (
- <div className="page-content" style={{ minHeight: '92vh', paddingBottom: '100px' }}>
+ <div className="page-content" style={{ minHeight: '92vh', paddingBottom: '200px' }}>
  
  {/* Dynamic responsive layout injected styles */}
  <style>{`
@@ -1122,8 +1122,8 @@ const EventsHub = () => {
  }}>
  <div>
  <span style={{ fontSize: '0.65rem', color: 'var(--gray-400)', textTransform: 'uppercase', fontWeight: 800 }}>{t('eventsHub.estTotal', 'Est. Total')}</span>
- <div style={{ fontSize: '1.35rem', fontWeight: 900, color: 'var(--navy-800)', display: 'flex', alignItems: 'center' }}>
- <HiOutlineCurrencyRupee style={{ fontSize: '1.1rem' }} /> {totalEstimate}
+ <div style={{ fontSize: '1.35rem', fontWeight: 900, color: 'var(--navy-800)', display: 'flex', alignItems: 'center', gap: '2px' }}>
+ ₹{Number(totalEstimate || 0).toLocaleString('en-IN')}
  </div>
  </div>
  

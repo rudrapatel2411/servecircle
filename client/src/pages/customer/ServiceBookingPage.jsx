@@ -391,7 +391,7 @@ const ServiceBookingPage = () => {
             <AlertBanner
               tone="inf"
               icon={HiOutlineBolt}
-              title={`Searching verified Senior specialists nearby (Stage ${createdBooking.matchingSession?.currentStage || 1} · Radius ${createdBooking.matchingSession?.currentRadiusKm || 4} km, up to 15 km)`}
+              title={`Searching verified ${entitlement?.allowJuniorWorkers === false ? 'Senior ' : ''}specialists nearby (Stage ${createdBooking.matchingSession?.currentStage || 1} · Radius ${createdBooking.matchingSession?.currentRadiusKm || 4} km, up to 15 km)`}
               message="Only online Ready-to-go workers with exact approved skill & live GPS within radius receive this request."
               action={
                 <button type="button" className="pb rd sz-s" disabled={actionBusy} onClick={handleCancelActive}>
@@ -428,7 +428,7 @@ const ServiceBookingPage = () => {
           {createdBooking.bookingMode === 'ADVANCE' && createdBooking.status === 'PENDING_WORKER_ACCEPTANCE' && (
             <AlertBanner
               tone="wn"
-              title="Request sent to an available Senior Specialist."
+              title={`Request sent to an available ${entitlement?.allowJuniorWorkers === false ? 'Senior ' : ''}Specialist.`}
               message={`Scheduled for ${createdBooking.scheduledStartAt ? new Date(createdBooking.scheduledStartAt).toLocaleString('en-IN') : '-'}. Payment and worker contact unlock only after worker accepts your slot.`}
             />
           )}

@@ -251,7 +251,7 @@ const CustomerWallet = () => {
             onClick={() => handleRedeemPoints(100)}
             disabled={busy || servePoints < 100}
             className="pb am"
-            style={{ width: '100%' }}
+            style={{ width: '100%', ...(servePoints < 100 ? { background: '#94a3b8', color: '#ffffff', opacity: 0.85 } : {}) }}
           >
             Redeem 100 Points for ₹100 Cashback
           </button>
@@ -315,7 +315,7 @@ const CustomerWallet = () => {
                     <div className="txn-info" style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
                       <span className="txn-desc" style={{ fontSize: '0.9rem', fontWeight: 700, color: 'var(--navy, #0B1E4F)' }}>{txn.description}</span>
                       <span className="txn-date" style={{ fontSize: '0.72rem', color: 'var(--ink-2, #4E5F85)', marginTop: '2px' }}>
-                        {new Date(txn.createdAt).toLocaleString('en-IN')} · {txn.method}
+                        {new Date(txn.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })} · {String(txn.method || '').replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase()).replace('Servepoints', 'ServePoints')}
                       </span>
                     </div>
                   </div>
@@ -326,10 +326,10 @@ const CustomerWallet = () => {
                       </span>
                     ) : (
                       <span className={`txn-amount ${txn.amount >= 0 ? 'plus' : 'minus'}`} style={{ fontSize: '1rem', fontWeight: 900, color: txn.amount >= 0 ? 'var(--primary, #1646D6)' : '#C2423D' }}>
-                        {txn.amount >= 0 ? '+' : '-'}₹{Math.abs(txn.amount)}
+                        {txn.amount >= 0 ? '+' : '-'}₹{Math.abs(txn.amount).toLocaleString('en-IN')}
                       </span>
                     )}
-                    <span className="txn-balance" style={{ fontSize: '0.72rem', color: 'var(--ink-2, #4E5F85)', marginTop: '2px' }}>Bal: ₹{txn.balanceAfter}</span>
+                    <span className="txn-balance" style={{ fontSize: '0.72rem', color: 'var(--ink-2, #4E5F85)', marginTop: '2px' }}>Bal: ₹{Number(txn.balanceAfter || 0).toLocaleString('en-IN')}</span>
                   </div>
                 </div>
               );

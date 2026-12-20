@@ -134,7 +134,11 @@ const B2BClientContracts = () => {
             className={`tab-btn ${filter === tab ? 'active' : ''}`}
             onClick={() => setFilter(tab)}
           >
-            {tab === 'ALL' ? 'All Contracts' : tab.replace('_', ' ')}
+            {tab === 'ALL'
+              ? 'All'
+              : tab === 'PENDING_APPROVAL'
+              ? 'Pending'
+              : tab.charAt(0) + tab.slice(1).toLowerCase()}
           </button>
         ))}
       </div>

@@ -1,5 +1,5 @@
 export const formatInr = (amount = 0) => {
-  return `Rs ${new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(amount)}`;
+  return `₹${new Intl.NumberFormat('en-IN', { maximumFractionDigits: 0 }).format(amount)}`;
 };
 
 export const formatDate = (value) => {

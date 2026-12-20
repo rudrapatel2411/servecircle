@@ -550,8 +550,8 @@
   .lp-node-text small {
     font-size: 0.63rem;
   }
-  .lp-node-homes { top: 18px; left: 10px; }
-  .lp-node-workers { top: 18px; right: 10px; }
+  .lp-node-homes { top: 18px; left: 12px; max-width: 45%; }
+  .lp-node-workers { top: 18px; right: 12px; max-width: 45%; }
   .lp-node-societies { top: 178px; }
   .lp-diagram-caption {
     margin-top: 222px;

@@ -8,6 +8,8 @@ export interface MatchingConfig {
   maxDeadlineSec: number;
   requestExpirySec: number;
   presenceFreshnessSec: number;
+  gpsStaleWarningSec: number;
+  workerOfflineEscalationSec: number;
   maxLocationAccuracyM: number;
   workerMoveThresholdM: number;
   workerUpdateIntervalMs: number;
@@ -32,17 +34,56 @@ export interface CommercialConfig {
   damageCoverMaxInr: number;
   servePointsCashbackPct: number;
   otpExpiryMin: number;
+  otpResendCooldownSec: number;
   otpMaxAttempts: number;
+  otpLockMinutes: number;
   cashDueLimitInr: number;
+  awaitingPaymentTimeoutMin: number;
+  pendingAcceptanceTimeoutMin: number;
+  fastAcceptedStartTimeoutMin: number;
+  acceptedStartReminderMin: number;
+  acceptedStartEscalationMin: number;
+  acceptedStartTimeoutMin: number;
+  advancePrepBufferMin: number;
+  enRouteEtaGraceMin: number;
+  enRouteTimeoutMin: number;
+  arrivedStartWarningMin: number;
+  arrivedStartTimeoutMin: number;
+  inProgressMaxDurationMin: number;
+  categoryMaxDurationHours: Record<string, number>;
+  quotationExpiryMin: number;
+  completedPaymentReminderMin: number;
+  visitingFeeReminderHours: number[];
+  visitingFeeDueRestrictDays: number;
+  emergencyEscalationIntervalsMin: number[];
   isDemoDefault: boolean;
 }
 
+export const DEFAULT_CATEGORY_MAX_DURATION_HOURS: Record<string, number> = {
+  'home-repairs': 3,
+  'ac-repair': 4,
+  'appliance-install': 4,
+  'chimney-service': 4,
+  'geyser-repair': 4,
+  'water-purifier': 4,
+  'cleaning-hygiene': 5,
+  'furniture-decor': 6,
+  'carpenter-visit': 6,
+  'painter-pro': 12,
+  waterproofing: 12,
+  'seasonal-festive': 12,
+  'packers-movers': 18,
+  default: 8,
+};
+
 export const DEFAULT_MATCHING_CONFIG: MatchingConfig = {
   stageRadiiKm: [4, 8, 15],
-  stageDurationsSec: [45, 45, 60],
-  maxDeadlineSec: 150,
+  stageDurationsSec: [60, 75, 105],
+  maxDeadlineSec: 240,
   requestExpirySec: 60,
   presenceFreshnessSec: 120,
+  gpsStaleWarningSec: 300,
+  workerOfflineEscalationSec: 600,
   maxLocationAccuracyM: 5000,
   workerMoveThresholdM: 25,
   workerUpdateIntervalMs: 25000,
@@ -67,8 +108,28 @@ export const DEFAULT_COMMERCIAL_CONFIG: CommercialConfig = {
   damageCoverMaxInr: 10000,
   servePointsCashbackPct: 5,
   otpExpiryMin: 15,
+  otpResendCooldownSec: 60,
   otpMaxAttempts: 5,
+  otpLockMinutes: 10,
   cashDueLimitInr: 5000,
+  awaitingPaymentTimeoutMin: 20,
+  pendingAcceptanceTimeoutMin: 15,
+  fastAcceptedStartTimeoutMin: 30,
+  acceptedStartReminderMin: 12,
+  acceptedStartEscalationMin: 20,
+  acceptedStartTimeoutMin: 30,
+  advancePrepBufferMin: 30,
+  enRouteEtaGraceMin: 30,
+  enRouteTimeoutMin: 120,
+  arrivedStartWarningMin: 15,
+  arrivedStartTimeoutMin: 30,
+  inProgressMaxDurationMin: 480,
+  categoryMaxDurationHours: DEFAULT_CATEGORY_MAX_DURATION_HOURS,
+  quotationExpiryMin: 15,
+  completedPaymentReminderMin: 1440,
+  visitingFeeReminderHours: [24, 72, 144],
+  visitingFeeDueRestrictDays: 7,
+  emergencyEscalationIntervalsMin: [5, 10, 15],
   isDemoDefault: true,
 };
 

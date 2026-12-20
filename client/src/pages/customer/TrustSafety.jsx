@@ -199,9 +199,8 @@ const TrustSafety = () => {
           </div>
 
           <details className="ac gl gl-static" style={{ borderRadius: '22px' }}>
-            <summary>
+            <summary style={{ padding: '12px 16px' }}>
               <span>Read Full Platform Rules &amp; DPDP Policy</span>
-              <span className="chev" aria-hidden="true">▾</span>
             </summary>
             <div className="ac-b">
               Review all worker hygiene rules, ₹199 visiting fee policy, and masked contact safeguards.{' '}

@@ -332,18 +332,24 @@
 
   .auth-role-tabs {
     margin-bottom: 14px !important;
-    grid-template-columns: 1.32fr 1.02fr 0.88fr 0.78fr !important;
+    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
+    gap: 2px !important;
+    padding: 4px !important;
   }
 
   .auth-role-tabs > button {
-    padding: 9px 4px !important;
-    font-size: 0.74rem !important;
+    padding: 8px 2px !important;
+    font-size: 0.7rem !important;
     white-space: nowrap !important;
     min-width: 0 !important;
   }
 
   .auth-role-tabs .auth-tab-content {
-    gap: 4px !important;
+    gap: 3px !important;
+  }
+
+  .auth-role-tabs .auth-tab-content svg {
+    display: none;
   }
 
   .auth-side-panel {

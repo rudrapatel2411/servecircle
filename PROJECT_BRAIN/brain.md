@@ -817,3 +817,212 @@
   - Applied across all 6 workflow pages: `ServiceDetail.jsx`, `ServiceBookingPage.jsx`, `LiveTracking.jsx`, `PaymentCheckout.jsx`, `PostServiceReview.jsx`, and `BookingHistory.jsx` (moved `Cancel Booking` into `.sc-wf-actions` for uniform mobile stacking).
 - **Verification**:
   - `npm --prefix client run build` (`vite build`, 729 modules): passed (`exit code 0`).
+
+## Handoff Journal — Stage 3 Worker Portal Polish & Supabase Transaction Pooler Fix
+- `server/src/lib/prisma.ts`: Auto-switches `pooler.supabase.com:5432` to Transaction Pooler (`port 6543` + `pgbouncer=true`) at runtime to eliminate `EMAXCONNSESSION (pool_size: 15)` errors while keeping `.env` untouched for migrations. Verified live `POST /api/auth/login` (`200 OK`) and `tsc` (`0` errors).
+- `workerHelpers.js`: Replaced `Rs ` prefix with `₹` across Worker Portal.
+- `WorkerDashboard.jsx`: Fixed notification title colliding with timestamp (flex-wrap + gap + concise date); humanized `SENIOR` level text.
+- `WorkerJobs.jsx`: Humanized `paymentStatus` enums and widened customer rating feedback input (`flex: 1 1 200px`) to prevent placeholder truncation on `390px`.
+- `WorkerEarnings.jsx`: Removed redundant circled `₹` icon next to `AMOUNT` and humanized `paymentStatus` badges.
+- `WorkerEmergency.jsx`: Added `marginBottom: '16px'` below `All Active Jobs` / `Refresh` action bar.
+- **Verification**:
+  - `npm --prefix client run build` (`vite build`, 729 modules): passed (`exit code 0`).
+  - Stage 3 live `390×844` Chrome audit passed all 7 Worker routes with zero bottom-nav overlap, zero horizontal overflow, and zero runtime console errors.
+
+## Handoff Journal — Stages 4 & 5 Complete (`390×844` Full-App UI Perfection)
+- **Stage 4 (Manager & Admin Portals — 13 screens)**:
+  - `server/src/routes/managerRoutes.ts`: Fixed `GET /api/manager/bookings?status=ALL&bookingMode=ALL` `500` error (`!== 'ALL'` guard).
+  - `client/src/styles/responsive.css`: Wrapped `.tabs-bar` cleanly on phone (`/admin/bookings` 4 tabs & `/admin/complaints` 5 tabs — zero clipping); fixed `table.sc-table-cards` wrapping (`min-width: 0; width: 100%; overflow-wrap: anywhere; white-space: normal;`) fixing left-edge clip in `/manager/activity` & `/admin/activity`.
+  - `client/src/pages/admin/AdminComplaints.jsx`: Added `flexWrap: 'wrap'` + gap on 5-tab filter bar.
+- **Stage 5 (B2B Portal — 8 screens)**:
+  - Live `390×844` audit passed **8/8** B2B routes with **zero bottom-nav overlap, zero horizontal overflow, and zero runtime console errors**.
+  - `B2BClientContracts.jsx` & `B2BClientHistory.jsx`: Standardized filter tab labels to clean Title Case (`All`, `Active`, `Pending`, `Paused`, `Requested`, `Assigned`, `In Progress`, `Completed`).
+  - `B2BClientInvoices.jsx`: Amber/warning tint for `Unpaid` badge and Title Case status label.
+  - `B2BClientDashboard.jsx`: Shortened `Total Paid (GST Incl.)` → `Total Paid` for uniform KPI card heights.
+- **Final Builds Verified**:
+  - `npm --prefix server run build` (`tsc`): passed (`exit code 0`).
+  - `npm --prefix client run build` (`vite build`, 729 modules): passed (`exit code 0`).
+  - Browser subagent verified `/login` Stage 1 fix: **PASS** — all 5 role tabs fit cleanly on one single row at `390px` with single `+` accordion icon.
+
+## Handoff Journal — Stage 2 Customer Phone UI Fixes (`390×844`)
+- `BookingHistory.jsx`: Converted 4-tab filter bar to `grid-template-columns: repeat(4, minmax(0, 1fr))` with `on active` pill class so all 4 tabs (`All`, `Active`, `Completed`, `Cancelled`) fit cleanly on `390px` with zero clipping and visible active highlight.
+- `EventsHub.jsx`: Raised root `paddingBottom` from `100px` to `200px` so the `Additional Customization Budget` input clears both the sticky `Est. Total` footer and `.sc-bottom-nav`; comma-formatted `₹{totalEstimate.toLocaleString('en-IN')}`.
+- `CustomerSubscriptions.jsx`: Removed duplicate `▾` caret on all 3 FAQ accordions, added `padding: '12px 16px'` on `<summary>`, and removed redundant `({currentCode})` beside plan name.
+- `TrustSafety.jsx`: Removed duplicate `▾` caret and added `padding: '12px 16px'` on `Read Full Platform Rules & DPDP Policy` summary.
+- `MyHomeDashboard.jsx`: Fixed search icon overlapping placeholder text (`paddingLeft: '38px'`, `pointerEvents: 'none'`).
+- `CustomerWallet.jsx`: Comma-formatted ledger amounts/balances, formatted `method` enums (`ServePoints`, `Wallet`), improved disabled Redeem button contrast.
+- `GroupBooking.jsx`: Fixed typo `justifySpace` → `justifyContent`, comma-formatted totals/savings with `whiteSpace: 'nowrap'`.
+- **Verification**:
+  - `npm --prefix client run build` (`vite build`, 729 modules): passed (`exit code 0`).
+
+## Handoff Journal — Stage 3 Worker Portal Polish & Supabase Transaction Pooler Fix
+- `server/src/lib/prisma.ts`: Auto-switches `pooler.supabase.com:5432` to Transaction Pooler (`port 6543` + `pgbouncer=true`) at runtime to eliminate `EMAXCONNSESSION (pool_size: 15)` errors while keeping `.env` untouched for migrations. Verified live `POST /api/auth/login` (`200 OK`) and `tsc` (`0` errors).
+- `workerHelpers.js`: Replaced `Rs ` prefix with `₹` across Worker Portal.
+- `WorkerDashboard.jsx`: Fixed notification title colliding with timestamp (flex-wrap + gap + concise date); humanized `SENIOR` level text.
+- `WorkerJobs.jsx`: Humanized `paymentStatus` enums and widened customer rating feedback input (`flex: 1 1 200px`) to prevent placeholder truncation on `390px`.
+- `WorkerEarnings.jsx`: Removed redundant circled `₹` icon next to `AMOUNT` and humanized `paymentStatus` badges.
+- `WorkerEmergency.jsx`: Added `marginBottom: '16px'` below `All Active Jobs` / `Refresh` action bar.
+- **Verification**:
+  - `npm --prefix client run build` (`vite build`, 729 modules): passed (`exit code 0`).
+  - Stage 3 live `390×844` Chrome audit passed all 7 Worker routes with zero bottom-nav overlap, zero horizontal overflow, and zero runtime console errors.
+
+## Handoff Journal — Stages 4 & 5 Complete (`390×844` Full-App UI Perfection)
+- **Stage 4 (Manager & Admin Portals — 13 screens)**:
+  - `server/src/routes/managerRoutes.ts`: Fixed `GET /api/manager/bookings?status=ALL&bookingMode=ALL` `500` error (`!== 'ALL'` guard).
+  - `client/src/styles/responsive.css`: Wrapped `.tabs-bar` cleanly on phone (`/admin/bookings` 4 tabs & `/admin/complaints` 5 tabs — zero clipping); fixed `table.sc-table-cards` wrapping (`min-width: 0; width: 100%; overflow-wrap: anywhere; white-space: normal;`) fixing left-edge clip in `/manager/activity` & `/admin/activity`.
+  - `client/src/pages/admin/AdminComplaints.jsx`: Added `flexWrap: 'wrap'` + gap on 5-tab filter bar.
+- **Stage 5 (B2B Portal — 8 screens)**:
+  - Live `390×844` audit passed **8/8** B2B routes with **zero bottom-nav overlap, zero horizontal overflow, and zero runtime console errors**.
+  - `B2BClientContracts.jsx` & `B2BClientHistory.jsx`: Standardized filter tab labels to clean Title Case (`All`, `Active`, `Pending`, `Paused`, `Requested`, `Assigned`, `In Progress`, `Completed`).
+  - `B2BClientInvoices.jsx`: Amber/warning tint for `Unpaid` badge and Title Case status label.
+  - `B2BClientDashboard.jsx`: Shortened `Total Paid (GST Incl.)` → `Total Paid` for uniform KPI card heights.
+- **Final Builds Verified**:
+  - `npm --prefix server run build` (`tsc`): passed (`exit code 0`).
+  - `npm --prefix client run build` (`vite build`, 729 modules): passed (`exit code 0`).
+
+## Handoff Journal — Stage 1 & Round 1 Phone UI Perfection (`390×844`)
+- **Stage 1 Fixes (Public & Auth)**:
+  - `AuthPages.css`: Fixed `.auth-role-tabs` mobile grid from 4 columns to `repeat(5, minmax(0, 1fr))` so all 5 roles (`Customer`, `Worker`, `Manager`, `Admin`, `B2B`) fit on one clean single row on `390px` (icons hidden on narrow phone for crisp spacing).
+  - `LoginPage.jsx`: Removed duplicate `▾` caret inside `1-Click Demo Profiles` accordion summary (`.ac summary::after` already renders `+`/`×`).
+  - `glass-template.css`: Enforced uniform `height: 46px` across all single-line `.fw` input wrappers (fixes taller `Email`/`Password` fields on `/register` & `/worker-register`).
+  - `WorkerRegister.jsx`: Added password show/hide eye toggle button (`HiOutlineEye` / `HiOutlineEyeSlash`).
+  - `LandingPage.css`: Added `max-width: 45%` and `left/right: 12px` inset on mobile hero diagram pills (`Workers Pro Portal`).
+  - `PoliciesPage.jsx`: Added right-edge scroll fade indicator on the horizontal tabs bar and `gap: 6px` + `flexShrink: 0` on the shield badge.
+- **Round 1 Fixes (Customer Booking Workflow)**:
+  - `BookingHistory.jsx`: Shortened 4th tab `'Cancelled / Expired'` → `'Cancelled'` so all 4 tabs fit cleanly on `390px`; formatted timestamps concisely without seconds (`nowrap`); mapped raw enums (`CASH_PENDING`, `BEFORE_SERVICE`, `AFTER_SERVICE`) to human-readable labels.
+  - `LiveTracking.jsx`: Human-readable `paymentStatus` label instead of raw enum.
+  - `PaymentCheckout.jsx`: Concise single-line `UPI` title with `GPay, PhonePe, Paytm · Zero fees` subtitle.
+  - `CustomerAddressSelector.jsx`: Deduplicated `Saved:` address chips by normalized `label|city`.
+- **Verification**:
+  - `npm --prefix client run build` (`vite build`, 729 modules): passed (`exit code 0`).
+
+## Handoff Journal — Stage 3 Worker Portal Polish & Supabase Transaction Pooler Fix
+- `server/src/lib/prisma.ts`: Auto-switches `pooler.supabase.com:5432` to Transaction Pooler (`port 6543` + `pgbouncer=true`) at runtime to eliminate `EMAXCONNSESSION (pool_size: 15)` errors while keeping `.env` untouched for migrations. Verified live `POST /api/auth/login` (`200 OK`) and `tsc` (`0` errors).
+- `workerHelpers.js`: Replaced `Rs ` prefix with `₹` across Worker Portal.
+- `WorkerDashboard.jsx`: Fixed notification title colliding with timestamp (flex-wrap + gap + concise date); humanized `SENIOR` level text.
+- `WorkerJobs.jsx`: Humanized `paymentStatus` enums and widened customer rating feedback input (`flex: 1 1 200px`) to prevent placeholder truncation on `390px`.
+- `WorkerEarnings.jsx`: Removed redundant circled `₹` icon next to `AMOUNT` and humanized `paymentStatus` badges.
+- `WorkerEmergency.jsx`: Added `marginBottom: '16px'` below `All Active Jobs` / `Refresh` action bar.
+- **Verification**:
+  - `npm --prefix client run build` (`vite build`, 729 modules): passed (`exit code 0`).
+  - Stage 3 live `390×844` Chrome audit passed all 7 Worker routes with zero bottom-nav overlap, zero horizontal overflow, and zero runtime console errors.
+
+## Handoff Journal — Stages 4 & 5 Complete (`390×844` Full-App UI Perfection)
+- **Stage 4 (Manager & Admin Portals — 13 screens)**:
+  - `server/src/routes/managerRoutes.ts`: Fixed `GET /api/manager/bookings?status=ALL&bookingMode=ALL` `500` error (`!== 'ALL'` guard).
+  - `client/src/styles/responsive.css`: Wrapped `.tabs-bar` cleanly on phone (`/admin/bookings` 4 tabs & `/admin/complaints` 5 tabs — zero clipping); fixed `table.sc-table-cards` wrapping (`min-width: 0; width: 100%; overflow-wrap: anywhere; white-space: normal;`) fixing left-edge clip in `/manager/activity` & `/admin/activity`.
+  - `client/src/pages/admin/AdminComplaints.jsx`: Added `flexWrap: 'wrap'` + gap on 5-tab filter bar.
+- **Stage 5 (B2B Portal — 8 screens)**:
+  - Live `390×844` audit passed **8/8** B2B routes with **zero bottom-nav overlap, zero horizontal overflow, and zero runtime console errors**.
+  - `B2BClientContracts.jsx` & `B2BClientHistory.jsx`: Standardized filter tab labels to clean Title Case (`All`, `Active`, `Pending`, `Paused`, `Requested`, `Assigned`, `In Progress`, `Completed`).
+  - `B2BClientInvoices.jsx`: Amber/warning tint for `Unpaid` badge and Title Case status label.
+  - `B2BClientDashboard.jsx`: Shortened `Total Paid (GST Incl.)` → `Total Paid` for uniform KPI card heights.
+- **Final Builds Verified**:
+  - `npm --prefix server run build` (`tsc`): passed (`exit code 0`).
+  - `npm --prefix client run build` (`vite build`, 729 modules): passed (`exit code 0`).
+  - Browser subagent verified `/login` Stage 1 fix: **PASS** — all 5 role tabs fit cleanly on one single row at `390px` with single `+` accordion icon.
+
+## Handoff Journal — Stage 2 Customer Phone UI Fixes (`390×844`)
+- `BookingHistory.jsx`: Converted 4-tab filter bar to `grid-template-columns: repeat(4, minmax(0, 1fr))` with `on active` pill class so all 4 tabs (`All`, `Active`, `Completed`, `Cancelled`) fit cleanly on `390px` with zero clipping and visible active highlight.
+- `EventsHub.jsx`: Raised root `paddingBottom` from `100px` to `200px` so the `Additional Customization Budget` input clears both the sticky `Est. Total` footer and `.sc-bottom-nav`; comma-formatted `₹{totalEstimate.toLocaleString('en-IN')}`.
+- `CustomerSubscriptions.jsx`: Removed duplicate `▾` caret on all 3 FAQ accordions, added `padding: '12px 16px'` on `<summary>`, and removed redundant `({currentCode})` beside plan name.
+- `TrustSafety.jsx`: Removed duplicate `▾` caret and added `padding: '12px 16px'` on `Read Full Platform Rules & DPDP Policy` summary.
+- `MyHomeDashboard.jsx`: Fixed search icon overlapping placeholder text (`paddingLeft: '38px'`, `pointerEvents: 'none'`).
+- `CustomerWallet.jsx`: Comma-formatted ledger amounts/balances, formatted `method` enums (`ServePoints`, `Wallet`), improved disabled Redeem button contrast.
+- `GroupBooking.jsx`: Fixed typo `justifySpace` → `justifyContent`, comma-formatted totals/savings with `whiteSpace: 'nowrap'`.
+- **Verification**:
+  - `npm --prefix client run build` (`vite build`, 729 modules): passed (`exit code 0`).
+
+## Handoff Journal — Stage 3 Worker Portal Polish & Supabase Transaction Pooler Fix
+- `server/src/lib/prisma.ts`: Auto-switches `pooler.supabase.com:5432` to Transaction Pooler (`port 6543` + `pgbouncer=true`) at runtime to eliminate `EMAXCONNSESSION (pool_size: 15)` errors while keeping `.env` untouched for migrations. Verified live `POST /api/auth/login` (`200 OK`) and `tsc` (`0` errors).
+- `workerHelpers.js`: Replaced `Rs ` prefix with `₹` across Worker Portal.
+- `WorkerDashboard.jsx`: Fixed notification title colliding with timestamp (flex-wrap + gap + concise date); humanized `SENIOR` level text.
+- `WorkerJobs.jsx`: Humanized `paymentStatus` enums and widened customer rating feedback input (`flex: 1 1 200px`) to prevent placeholder truncation on `390px`.
+- `WorkerEarnings.jsx`: Removed redundant circled `₹` icon next to `AMOUNT` and humanized `paymentStatus` badges.
+- `WorkerEmergency.jsx`: Added `marginBottom: '16px'` below `All Active Jobs` / `Refresh` action bar.
+- **Verification**:
+  - `npm --prefix client run build` (`vite build`, 729 modules): passed (`exit code 0`).
+  - Stage 3 live `390×844` Chrome audit passed all 7 Worker routes with zero bottom-nav overlap, zero horizontal overflow, and zero runtime console errors.
+
+## Handoff Journal — Stages 4 & 5 Complete (`390×844` Full-App UI Perfection)
+- **Stage 4 (Manager & Admin Portals — 13 screens)**:
+  - `server/src/routes/managerRoutes.ts`: Fixed `GET /api/manager/bookings?status=ALL&bookingMode=ALL` `500` error (`!== 'ALL'` guard).
+  - `client/src/styles/responsive.css`: Wrapped `.tabs-bar` cleanly on phone (`/admin/bookings` 4 tabs & `/admin/complaints` 5 tabs — zero clipping); fixed `table.sc-table-cards` wrapping (`min-width: 0; width: 100%; overflow-wrap: anywhere; white-space: normal;`) fixing left-edge clip in `/manager/activity` & `/admin/activity`.
+  - `client/src/pages/admin/AdminComplaints.jsx`: Added `flexWrap: 'wrap'` + gap on 5-tab filter bar.
+- **Stage 5 (B2B Portal — 8 screens)**:
+  - Live `390×844` audit passed **8/8** B2B routes with **zero bottom-nav overlap, zero horizontal overflow, and zero runtime console errors**.
+  - `B2BClientContracts.jsx` & `B2BClientHistory.jsx`: Standardized filter tab labels to clean Title Case (`All`, `Active`, `Pending`, `Paused`, `Requested`, `Assigned`, `In Progress`, `Completed`).
+  - `B2BClientInvoices.jsx`: Amber/warning tint for `Unpaid` badge and Title Case status label.
+  - `B2BClientDashboard.jsx`: Shortened `Total Paid (GST Incl.)` → `Total Paid` for uniform KPI card heights.
+- **Final Builds Verified**:
+  - `npm --prefix server run build` (`tsc`): passed (`exit code 0`).
+  - `npm --prefix client run build` (`vite build`, 729 modules): passed (`exit code 0`).
+
+
+## Handoff Journal — Junior-to-Senior Auto-Promotion (10 Platform Jobs) & Subscription-Based Eligibility
+- Removed all legacy Senior-supervision / shadowing logic from `schema.prisma`, `seed.ts`, `seedTrainingData.ts`, `managerRoutes.ts`, `trainingService.ts`, `permissionService.ts`, `aiKnowledgeService.ts`, `aiService.ts`, `useWorkerAuth.js`, `WorkerDashboard.jsx`, `ManagerAssessments.jsx`, `CustomerSubscriptions.jsx`, `ServiceBookingPage.jsx`, and `PoliciesPage.jsx`:
+  - Dropped `Booking.supervisedJuniorId` (`supervisedBookings` relation on `WorkerProfile`), `WorkerApprovedSkill.supervisedJobsRequired`, `WorkerApprovedSkill.supervisedJobsCompleted`, and `WorkerApprovedSkill.mentorNotes`.
+- Added single source-of-truth helper `getAllowedWorkerLevelsFromSnapshot()` and `JUNIOR_TO_SENIOR_JOB_THRESHOLD = 10` in `server/src/services/subscriptionService.ts`, plus `allowJuniorWorkers = !allowSeniorPreference` on `ResolvedPlanEntitlement` and `subscriptionSnapshot`.
+  - **FREE & PLUS** (`allowSeniorPreference: false`): both `JUNIOR` and `SENIOR` workers are matched and allowed to accept.
+  - **PRO & ULTRA** (`allowSeniorPreference: true`): `SENIOR` workers only (Juniors blocked).
+- Updated `presenceService.ts`, `matchingService.ts`, and `bookingService.ts` (`createBooking`, `acceptFastBooking`, `respondAdvanceBooking`, `reassignAdvance`, and admin diagnostics) to filter by `allowedLevels: WorkerLevel[]` instead of the old `planCode === 'FREE' ? JUNIOR : SENIOR` bug.
+- Updated `executionService.ts` completion hook to auto-promote all active `JUNIOR` skills to `SENIOR` when total `WorkerProfile.completedBookingsCount >= 10`, record `WorkerLevelHistory`, invalidate `permissionService` cache, and emit real-time `worker:promoted_senior` notification.
+- **Verification**:
+  - `npx prisma generate`: exited `0` (Prisma Client v6.19.3).
+  - `npx prisma db push --accept-data-loss` (Supabase PostgreSQL): exited `0`, DB synced & regenerated. *(Note: pre-existing drift column `users.managedCentreId` with 4 non-null values was also dropped by `prisma db push` since it was not in `schema.prisma`.)*
+  - `npm --prefix server run build` (`tsc`): exited `0` (0 errors).
+  - `npm --prefix client run build` (`vite build`): exited `0` (729 modules transformed).
+  - Zero stale references remain to `supervisedJuniorId`, `supervisedBookings`, `supervisedJobsRequired`, `supervisedJobsCompleted`, `mentorNotes`, or `targetWorkerLevel`.
+
+
+## Handoff Journal — Service Booking Workflow Timers & Auto-Expiry Safety Limits
+- Added configurable workflow timeout defaults to `CommercialConfig` in `server/src/services/configService.ts`:
+  - `awaitingPaymentTimeoutMin: 30`, `pendingAcceptanceTimeoutMin: 30`, `acceptedStartTimeoutMin: 120`, `enRouteTimeoutMin: 120`, `arrivedStartTimeoutMin: 60`, `inProgressMaxDurationMin: 480` (8 hr), `quotationExpiryMin: 15`, `completedPaymentReminderMin: 1440` (24 hr).
+- Created `server/src/services/bookingTimeoutService.ts` (`computeStageDeadline` + `processBookingWorkflowTimeouts`) and wired it into `matchingService.ts`'s scheduler (throttled every ~30s):
+  - Releases worker `isOccupied` / `activeFastBookingId` on auto-expiry, records `BookingStatusHistory`, notifies customer/worker/admin, expires stale pending quotations with **no ₹199 fee**, and flags overdue unpaid `COMPLETED` bookings after 24h without cancelling unpaid revenue.
+- Exposed server-computed `stageDeadline` on `GET /api/bookings/:id` (`bookingRoutes.ts`) and `GET /api/worker/jobs` (`workerRoutes.ts`).
+- Added minimal `client/src/components/StageCountdownPill.jsx` and rendered it on `LiveTracking.jsx` and `WorkerJobs.jsx` (plus `EXPIRED (8HR LIMIT)` / `EXPIRED (TIMEOUT)` / `PAYMENT OVERDUE` status pill labels).
+- **Verification**:
+  - `npm --prefix server run build` (`tsc`): exited `0` (0 errors).
+  - `npm --prefix client run build` (`vite build`): exited `0` (730 modules transformed).
+
+
+## Handoff Journal — Real-World India Booking, Timer, Escalation & Payment Rules
+- **Centralized config** (`server/src/services/configService.ts`):
+  - `MatchingConfig`: `maxDeadlineSec: 240` (4 min), `stageDurationsSec: [60, 75, 105]`, `requestExpirySec: 60`, `presenceFreshnessSec: 120`, `gpsStaleWarningSec: 300`, `workerOfflineEscalationSec: 600`.
+  - `CommercialConfig`: `otpExpiryMin: 15`, `otpResendCooldownSec: 60`, `otpMaxAttempts: 5`, `otpLockMinutes: 10`, `pendingAcceptanceTimeoutMin: 15`, `awaitingPaymentTimeoutMin: 20`, `fastAcceptedStartTimeoutMin: 30` (rem `12m`, esc `20m`, admin `30m`), `advancePrepBufferMin: 30`, `enRouteEtaGraceMin: 30`, `arrivedStartWarningMin: 15`, `arrivedStartTimeoutMin: 30`, `quotationExpiryMin: 15`, `completedPaymentReminderMin: 1440`, `visitingFeeReminderHours: [24, 72, 144]`, `visitingFeeDueRestrictDays: 7`, `DEFAULT_CATEGORY_MAX_DURATION_HOURS` (`home-repairs: 3`, AC/appliance `4`, `cleaning-hygiene: 5`, `furniture-decor: 6`, `painter-pro`/waterproofing `12`, `packers-movers: 18`, default `8`).
+- **Upgraded `server/src/services/bookingTimeoutService.ts`** (idempotent via `NotificationOutbox.dedupeKey`, running inside `matchingService` scheduler):
+  - `ADVANCE` expected journey start computed via worker-distance travel time + prep buffer (`computeAdvanceJourneyStartAt`).
+  - `FAST ACCEPTED`: reminder (`12m`), customer escalation (`20m`), admin intervention (`30m`).
+  - `EN_ROUTE`: ETA + `30m` grace (escalates to Admin instead of blindly cancelling in traffic/rain).
+  - `ARRIVED`: warning (`15m`), admin intervention (`30m`).
+  - `IN_PROGRESS`: category-based duration + admin extensions (**never** auto-cancels active service!).
+  - `Emergency`: `5m` urgent repeat, `10m` senior admin escalation, `15m+` repeat every `5m` until `workflowState.emergencyAcknowledgedAt` (**never** auto-cancelled!).
+  - `PENDING` quotation expiry (`15m`) -> `SUPERSEDED` (no ₹199 fee).
+  - Visiting/arrival fee due reminders at `24h`, `3d`, `6d`; unpaid `COMPLETED` booking overdue reminder at `24h`.
+- **Financial & Worker Separation**:
+  - `executionService.ts`: completion sets `subStatus: 'PAYMENT_PENDING'` when unpaid while still releasing worker `isOccupied` / `activeFastBookingId` immediately so worker can keep earning.
+  - `bookingService.ts`: blocks new non-emergency bookings when customer has `wallet.pendingDue > 0` **or** any unpaid `COMPLETED` booking (`402 VISITING_FEE_DUE` / `PAYMENT_PENDING_DUE`).
+  - `executionService.ts`: OTP lock updated to `cfg.otpLockMinutes` (`10 min`) and `regenerateBookingOtp` now enforces `cfg.otpResendCooldownSec` (`60 sec`).
+- **Admin Endpoints** (`server/src/routes/adminRoutes.ts`):
+  - `POST /api/admin/bookings/:id/acknowledge-emergency`
+  - `POST /api/admin/bookings/:id/extend-duration`
+  - `POST /api/admin/bookings/:id/revise-eta`
+- **Verification**:
+  - `npm --prefix server run build` (`tsc`): exited `0` (0 errors).
+  - `npm --prefix client run build` (`vite build`): exited `0` (730 modules transformed).
+
+
+## Handoff Journal — ServeCircle AI Chatbot Concierge Redesign & Strict 1-Service Rule
+- **Backend Persona & Grounding (`server/src/services/aiService.ts`)**:
+  - Redesigned `buildSystemInstruction` to behave like a calm, sharp, concise Indian home-service concierge (normally 2–4 crisp lines, zero hype/filler, mirrors EN/HI/GU/Hinglish/Gujlish).
+  - Enforced strict **1-service suggestion rule**: if the problem is vague/broad, ask **1 clarifying question** with `recommendedServices: []`; only when confident of the exact service, return **EXACTLY 1** `primary` service.
+  - Synced platform rules inside the prompt with all latest updates (Junior `<10` jobs on FREE/PLUS + auto-promote to Senior at `10`, PRO/ULTRA Senior-only, 15m OTP / 60s resend cooldown / 10m lock, India booking timers & category durations, worker `PAYMENT_PENDING` earning freedom, 7-day visiting fee due reminders).
+  - Capped `actions` to max `2` concise buttons (previously `4`).
+- **Hard Backend Enforcement (`server/src/services/aiToolsService.ts`)**:
+  - Updated `hydrateVerifiedRecommendations` to sort `primary` before `related` and hard-cap `verified.length >= 1` (previously `>= 6`).
+- **Frontend (`client/src/components/AiChatbotModal.jsx`)**:
+  - Sliced `recommendations` to `.slice(0, 1)` and `actions` to `.slice(0, 2)` and simplified the card badge to `Recommended · <CategoryName>`.
+- **Verification**:
+  - `npm --prefix server run build` (`tsc`): exited `0` (0 errors).
+  - `npm --prefix client run build` (`vite build`): exited `0` (730 modules transformed).

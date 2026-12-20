@@ -21,6 +21,8 @@ import { createNotification } from '../services/notificationService.js';
 import { maskCustomerArea } from '../services/geoService.js';
 import { encryptWorkerIdQr } from '../lib/idCardCrypto.js';
 import { recordWorkerHeartbeat, updateWorkerDutyStatus } from '../services/presenceService.js';
+import { computeStageDeadline } from '../services/bookingTimeoutService.js';
+import { getCommercialConfig } from '../services/configService.js';
 import {
   getWorkerB2BAssignments,
   updateWorkerB2BAssignmentStatus,
@@ -910,10 +912,12 @@ workerRouter.get(
       status: r.status,
     }));
 
+    const commercialCfg = await getCommercialConfig();
     const sanitizedAssigned = assignedBookings.map((b) => {
       const wf = (b.workflowState as Record<string, unknown> | null) || {};
       return {
         ...b,
+        stageDeadline: computeStageDeadline(b, commercialCfg),
         isEmergency:
           b.subStatus === 'emergency_admin_dispatch' ||
           b.subStatus === 'emergency_dispatched' ||

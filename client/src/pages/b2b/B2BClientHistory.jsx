@@ -64,7 +64,9 @@ const B2BClientHistory = () => {
             className={`tab-btn ${filter === tab ? 'active' : ''}`}
             onClick={() => setFilter(tab)}
           >
-            {tab === 'ALL' ? 'All Orders' : tab.replace('_', ' ')}
+            {tab === 'ALL'
+              ? 'All'
+              : tab.replace('_', ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())}
           </button>
         ))}
       </div>

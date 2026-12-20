@@ -118,7 +118,7 @@ const CustomerSubscriptions = () => {
           <HiOutlineSparkles style={{ fontSize: '1.4rem', color: '#9A5B13' }} />
           <div>
             <div>
-              Active Plan: <strong>{activePlan?.name || currentCode}</strong> ({currentCode})
+              Active Plan: <strong>{activePlan?.name || currentCode}</strong>
             </div>
             {subscription?.expiresAt && currentCode !== 'FREE' && (
               <div style={{ fontSize: '0.8rem', color: 'var(--ink-2, #4E5F85)' }}>
@@ -311,7 +311,7 @@ const CustomerSubscriptions = () => {
             },
             {
               q: 'Does a plan override technician qualification?',
-              a: 'Never. Only Seniors verified for the exact approved skill can accept independent jobs, regardless of subscription tier.',
+              a: 'Never. Only tested and approved workers can accept jobs. FREE and PLUS plans match verified Junior (<10 jobs) and Senior professionals; PRO and ULTRA plans match Senior professionals only.',
             },
             {
               q: 'What happens if my subscription expires after booking?',
@@ -319,9 +319,8 @@ const CustomerSubscriptions = () => {
             },
           ].map((faq, i) => (
             <details key={i} className="ac gl gl-static" style={{ borderRadius: '22px' }}>
-              <summary>
+              <summary style={{ padding: '12px 16px' }}>
                 <span>{faq.q}</span>
-                <span className="chev" aria-hidden="true">▾</span>
               </summary>
               <div className="ac-b">{faq.a}</div>
             </details>

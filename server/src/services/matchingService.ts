@@ -9,9 +9,11 @@ import {
 } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { getCommercialConfig, getMatchingConfig, type MatchingConfig } from './configService.js';
+import { processBookingWorkflowTimeouts } from './bookingTimeoutService.js';
 import { maskCustomerArea } from './geoService.js';
 import { enqueueNotificationOutbox, flushNotificationOutbox } from './outboxService.js';
 import { evaluateWorkerFastEligibility, queryBoundingBoxSeniorWorkers } from './presenceService.js';
+import { getAllowedWorkerLevelsFromSnapshot } from './subscriptionService.js';
 import { emitToRoom } from './realtime.js';
 
 type DbClient = Prisma.TransactionClient | typeof prisma;
@@ -107,14 +109,16 @@ export async function dispatchMatchingStage(sessionId: string): Promise<{
       return { dispatchedCount: 0, expiredNoWorker: true };
     }
 
-    const planCode = String((booking.subscriptionSnapshot as any)?.planCode || 'FREE').toUpperCase();
-    const targetWorkerLevel = planCode === 'FREE' ? WorkerLevel.JUNIOR : WorkerLevel.SENIOR;
+    const allowedLevels = getAllowedWorkerLevelsFromSnapshot(
+      booking.subscriptionSnapshot,
+      booking.preferredWorkerLevel
+    );
 
     const alreadyNotifiedIds = booking.workerRequests.map((r) => r.workerProfileId);
     const boundingCandidates = await queryBoundingBoxSeniorWorkers(
       {
         requiredSkillId: booking.requiredSkillId,
-        requiredLevel: targetWorkerLevel,
+        allowedLevels,
         targetLat: booking.latitude,
         targetLng: booking.longitude,
         radiusKm: session.currentRadiusKm,
@@ -134,7 +138,7 @@ export async function dispatchMatchingStage(sessionId: string): Promise<{
       const check = evaluateWorkerFastEligibility({
         worker,
         requiredSkillId: booking.requiredSkillId,
-        requiredLevel: targetWorkerLevel,
+        allowedLevels,
         targetLat: booking.latitude,
         targetLng: booking.longitude,
         maxRadiusKm: session.currentRadiusKm,
@@ -369,8 +373,16 @@ async function closeSessionNoWorkerFound(
  * Advances due MatchingSessions across stages (4 km -> 8 km -> 15 km), expires timed-out requests
  * without penalizing workers, and flushes pending outbox events.
  */
+let lastTimeoutSweepAt = 0;
+
 export async function processDueMatchingSessionsAndExpiries() {
   const now = new Date();
+
+  // Periodically sweep booking & quotation safety timeouts (~30s)
+  if (now.getTime() - lastTimeoutSweepAt >= 30_000) {
+    lastTimeoutSweepAt = now.getTime();
+    await processBookingWorkflowTimeouts(now);
+  }
 
   // Single lightweight probe so idle ticks cost 1 micro-query instead of opening transactions
   const [probe] = await prisma.$queryRaw<

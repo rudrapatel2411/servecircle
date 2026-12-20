@@ -18,6 +18,7 @@ import WorkerAuthPrompt from './WorkerAuthPrompt';
 import WorkerAccessGuard from './WorkerAccessGuard';
 import { useWorkerAuth } from './useWorkerAuth';
 import WorkerJobRouteMap from '../../components/WorkerJobRouteMap';
+import StageCountdownPill from '../../components/StageCountdownPill';
 import ServiceProofPhotoCapture from '../../components/ServiceProofPhotoCapture';
 import { ConfirmDialog } from '../../components/ui';
 import {
@@ -633,7 +634,8 @@ const WorkerJobs = () => {
                       </span>
                       <h3 style={{ margin: '4px 0 0' }}>{job.service?.name}</h3>
                     </div>
-                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap', justifyContent: 'flex-end' }}>
+                      <StageCountdownPill deadline={job.stageDeadline} />
                       <span
                         className={`pill ${isAwaitingCustomerPayment(job) ? 's-warn' : 's-info'}`}
                         style={isAwaitingCustomerPayment(job) ? { background: '#fef3c7', color: '#92400e', fontWeight: 800 } : undefined}
@@ -1135,17 +1137,17 @@ const WorkerJobs = () => {
                 </div>
                 <h4 style={{ margin: '0 0 4px' }}>{j.service?.name}</h4>
                 <div style={{ fontSize: '0.8rem', color: 'var(--ink-3)', marginBottom: '10px' }}>
-                  {j.bookingCode} · Payment: {j.paymentStatus} · {formatDate(j.closedAt || j.completedAt || j.createdAt)}
+                  {j.bookingCode} · Payment: {String(j.paymentStatus || '').replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())} · {formatDate(j.closedAt || j.completedAt || j.createdAt)}
                 </div>
                 {j.review?.workerToCustomerRating ? (
                   <div style={{ fontSize: '0.8rem', color: '#15803d', fontWeight: 700 }}>
                     Customer Rated: {j.review.workerToCustomerRating}/5 ★
                   </div>
                 ) : (
-                  <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', alignItems: 'center' }}>
+                  <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', alignItems: 'center' }}>
                     <select
                       className="input-field"
-                      style={{ maxWidth: '110px' }}
+                      style={{ width: '92px', flexShrink: 0 }}
                       value={customerRatings[j.id]?.rating || 5}
                       onChange={(e) =>
                         setCustomerRatings((r) => ({ ...r, [j.id]: { ...r[j.id], rating: Number(e.target.value) } }))
@@ -1157,7 +1159,7 @@ const WorkerJobs = () => {
                     </select>
                     <input
                       className="input-field"
-                      style={{ flex: 1, minWidth: '130px' }}
+                      style={{ flex: '1 1 200px', minWidth: '200px' }}
                       placeholder="Optional customer feedback..."
                       value={customerRatings[j.id]?.note || ''}
                       onChange={(e) =>

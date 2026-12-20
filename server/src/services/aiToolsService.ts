@@ -549,7 +549,14 @@ export async function hydrateVerifiedRecommendations(
     bookingUrl: string;
   }> = [];
 
-  for (const item of items) {
+  // Prioritize 'primary' recommendations and hard-cap to at most 1 single accurate service
+  const prioritized = [...items].sort((a, b) => {
+    const aScore = a.relationType === 'related' ? 1 : 0;
+    const bScore = b.relationType === 'related' ? 1 : 0;
+    return aScore - bScore;
+  });
+
+  for (const item of prioritized) {
     const slug = String(item.slug || '').trim().toLowerCase();
     if (!slug || seen.has(slug)) continue;
     const svc = knowledge.serviceBySlug.get(slug);
@@ -611,7 +618,7 @@ export async function hydrateVerifiedRecommendations(
       // Skip any service that fails live eligibility verification
     }
 
-    if (verified.length >= 6) break;
+    if (verified.length >= 1) break;
   }
 
   return verified;

@@ -82,7 +82,7 @@ const AdminComplaints = ({ mode = 'admin' }) => {
         </div>
       </div>
 
-      <div className="tabs-bar">
+      <div className="tabs-bar" style={{ flexWrap: 'wrap', gap: '6px' }}>
         {[
           { key: 'all', label: 'All' },
           { key: 'OPEN', label: 'Open' },

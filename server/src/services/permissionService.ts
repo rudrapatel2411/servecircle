@@ -123,9 +123,9 @@ export async function computeWorkerAccess(
 
   // Rookies & pre-Junior onboarding workers always get Training access until promoted to Junior/Senior
   const canAccessTraining = (!hasJunior && !hasSenior) || profile.rookieEnrollments.length > 0 || (hasRookie && hasAssignedTraining);
-  const canAccessSupervisedJobs = hasJunior;
-  const canAccessIndependentJobs = hasSenior;
-  const canAccessJobRequests = canAccessIndependentJobs || canAccessSupervisedJobs;
+  const canAccessSupervisedJobs = false;
+  const canAccessIndependentJobs = hasSenior || hasJunior;
+  const canAccessJobRequests = canAccessIndependentJobs;
   const canAccessSchedule = canAccessJobRequests;
   const canAccessEarnings = canAccessJobRequests;
 

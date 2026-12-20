@@ -161,7 +161,7 @@ export default function WorkerEmergency() {
             Operate emergency jobs directly dispatched to you by Admin or Manager, then follow the normal service steps.
           </p>
         </div>
-        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap', marginBottom: '16px' }}>
           <Link to="/worker/jobs" className="btn btn-outline btn-sm" style={{ textDecoration: 'none' }}>
             All Active Jobs
           </Link>

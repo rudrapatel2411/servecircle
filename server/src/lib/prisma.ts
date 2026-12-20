@@ -9,6 +9,14 @@ function buildPoolSafeDatabaseUrl(): string | undefined {
     const parsed = new URL(raw);
     const isSupabasePooler = parsed.hostname.includes('pooler.supabase.com');
     if (isSupabasePooler) {
+      // Use Supabase Transaction Pooler (port 6543 + pgbouncer=true) at runtime
+      // to avoid Session Mode's strict pool_size=15 client limit (EMAXCONNSESSION).
+      if (parsed.port === '5432' || !parsed.port) {
+        parsed.port = '6543';
+      }
+      if (parsed.port === '6543' && !parsed.searchParams.has('pgbouncer')) {
+        parsed.searchParams.set('pgbouncer', 'true');
+      }
       if (!parsed.searchParams.has('connection_limit')) {
         parsed.searchParams.set('connection_limit', '5');
       }
@@ -17,9 +25,6 @@ function buildPoolSafeDatabaseUrl(): string | undefined {
       }
       if (!parsed.searchParams.has('connect_timeout')) {
         parsed.searchParams.set('connect_timeout', '20');
-      }
-      if (parsed.port === '6543' && !parsed.searchParams.has('pgbouncer')) {
-        parsed.searchParams.set('pgbouncer', 'true');
       }
       return parsed.toString();
     }

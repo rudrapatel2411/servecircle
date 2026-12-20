@@ -469,8 +469,8 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer', la
         role: 'assistant',
         text: apiRes.replyText,
         photoAnalysis: apiRes.photoAnalysis || null,
-        recommendations: Array.isArray(apiRes.recommendations) ? apiRes.recommendations : [],
-        actions: Array.isArray(apiRes.actions) ? apiRes.actions : [],
+        recommendations: Array.isArray(apiRes.recommendations) ? apiRes.recommendations.slice(0, 1) : [],
+        actions: Array.isArray(apiRes.actions) ? apiRes.actions.slice(0, 2) : [],
         provider: apiRes.provider || 'gemini',
         fallbackNotice: apiRes.fallbackNotice || null,
         quotaExhausted: Boolean(apiRes.quotaExhausted),
@@ -814,18 +814,18 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer', la
                         </div>
                       )}
 
-                      {/* Backend-Verified Service Recommendation Cards */}
+                      {/* Backend-Verified Single Best Service Recommendation */}
                       {Array.isArray(msg.recommendations) && msg.recommendations.length > 0 && (
                         <div className="sc-ai-rec-list">
-                          {msg.recommendations.map((rec) => (
+                          {msg.recommendations.slice(0, 1).map((rec) => (
                             <div
                               key={rec.slug}
-                              className={`sc-ai-rec-card${rec.relationType === 'related' ? ' is-related' : ''}`}
+                              className="sc-ai-rec-card"
                             >
                               <div className="sc-ai-rec-top">
                                 <div>
                                   <span className="sc-ai-rec-tag">
-                                    {rec.relationType === 'related' ? ui.relatedTag : ui.primaryTag} · {rec.categoryName}
+                                    Recommended · {rec.categoryName}
                                   </span>
                                   <h4 className="sc-ai-rec-name">{rec.displayName || rec.name}</h4>
                                 </div>
@@ -894,7 +894,7 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer', la
 
                       {Array.isArray(msg.actions) && msg.actions.length > 0 && (
                         <div className="sc-ai-msg-actions">
-                          {msg.actions.map((act) => (
+                          {msg.actions.slice(0, 2).map((act) => (
                             <button
                               key={act.path}
                               type="button"

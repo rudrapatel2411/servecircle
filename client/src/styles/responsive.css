@@ -536,8 +536,7 @@ textarea:focus-visible {
   }
 
   /* Horizontal snap scroll on category tabs */
-  .category-tabs,
-  .tabs-bar {
+  .category-tabs {
     display: flex !important;
     flex-wrap: nowrap !important;
     overflow-x: auto !important;
@@ -547,10 +546,25 @@ textarea:focus-visible {
     width: 100%;
   }
 
-  .category-tabs > *,
-  .tabs-bar > * {
+  .category-tabs > * {
     scroll-snap-align: start;
     flex-shrink: 0;
+  }
+
+  /* Filter/admin .tabs-bar wraps cleanly into readable rows on phone */
+  .tabs-bar {
+    display: flex !important;
+    flex-wrap: wrap !important;
+    overflow-x: visible !important;
+    gap: 6px !important;
+    max-width: 100%;
+    width: 100%;
+  }
+
+  .tabs-bar > * {
+    flex: 1 1 auto;
+    justify-content: center;
+    white-space: nowrap;
   }
 
   /* Floating Call Button strictly above fixed bottom nav across all panels */
@@ -1157,12 +1171,16 @@ textarea:focus-visible {
   table.sc-table-cards tbody > tr {
     display: flex;
     flex-direction: column;
+    width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
     background: rgba(255, 255, 255, 0.78);
     border: 1px solid rgba(255, 255, 255, 0.94);
     border-radius: 18px;
     padding: 12px 14px;
     box-shadow: 0 8px 20px -10px rgba(22, 70, 214, 0.16);
     gap: 6px;
+    overflow: hidden;
   }
 
   table.sc-table-cards tbody > tr.detail-row {
@@ -1174,14 +1192,20 @@ textarea:focus-visible {
 
   table.sc-table-cards tbody > tr > td {
     display: flex;
-    align-items: center;
+    align-items: flex-start;
     justify-content: space-between;
-    gap: 10px;
+    flex-wrap: wrap;
+    gap: 4px 10px;
     padding: 3px 0 !important;
     border: none !important;
     text-align: right;
     font-size: 0.82rem;
     min-height: 24px;
+    min-width: 0;
+    max-width: 100%;
+    white-space: normal !important;
+    overflow-wrap: anywhere;
+    word-break: break-word;
   }
 
   table.sc-table-cards tbody > tr > td[data-label]::before {

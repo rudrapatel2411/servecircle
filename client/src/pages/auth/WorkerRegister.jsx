@@ -26,6 +26,8 @@ import {
   HiOutlineEnvelope,
   HiOutlinePhone,
   HiOutlineLockClosed,
+  HiOutlineEye,
+  HiOutlineEyeSlash,
   HiOutlineXMark,
 } from 'react-icons/hi2';
 import LanguageToggle from '../../components/LanguageToggle';
@@ -77,6 +79,7 @@ const WorkerRegister = () => {
   const [activeCategoryId, setActiveCategoryId] = useState('');
   const [skillQuery, setSkillQuery] = useState('');
   const [loading, setLoading] = useState(false);
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState('');
   const [submittedResult, setSubmittedResult] = useState(null);
 
@@ -371,7 +374,7 @@ const WorkerRegister = () => {
                   <div className="fw sk">
                     <HiOutlineLockClosed className="ti" />
                     <input
-                      type="password"
+                      type={showPassword ? 'text' : 'password'}
                       className="fld"
                       required
                       minLength={8}
@@ -379,6 +382,24 @@ const WorkerRegister = () => {
                       onChange={(e) => update('password', e.target.value)}
                       placeholder="Minimum 8 characters"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? 'Hide password' : 'Show password'}
+                      style={{
+                        background: 'transparent',
+                        border: 0,
+                        padding: '4px',
+                        display: 'inline-flex',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        color: '#64748b',
+                        cursor: 'pointer',
+                        flexShrink: 0,
+                      }}
+                    >
+                      {showPassword ? <HiOutlineEyeSlash size={18} /> : <HiOutlineEye size={18} />}
+                    </button>
                   </div>
                   {form.password.length > 0 && form.password.length < 8 && (
                     <span className="hp wn">{form.password.length}/8 characters minimum</span>

@@ -1474,14 +1474,14 @@ Doorstep Claim Helpline: 1800-SERVE-CIRCLE
  </div>
 
  {/* Search Box */}
- <div style={{ position: 'relative', width: '220px' }}>
- <HiOutlineMagnifyingGlass style={{ position: 'absolute', left: '10px', top: '50%', transform: 'translateY(-50%)', color: 'var(--gray-400)', fontSize: '0.9rem' }} />
+ <div style={{ position: 'relative', width: 'min(260px, 100%)', flex: '1 1 200px' }}>
+ <HiOutlineMagnifyingGlass style={{ position: 'absolute', left: '12px', top: '50%', transform: 'translateY(-50%)', color: 'var(--gray-400)', fontSize: '0.95rem', pointerEvents: 'none' }} />
  <input
  type="text"
  placeholder="Search appliance / brand..."
  value={searchQuery}
  onChange={(e) => setSearchQuery(e.target.value)}
- style={{ width: '100%', padding: '6px 12px 6px 32px', borderRadius: '20px', border: '1px solid var(--glass-edge)', fontSize: '0.8rem', outline: 'none' }}
+ style={{ width: '100%', padding: '8px 12px 8px 38px', borderRadius: '20px', border: '1px solid var(--glass-edge)', fontSize: '0.82rem', outline: 'none' }}
  />
  </div>
 

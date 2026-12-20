@@ -104,7 +104,7 @@ const B2BClientDashboard = () => {
               <span className="b2b-kpi-value sc-tnum">{kpis.totalLocations}</span>
             </div>
             <div className="b2b-kpi sc-smooth-zoom" style={{ cursor: 'pointer' }} onClick={() => navigate('/b2b/invoices')}>
-              <span className="b2b-kpi-label">Total Paid (GST Incl.)</span>
+              <span className="b2b-kpi-label">Total Paid</span>
               <span className="b2b-kpi-value sc-tnum">₹{(kpis.totalSpentInr || 0).toLocaleString('en-IN')}</span>
             </div>
             <div className="b2b-kpi sc-smooth-zoom" style={{ cursor: 'pointer' }} onClick={() => navigate('/b2b/history')}>

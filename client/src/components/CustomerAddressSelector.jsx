@@ -533,7 +533,13 @@ export default function CustomerAddressSelector({
           <span style={{ fontSize: '0.75rem', color: 'var(--ink-3)', display: 'inline-flex', alignItems: 'center', gap: '4px' }}>
             <HiOutlineBookmark /> Saved:
           </span>
-          {savedAddresses.slice(0, 4).map((sa) => (
+          {savedAddresses
+            .filter((sa, idx, arr) => {
+              const key = `${String(sa.label || '').trim().toLowerCase()}|${String(sa.city || '').trim().toLowerCase()}`;
+              return arr.findIndex((x) => `${String(x.label || '').trim().toLowerCase()}|${String(x.city || '').trim().toLowerCase()}` === key) === idx;
+            })
+            .slice(0, 4)
+            .map((sa) => (
             <button
               key={sa.id}
               type="button"

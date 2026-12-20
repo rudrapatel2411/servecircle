@@ -270,7 +270,7 @@ const WorkerDashboard = () => {
           <div>
             <div style={{ fontWeight: 700, fontSize: '0.96rem', color: 'var(--ink)' }}>
               {access?.canAccessJobRequests
-                ? `Operational Access Active (${access.highestLevel})`
+                ? `Operational Access Active (${String(access.highestLevel || '').replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())})`
                 : 'Onboarding & Verification in Progress'}
             </div>
             <div style={{ fontSize: '0.85rem', color: 'var(--sub)', marginTop: '2px' }}>
@@ -378,7 +378,7 @@ const WorkerDashboard = () => {
                 </div>
                 {item.currentLevel === 'JUNIOR' && (
                   <div style={{ fontSize: '0.78rem', color: '#1e40af', marginTop: '6px', fontWeight: 600 }}>
-                    Supervised Jobs: {item.supervisedJobsCompleted} / {item.supervisedJobsRequired}
+                    Jobs to Senior: {Math.min(profile?.completedBookingsCount ?? 0, 10)} / 10 (Eligible for FREE &amp; PLUS)
                   </div>
                 )}
               </div>
@@ -600,9 +600,11 @@ const WorkerDashboard = () => {
           <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
             {notifications.slice(0, 8).map((n) => (
               <div key={n.id} style={{ padding: '10px 12px', borderRadius: '8px', background: n.isRead ? '#f8fafc' : '#eff6ff', border: '1px solid #e2e8f0', fontSize: '0.84rem' }}>
-                <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                  <strong>{n.title}</strong>
-                  <span style={{ fontSize: '0.75rem', color: '#64748b' }}>{new Date(n.createdAt).toLocaleString('en-IN')}</span>
+                <div style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '4px 10px', alignItems: 'baseline' }}>
+                  <strong style={{ minWidth: 0 }}>{n.title}</strong>
+                  <span style={{ fontSize: '0.72rem', color: '#64748b', whiteSpace: 'nowrap' }}>
+                    {new Date(n.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' })}
+                  </span>
                 </div>
                 <div style={{ color: '#475569', marginTop: '2px' }}>{n.message}</div>
               </div>

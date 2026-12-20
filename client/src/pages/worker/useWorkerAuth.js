@@ -60,7 +60,7 @@ export const useWorkerAuth = () => {
       case 'approved_rookie':
         return { label: 'Rookie (Training)', color: '#d97706', bg: '#fef3c7', canSoloJob: false };
       case 'approved_junior':
-        return { label: 'Junior Pro (Supervised)', color: '#2563eb', bg: '#dbeafe', canSoloJob: false };
+        return { label: 'Junior Pro', color: '#2563eb', bg: '#dbeafe', canSoloJob: true };
       case 'approved_senior':
         return { label: 'Senior Pro', color: '#16a34a', bg: '#dcfce7', canSoloJob: true };
       default:

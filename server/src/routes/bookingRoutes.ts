@@ -19,6 +19,8 @@ import {
   createBooking,
   reassignOrRescheduleAdvanceBooking,
 } from '../services/bookingService.js';
+import { computeStageDeadline } from '../services/bookingTimeoutService.js';
+import { getCommercialConfig } from '../services/configService.js';
 import {
   decideExtraWorkQuotation,
   decryptOtpForCustomer,
@@ -397,7 +399,14 @@ bookingRouter.get(
       throw new AppError(403, 'You do not have permission to view this booking', 'FORBIDDEN');
     }
 
-    res.json({ booking: sanitizeBookingForViewer(booking, req.auth!.userId, req.auth!.role) });
+    const commercialCfg = await getCommercialConfig();
+    const sanitized = sanitizeBookingForViewer(booking, req.auth!.userId, req.auth!.role);
+    res.json({
+      booking: {
+        ...sanitized,
+        stageDeadline: computeStageDeadline(booking, commercialCfg),
+      },
+    });
   })
 );
 

@@ -352,7 +352,6 @@ const LoginPage = () => {
                 <span>
                   1-Click Demo Profiles ({role === 'customer' ? '5 Customers' : role === 'worker' ? `${workerTier} workers` : role.toUpperCase()})
                 </span>
-                <span className="chev" aria-hidden="true">▾</span>
               </summary>
               <div className="ac-b" style={{ padding: '0 16px 14px' }}>
                 {role === 'customer' && (

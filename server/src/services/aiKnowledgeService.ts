@@ -698,8 +698,8 @@ export async function getPlatformPolicyTopic(topic: PolicyTopic | string): Promi
       })),
     },
     booking_modes: {
-      FAST: `Immediate on-demand dispatch. Backend expands radius progressively (${mc.stageRadiiKm.join(' km -> ')} km, up to ${maxRadius} km) over ${mc.maxDeadlineSec}s to online, Ready-to-go, verified Senior workers. If nobody accepts in time, status becomes NO_WORKER_FOUND (never auto-converted; customer can choose ADVANCE explicitly).`,
-      ADVANCE: `Scheduled future slot (>5 min ahead). Checks verified Senior workers' weekly availability slots, leaves, and overlapping bookings. Requires ${cc.advanceDepositPct}% online deposit after worker accepts before unlocking contact details.`,
+      FAST: `Immediate on-demand dispatch. Backend expands radius progressively (${mc.stageRadiiKm.join(' km -> ')} km, up to ${maxRadius} km) over ${mc.maxDeadlineSec}s to online, Ready-to-go, verified workers (Junior & Senior on FREE/PLUS; Senior only on PRO/ULTRA). If nobody accepts in time, status becomes NO_WORKER_FOUND (never auto-converted; customer can choose ADVANCE explicitly).`,
+      ADVANCE: `Scheduled future slot (>5 min ahead). Checks verified workers' (Junior & Senior on FREE/PLUS; Senior only on PRO/ULTRA) weekly availability slots, leaves, and overlapping bookings. Requires ${cc.advanceDepositPct}% online deposit after worker accepts before unlocking contact details.`,
       ultraFastUnlockedServices: k.ultraFastUnlockedSlugs,
       strictAdvanceOnlyServices: k.strictAdvanceOnlySlugs,
       fastOnlyServices: k.fastOnlySlugs,
@@ -767,7 +767,7 @@ export async function getPlatformPolicyTopic(topic: PolicyTopic | string): Promi
     },
     safety_hygiene: {
       juniorRule:
-        'Junior professionals must complete supervised training jobs with a verified Senior Specialist in the same category before unlocking independent solo jobs (PoliciesPage states 5 supervised jobs as the mentorship standard).',
+        'Only tested and approved workers receive jobs. A newly approved worker with fewer than 10 completed platform jobs is a Junior Pro (eligible for FREE and PLUS customer plans). After completing 10 platform jobs, they automatically promote to Senior Pro (eligible for all plans including PRO and ULTRA).',
       hygieneStandards:
         'Clean uniform, ServeCircle Digital QR ID Card, sanitized tools, drop-cloth, indoor shoe covers, and post-work cleanup.',
       workerVerification:

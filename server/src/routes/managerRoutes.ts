@@ -940,8 +940,7 @@ managerRouter.post(
           update: {
             currentLevel: level,
             approvalStatus: SkillApprovalStatus.ACTIVE,
-            supervisedJobsRequired: level === WorkerLevel.JUNIOR ? 3 : 0,
-            trainingCompleted: level === WorkerLevel.SENIOR,
+            trainingCompleted: level === WorkerLevel.SENIOR || level === WorkerLevel.JUNIOR,
             approvedById: req.auth!.userId,
             approvedAt: new Date(),
           },
@@ -951,9 +950,7 @@ managerRouter.post(
             applicationId: app.id,
             currentLevel: level,
             approvalStatus: SkillApprovalStatus.ACTIVE,
-            supervisedJobsRequired: level === WorkerLevel.JUNIOR ? 3 : 0,
-            supervisedJobsCompleted: 0,
-            trainingCompleted: level === WorkerLevel.SENIOR,
+            trainingCompleted: level === WorkerLevel.SENIOR || level === WorkerLevel.JUNIOR,
             approvedById: req.auth!.userId,
           },
         });
@@ -1140,7 +1137,6 @@ managerRouter.get(
 const progressionSchema = z.object({
   skillId: z.string().uuid(),
   newLevel: z.enum(['ROOKIE', 'JUNIOR', 'SENIOR']),
-  supervisedJobsCompleted: z.number().int().min(0).optional(),
   trainingCompleted: z.boolean().optional(),
   reason: z.string().trim().min(3).max(500),
 });
@@ -1165,9 +1161,7 @@ managerRouter.patch(
         where: { id: approved.id },
         data: {
           currentLevel: nextLevel,
-          ...(data.supervisedJobsCompleted !== undefined ? { supervisedJobsCompleted: data.supervisedJobsCompleted } : {}),
           ...(data.trainingCompleted !== undefined ? { trainingCompleted: data.trainingCompleted } : {}),
-          ...(nextLevel === WorkerLevel.JUNIOR && approved.supervisedJobsRequired === 0 ? { supervisedJobsRequired: 3 } : {}),
         },
       });
 
@@ -1796,8 +1790,8 @@ managerRouter.get(
   '/bookings',
   asyncHandler(async (req, res) => {
     const { activeCityFilter } = await getManagerCityScope(req);
-    const status = typeof req.query.status === 'string' && req.query.status ? req.query.status : undefined;
-    const bookingMode = typeof req.query.bookingMode === 'string' && req.query.bookingMode ? req.query.bookingMode : undefined;
+    const status = typeof req.query.status === 'string' && req.query.status && req.query.status !== 'ALL' ? req.query.status : undefined;
+    const bookingMode = typeof req.query.bookingMode === 'string' && req.query.bookingMode && req.query.bookingMode !== 'ALL' ? req.query.bookingMode : undefined;
     const isEmergencyOnly = req.query.isEmergency === 'true';
 
     const bookings = await prisma.booking.findMany({

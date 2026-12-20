@@ -10,16 +10,20 @@ import {
   NotificationPriority,
   Prisma,
   QuotationStatus,
+  SkillApprovalStatus,
   UserRole,
   WalletTransactionType,
+  WorkerLevel,
 } from '@prisma/client';
 import { env } from '../config/env.js';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { getCommercialConfig, getMatchingConfig } from './configService.js';
 import { enqueueNotificationOutbox, flushNotificationOutbox } from './outboxService.js';
+import { invalidateWorkerAccessCache } from './permissionService.js';
 import { emitToRoom } from './realtime.js';
 import { broadcastWorkerLocationToActiveBookings } from './presenceService.js';
+import { JUNIOR_TO_SENIOR_JOB_THRESHOLD } from './subscriptionService.js';
 import {
   chargeCompulsoryVisitingFee,
   getOrCreateCustomerWallet,
@@ -300,8 +304,10 @@ export async function verifyBookingOtp(params: {
   );
 
   if (!matches) {
+    const commercialCfg = await getCommercialConfig();
+    const lockMin = commercialCfg.otpLockMinutes ?? 10;
     const nextAttempts = record.attempts + 1;
-    const lockedUntil = nextAttempts >= record.maxAttempts ? new Date(now.getTime() + 5 * 60 * 1000) : null;
+    const lockedUntil = nextAttempts >= record.maxAttempts ? new Date(now.getTime() + lockMin * 60 * 1000) : null;
     await prisma.bookingOtpRecord.update({
       where: { id: record.id },
       data: {
@@ -312,7 +318,7 @@ export async function verifyBookingOtp(params: {
     throw new AppError(
       400,
       lockedUntil
-        ? 'Maximum OTP attempts exceeded. Locked for 5 minutes.'
+        ? `Maximum OTP attempts exceeded. Locked for ${lockMin} minutes.`
         : `Invalid Service OTP (${record.maxAttempts - nextAttempts} attempts remaining).`,
       lockedUntil ? 'OTP_LOCKED' : 'INVALID_OTP'
     );
@@ -379,6 +385,18 @@ export async function regenerateBookingOtp(customerId: string, bookingId: string
   }
 
   const cfg = await getCommercialConfig();
+  const existingOtp = await prisma.bookingOtpRecord.findUnique({ where: { bookingId } });
+  const cooldownSec = cfg.otpResendCooldownSec ?? 60;
+  if (existingOtp && !existingOtp.verifiedAt) {
+    const elapsedSec = Math.floor((Date.now() - existingOtp.updatedAt.getTime()) / 1000);
+    if (elapsedSec < cooldownSec) {
+      throw new AppError(
+        429,
+        `Please wait ${cooldownSec - elapsedSec}s before regenerating OTP.`,
+        'OTP_RESEND_COOLDOWN'
+      );
+    }
+  }
   const otpPlain = String(crypto.randomInt(1000, 10000));
   const expiresAt = new Date(Date.now() + cfg.otpExpiryMin * 60 * 1000);
 
@@ -917,14 +935,15 @@ export async function completeBookingExecution(params: {
       data: {
         status: nextStatus,
         completedAt: now,
+        subStatus: alreadySettled ? 'SETTLED' : 'PAYMENT_PENDING',
         ...(alreadySettled ? { closedAt: now } : {}),
         paymentStatus: nextPaymentStatus,
         workflowState: mergedState as Prisma.InputJsonValue,
       },
     });
 
-    // Release FAST occupancy & increment completed count
-    await tx.workerProfile.update({
+    // Release FAST occupancy & increment total completed platform jobs
+    const updatedWorker = await tx.workerProfile.update({
       where: { id: profile.id },
       data: {
         ...(booking.bookingMode === BookingMode.FAST && profile.activeFastBookingId === booking.id
@@ -932,53 +951,57 @@ export async function completeBookingExecution(params: {
           : {}),
         completedBookingsCount: { increment: 1 },
       },
+      select: { id: true, userId: true, completedBookingsCount: true },
     });
 
-    // Auto-promote JUNIOR -> SENIOR once 10 services are completed on this skill
-    const juniorSkill = await tx.workerApprovedSkill.findFirst({
-      where: {
-        workerProfileId: profile.id,
-        skillId: booking.requiredSkillId,
-        currentLevel: 'JUNIOR',
-      },
-      include: { skill: { select: { name: true } } },
-    });
-    if (juniorSkill) {
-      const updatedSkill = await tx.workerApprovedSkill.update({
-        where: { id: juniorSkill.id },
-        data: { supervisedJobsCompleted: { increment: 1 } },
+    // Auto-promote JUNIOR -> SENIOR across all active Junior skills once 10 total platform jobs are completed
+    let promotedSkillsCount = 0;
+    if (updatedWorker.completedBookingsCount >= JUNIOR_TO_SENIOR_JOB_THRESHOLD) {
+      const juniorSkills = await tx.workerApprovedSkill.findMany({
+        where: {
+          workerProfileId: profile.id,
+          approvalStatus: SkillApprovalStatus.ACTIVE,
+          currentLevel: WorkerLevel.JUNIOR,
+        },
+        include: { skill: { select: { name: true } } },
       });
-      if (updatedSkill.supervisedJobsCompleted >= 10) {
-        await tx.workerApprovedSkill.update({
-          where: { id: juniorSkill.id },
-          data: { currentLevel: 'SENIOR' },
+
+      if (juniorSkills.length > 0) {
+        promotedSkillsCount = juniorSkills.length;
+        invalidateWorkerAccessCache(profile.userId);
+        await tx.workerApprovedSkill.updateMany({
+          where: { id: { in: juniorSkills.map((s) => s.id) } },
+          data: { currentLevel: WorkerLevel.SENIOR },
         });
-        await tx.workerLevelHistory.create({
-          data: {
+
+        await tx.workerLevelHistory.createMany({
+          data: juniorSkills.map((s) => ({
             workerProfileId: profile.id,
-            skillId: booking.requiredSkillId,
-            previousLevel: 'JUNIOR',
-            newLevel: 'SENIOR',
+            skillId: s.skillId,
+            previousLevel: WorkerLevel.JUNIOR,
+            newLevel: WorkerLevel.SENIOR,
             changedById: params.workerUserId,
-            reason: `Auto-promoted to SENIOR after completing ${updatedSkill.supervisedJobsCompleted} services`,
-          },
+            reason: `Auto-promoted to SENIOR after completing ${updatedWorker.completedBookingsCount} jobs on ServeCircle`,
+          })),
         });
+
+        const skillNames = juniorSkills.map((s) => s.skill.name).join(', ');
         await enqueueNotificationOutbox(
           {
             userId: profile.userId,
             bookingId: booking.id,
-            eventType: 'notification:new',
+            eventType: 'worker:promoted_senior',
             room: `user:${profile.userId}`,
             priority: NotificationPriority.HIGH,
-            title: `🎉 Promoted to Senior: ${juniorSkill.skill.name}!`,
-            message: `You completed 10 services in ${juniorSkill.skill.name} and are now promoted to Senior Worker (eligible for PLUS/PRO/ULTRA bookings).`,
+            title: '🎉 Promoted to Senior Pro!',
+            message: `Congratulations! You completed ${updatedWorker.completedBookingsCount} jobs on ServeCircle. Your skill(s) (${skillNames}) are now SENIOR and eligible for all plans including PRO and ULTRA.`,
             actionUrl: '/worker/profile',
             payload: {
-              skillId: booking.requiredSkillId,
-              newLevel: 'SENIOR',
-              supervisedJobsCompleted: updatedSkill.supervisedJobsCompleted,
+              newLevel: WorkerLevel.SENIOR,
+              completedBookingsCount: updatedWorker.completedBookingsCount,
+              promotedSkillIds: juniorSkills.map((s) => s.skillId),
             },
-            dedupeKey: `auto_senior:${profile.id}:${booking.requiredSkillId}`,
+            dedupeKey: `auto_senior:${profile.id}:${updatedWorker.completedBookingsCount}`,
           },
           tx
         );

@@ -86,8 +86,11 @@ const B2BClientInvoices = () => {
                     <td data-label="Subtotal + GST" className="sc-tnum">₹{inv.subtotalInr.toLocaleString('en-IN')} + ₹{inv.gstAmountInr.toLocaleString('en-IN')}</td>
                     <td data-label="Total Payable" className="sc-tnum"><strong>₹{inv.totalAmountInr.toLocaleString('en-IN')}</strong></td>
                     <td data-label="Status">
-                      <span className={`pl pill ${inv.status === 'PAID' ? 's-ok' : 's-wn'}`}>
-                        {inv.status}
+                      <span
+                        className={`pl pill ${inv.status === 'PAID' ? 's-ok' : 's-wn'}`}
+                        style={inv.status !== 'PAID' ? { background: '#fef3c7', color: '#92400e', border: '1px solid #fde68a' } : undefined}
+                      >
+                        {String(inv.status || '').replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())}
                       </span>
                     </td>
                     <td data-label="Action">

@@ -51,7 +51,7 @@ export function evaluateWorkerFastEligibility(params: {
     }>;
   };
   requiredSkillId: string;
-  requiredLevel?: WorkerLevel;
+  allowedLevels?: WorkerLevel[];
   targetLat: number;
   targetLng: number;
   maxRadiusKm: number;
@@ -61,7 +61,10 @@ export function evaluateWorkerFastEligibility(params: {
 }): EligibilityCheckResult {
   const { worker, requiredSkillId, targetLat, targetLng, maxRadiusKm, now, requireLiveSocket } = params;
   const maxAccuracyM = params.maxLocationAccuracyM ?? 5000;
-  const requiredLevel = params.requiredLevel ?? WorkerLevel.SENIOR;
+  const allowedLevels =
+    params.allowedLevels && params.allowedLevels.length > 0
+      ? params.allowedLevels
+      : [WorkerLevel.JUNIOR, WorkerLevel.SENIOR];
   const reasons: string[] = [];
 
   if (worker.user.accountStatus !== AccountStatus.ACTIVE) {
@@ -98,8 +101,10 @@ export function evaluateWorkerFastEligibility(params: {
   );
   if (!matchingSkill) {
     reasons.push('Worker does not hold an ACTIVE approved record for the required skill');
-  } else if (matchingSkill.currentLevel !== requiredLevel) {
-    reasons.push(`Skill level is ${matchingSkill.currentLevel} (requires ${requiredLevel} for this plan)`);
+  } else if (!allowedLevels.includes(matchingSkill.currentLevel)) {
+    reasons.push(
+      `Skill level is ${matchingSkill.currentLevel} (this subscription allows ${allowedLevels.join(' / ')} only)`
+    );
   }
 
   if (
@@ -469,7 +474,7 @@ function getIstDayAndHHMM(date: Date): { dayOfWeek: number; hhmm: string } {
 export async function findEligibleAdvanceWorkers(
   params: {
     requiredSkillId: string;
-    requiredLevel?: WorkerLevel;
+    allowedLevels?: WorkerLevel[];
     city: string;
     scheduledStartAt: Date;
     scheduledEndAt: Date;
@@ -479,6 +484,10 @@ export async function findEligibleAdvanceWorkers(
   },
   db: DbClient = prisma
 ) {
+  const allowedLevels =
+    params.allowedLevels && params.allowedLevels.length > 0
+      ? params.allowedLevels
+      : [WorkerLevel.JUNIOR, WorkerLevel.SENIOR];
   const startIst = getIstDayAndHHMM(params.scheduledStartAt);
   const endIst = getIstDayAndHHMM(params.scheduledEndAt);
   const dayOfWeek = startIst.dayOfWeek;
@@ -494,7 +503,7 @@ export async function findEligibleAdvanceWorkers(
         some: {
           skillId: params.requiredSkillId,
           approvalStatus: SkillApprovalStatus.ACTIVE,
-          currentLevel: params.requiredLevel ?? WorkerLevel.SENIOR,
+          currentLevel: { in: allowedLevels },
         },
       },
     },
@@ -603,7 +612,7 @@ export async function findEligibleAdvanceWorkers(
 export async function queryBoundingBoxSeniorWorkers(
   params: {
     requiredSkillId: string;
-    requiredLevel?: WorkerLevel;
+    allowedLevels?: WorkerLevel[];
     targetLat: number;
     targetLng: number;
     radiusKm: number;
@@ -612,6 +621,10 @@ export async function queryBoundingBoxSeniorWorkers(
   },
   db: DbClient = prisma
 ) {
+  const allowedLevels =
+    params.allowedLevels && params.allowedLevels.length > 0
+      ? params.allowedLevels
+      : [WorkerLevel.JUNIOR, WorkerLevel.SENIOR];
   const box = computeBoundingBox(params.targetLat, params.targetLng, params.radiusKm);
   return db.workerProfile.findMany({
     where: {
@@ -629,7 +642,7 @@ export async function queryBoundingBoxSeniorWorkers(
         some: {
           skillId: params.requiredSkillId,
           approvalStatus: SkillApprovalStatus.ACTIVE,
-          currentLevel: params.requiredLevel ?? WorkerLevel.SENIOR,
+          currentLevel: { in: allowedLevels },
         },
       },
     },

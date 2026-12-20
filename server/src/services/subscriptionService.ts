@@ -27,6 +27,7 @@ export interface ResolvedPlanEntitlement {
   ultraFastUnlocked: boolean;
   matchingPriority: number;
   allowSeniorPreference: boolean;
+  allowJuniorWorkers: boolean;
   discountPct: number;
   platformFeePct: number;
   warrantyDays: number;
@@ -187,6 +188,7 @@ export async function evaluateServiceEligibility(
 
   const matchingPriority = override?.matchingPriorityOverride ?? plan.matchingPriority;
   const allowSeniorPreference = override?.allowSeniorPreferenceOverride ?? plan.allowSeniorPreference;
+  const allowJuniorWorkers = !allowSeniorPreference;
   const discountPct = override?.discountPctOverride ?? plan.discountPct;
   const platformFeePct = override?.platformFeePctOverride ?? plan.platformFeePct;
   const warrantyDays = override?.warrantyDaysOverride ?? plan.warrantyDays;
@@ -299,6 +301,7 @@ export async function evaluateServiceEligibility(
     ultraFastUnlocked,
     matchingPriority,
     allowSeniorPreference,
+    allowJuniorWorkers,
     discountPct,
     platformFeePct,
     warrantyDays,
@@ -317,6 +320,7 @@ export async function evaluateServiceEligibility(
     ultraFastUnlocked,
     matchingPriority,
     allowSeniorPreference,
+    allowJuniorWorkers,
     discountPct,
     platformFeePct,
     warrantyDays,
@@ -399,6 +403,38 @@ export async function switchCustomerSubscription(params: {
 
     return created;
   });
+}
+
+export const JUNIOR_TO_SENIOR_JOB_THRESHOLD = 10;
+
+/**
+ * Single source of truth for which worker levels can serve a booking based on
+ * the customer's immutable subscriptionSnapshot (and optional preferredWorkerLevel).
+ * - FREE & PLUS (allowSeniorPreference = false / allowJuniorWorkers = true): [JUNIOR, SENIOR]
+ * - PRO & ULTRA (allowSeniorPreference = true / allowJuniorWorkers = false): [SENIOR]
+ */
+export function getAllowedWorkerLevelsFromSnapshot(
+  subscriptionSnapshot: unknown,
+  preferredWorkerLevel?: WorkerLevel | null
+): WorkerLevel[] {
+  if (preferredWorkerLevel === WorkerLevel.SENIOR) {
+    return [WorkerLevel.SENIOR];
+  }
+  const snap =
+    subscriptionSnapshot && typeof subscriptionSnapshot === 'object'
+      ? (subscriptionSnapshot as Record<string, unknown>)
+      : {};
+  if (typeof snap.allowJuniorWorkers === 'boolean') {
+    return snap.allowJuniorWorkers ? [WorkerLevel.JUNIOR, WorkerLevel.SENIOR] : [WorkerLevel.SENIOR];
+  }
+  if (typeof snap.allowSeniorPreference === 'boolean') {
+    return snap.allowSeniorPreference ? [WorkerLevel.SENIOR] : [WorkerLevel.JUNIOR, WorkerLevel.SENIOR];
+  }
+  const planCode = String(snap.planCode || SubscriptionTier.FREE).toUpperCase();
+  if (planCode === SubscriptionTier.PRO || planCode === SubscriptionTier.ULTRA) {
+    return [WorkerLevel.SENIOR];
+  }
+  return [WorkerLevel.JUNIOR, WorkerLevel.SENIOR];
 }
 
 export async function expireCustomerSubscriptionNow(userId: string) {

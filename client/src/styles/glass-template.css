@@ -412,12 +412,22 @@
   align-items: center;
   gap: 10px;
   padding: 0 16px;
+  min-height: 46px;
   border-radius: 16px;
   background: rgba(255, 255, 255, .92);
   border: 1.5px solid rgba(22, 70, 214, .3);
   box-shadow: inset 2px 3px 6px rgba(120, 142, 190, .16), 0 6px 14px -8px rgba(22, 70, 214, .3);
   transition: transform .45s var(--ez), box-shadow .45s var(--ez), border-color .35s var(--ez), background .35s var(--ez);
   min-width: 0;
+}
+
+.fw:not(:has(textarea)) {
+  height: 46px;
+}
+
+.fw:not(:has(textarea)) .fld {
+  height: 100%;
+  padding: 0;
 }
 
 @media (hover: hover) {

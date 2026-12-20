@@ -30,6 +30,7 @@ import {
   triggerAlertVibration,
 } from '../../utils/realtimeClient';
 import LocationMapPicker from '../../components/LocationMapPicker';
+import StageCountdownPill from '../../components/StageCountdownPill';
 import { computeTrackedWorkerPosition } from '../../utils/trackingProgress';
 import { AlertBanner, BookingTimeline, ConfirmDialog, RatingStars, SkeletonDetail, StatusPill } from '../../components/ui';
 import '../Dashboard.css';
@@ -491,22 +492,31 @@ export default function LiveTracking() {
             Booking <strong>{booking.bookingCode}</strong> · Mode: <strong>{booking.bookingMode}</strong>{booking.preferredPaymentMode ? ` · ${booking.preferredPaymentMode.replace('_DEMO', '')}` : ''}
           </p>
         </div>
-        <StatusPill
-          status={isWorkFinishedAwaitingPayment ? 'AWAITING_PAYMENT' : booking.status}
-          label={`${booking.isEmergency ? 'EMERGENCY · ' : ''}${
-            booking.subStatus === 'cancelled_visiting_fee'
-              ? 'CANCELLED (VISITING FEE)'
-              : booking.subStatus === 'cancelled_arrival_fee'
-              ? 'CANCELLED (ARRIVAL FEE)'
-              : isWorkFinishedAwaitingPayment
-              ? booking.paymentStatus === 'CASH_PENDING'
-                ? 'WORK DONE · CONFIRM CASH'
-                : 'WORK DONE · PAYMENT PENDING'
-              : isServiceDone
-              ? 'SERVICE DONE · PAID'
-              : booking.status
-          }`}
-        />
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '8px' }}>
+          <StatusPill
+            status={isWorkFinishedAwaitingPayment ? 'AWAITING_PAYMENT' : booking.status}
+            label={`${booking.isEmergency ? 'EMERGENCY · ' : ''}${
+              booking.subStatus === 'cancelled_visiting_fee'
+                ? 'CANCELLED (VISITING FEE)'
+                : booking.subStatus === 'cancelled_arrival_fee'
+                ? 'CANCELLED (ARRIVAL FEE)'
+                : booking.subStatus === 'expired_max_duration'
+                ? 'EXPIRED (8HR LIMIT)'
+                : booking.subStatus?.startsWith('expired_')
+                ? 'EXPIRED (TIMEOUT)'
+                : booking.subStatus === 'payment_overdue'
+                ? 'PAYMENT OVERDUE'
+                : isWorkFinishedAwaitingPayment
+                ? booking.paymentStatus === 'CASH_PENDING'
+                  ? 'WORK DONE · CONFIRM CASH'
+                  : 'WORK DONE · PAYMENT PENDING'
+                : isServiceDone
+                ? 'SERVICE DONE · PAID'
+                : booking.status
+            }`}
+          />
+          <StageCountdownPill deadline={booking.stageDeadline} />
+        </div>
       </div>
 
       {toast && (
@@ -799,7 +809,7 @@ export default function LiveTracking() {
               {booking.tipAmount > 0 ? ` (+₹${booking.tipAmount} Tip)` : ''}
             </div>
             <div style={{ fontSize: '0.82rem', color: 'var(--ink-2, #4E5F85)' }}>
-              Payment Status: <strong>{booking.paymentStatus}</strong> · Paid: ₹{booking.depositPaid || 0}
+              Payment Status: <strong>{String(booking.paymentStatus || '').replace(/_/g, ' ').toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase())}</strong> · Paid: ₹{booking.depositPaid || 0}
               {booking.couponCode && booking.discountAmount > 0 ? (
                 <span style={{ marginLeft: '8px', color: '#1F6A4A', fontWeight: 700 }}>
                   · Coupon {booking.couponCode} (-₹{booking.discountAmount})
