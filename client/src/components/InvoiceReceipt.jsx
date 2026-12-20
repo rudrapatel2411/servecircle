@@ -1,10 +1,11 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   HiOutlinePrinter,
   HiOutlineArrowDownTray,
   HiOutlineXMark,
 } from 'react-icons/hi2';
+import { downloadInvoicePdf } from '../utils/invoicePdf';
 import './InvoiceReceipt.css';
 
 function escapeHtml(val) {
@@ -388,23 +389,23 @@ function ReceiptSheet({ doc }) {
  */
 export default function InvoiceReceipt({ invoice, type = 'customer', onClose, inline = false }) {
   const doc = useMemo(() => normalizeInvoiceData(invoice, type), [invoice, type]);
+  const [savingPdf, setSavingPdf] = useState(false);
   if (!doc) return null;
 
   const handlePrint = () => {
     window.print();
   };
 
-  const handleDownload = () => {
-    const html = buildDownloadHtml(doc);
-    const blob = new Blob([html], { type: 'text/html;charset=utf-8' });
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = `ServeCircle-Invoice-${doc.invoiceNumber}.html`;
-    document.body.appendChild(a);
-    a.click();
-    document.body.removeChild(a);
-    URL.revokeObjectURL(url);
+  const handleDownload = async () => {
+    setSavingPdf(true);
+    try {
+      await downloadInvoicePdf(doc);
+    } catch (err) {
+      console.error('PDF generation failed, falling back to print:', err);
+      window.print();
+    } finally {
+      setSavingPdf(false);
+    }
   };
 
   const printPortal =
@@ -423,11 +424,11 @@ export default function InvoiceReceipt({ invoice, type = 'customer', onClose, in
         {printPortal}
         <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '8px', flexWrap: 'wrap' }}>
-            <button type="button" className="btn btn-outline btn-sm" onClick={handleDownload}>
-              <HiOutlineArrowDownTray /> Save Receipt
+            <button type="button" className="btn btn-primary btn-sm" onClick={handleDownload} disabled={savingPdf}>
+              <HiOutlineArrowDownTray /> {savingPdf ? 'Saving PDF...' : 'Save PDF'}
             </button>
-            <button type="button" className="btn btn-primary btn-sm" onClick={handlePrint}>
-              <HiOutlinePrinter /> Print / Save PDF
+            <button type="button" className="btn btn-outline btn-sm" onClick={handlePrint}>
+              <HiOutlinePrinter /> Print
             </button>
           </div>
           <ReceiptSheet doc={doc} />
@@ -446,11 +447,11 @@ export default function InvoiceReceipt({ invoice, type = 'customer', onClose, in
               <strong style={{ fontSize: '0.95rem', color: '#0f172a' }}>Tax Invoice · {doc.invoiceNumber}</strong>
             </div>
             <div className="sc-invoice-toolbar-actions">
-              <button type="button" className="btn btn-outline btn-sm" onClick={handleDownload}>
-                <HiOutlineArrowDownTray /> Save
+              <button type="button" className="btn btn-primary btn-sm" onClick={handleDownload} disabled={savingPdf}>
+                <HiOutlineArrowDownTray /> {savingPdf ? 'Saving...' : 'Save PDF'}
               </button>
-              <button type="button" className="btn btn-primary btn-sm" onClick={handlePrint}>
-                <HiOutlinePrinter /> Print / PDF
+              <button type="button" className="btn btn-outline btn-sm" onClick={handlePrint}>
+                <HiOutlinePrinter /> Print
               </button>
               {onClose && (
                 <button
