@@ -424,24 +424,106 @@ const AdminBookings = ({ mode = 'admin' }) => {
                               {!detailBundle ? (
                                 <SkeletonList rows={3} />
                               ) : (
-                              <div style={{ display: 'flex', flexDirection: 'column', gap: '16px', fontSize: '0.84rem' }}>
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
-                                  <div>
-                                    <strong>Customer:</strong> {detailBundle.booking.customer?.fullName}{' '}
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', fontSize: '0.84rem' }}>
+                                {/* Side-by-Side Customer & Worker Detailed Cards */}
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '12px' }}>
+                                  {/* Customer Details */}
+                                  <div style={{ padding: '12px 14px', borderRadius: '12px', border: '1px solid #dbeafe', background: '#fff', display: 'grid', gap: '5px' }}>
+                                    <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#1d4ed8', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                                      Customer Details
+                                    </div>
+                                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                      {detailBundle.booking.customer?.avatarUrl ? (
+                                        <img
+                                          src={detailBundle.booking.customer.avatarUrl}
+                                          alt={detailBundle.booking.customer.fullName || 'Customer'}
+                                          style={{ width: '40px', height: '40px', borderRadius: '50%', objectFit: 'cover', border: '1px solid #bfdbfe' }}
+                                        />
+                                      ) : (
+                                        <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: '#eff6ff', color: '#1d4ed8', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800 }}>
+                                          {(detailBundle.booking.customer?.fullName || 'C').slice(0, 1).toUpperCase()}
+                                        </div>
+                                      )}
+                                      <div style={{ minWidth: 0 }}>
+                                        <div style={{ fontWeight: 800, color: '#0f172a' }}>{detailBundle.booking.customer?.fullName || 'Customer'}</div>
+                                        <div style={{ fontSize: '0.74rem', color: '#64748b' }}>{detailBundle.booking.customer?.email || '—'}</div>
+                                      </div>
+                                    </div>
                                     {detailBundle.booking.customer?.phone && (
-                                      <a href={`tel:${detailBundle.booking.customer.phone}`} style={{ color: '#1d4ed8', fontWeight: 700, marginLeft: '6px' }}>
+                                      <a href={`tel:${detailBundle.booking.customer.phone}`} style={{ color: '#1d4ed8', fontWeight: 700, textDecoration: 'none' }}>
                                         📞 {detailBundle.booking.customer.phone}
                                       </a>
                                     )}
+                                    <div><strong>City:</strong> {detailBundle.booking.city || detailBundle.booking.customer?.city || '—'}</div>
+                                    <div><strong>Address:</strong> {detailBundle.booking.address || '—'}</div>
+                                    {detailBundle.booking.landmark && (
+                                      <div><strong>Landmark:</strong> {detailBundle.booking.landmark}</div>
+                                    )}
+                                    <div><strong>Plan:</strong> {detailBundle.booking.subscriptionSnapshot?.planCode || 'FREE'} ({detailBundle.booking.bookingMode})</div>
                                   </div>
-                                  <div>
-                                    <strong>Worker:</strong> {detailBundle.booking.assignedWorker?.user?.fullName || 'Unassigned'}{' '}
-                                    {detailBundle.booking.assignedWorker?.user?.phone && (
-                                      <a href={`tel:${detailBundle.booking.assignedWorker.user.phone}`} style={{ color: '#047857', fontWeight: 700, marginLeft: '6px' }}>
-                                        📞 {detailBundle.booking.assignedWorker.user.phone}
-                                      </a>
+
+                                  {/* Worker Details */}
+                                  <div style={{ padding: '12px 14px', borderRadius: '12px', border: '1px solid #d1fae5', background: '#fff', display: 'grid', gap: '5px' }}>
+                                    <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#047857', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
+                                      Assigned Worker Details
+                                    </div>
+                                    {detailBundle.booking.assignedWorker ? (
+                                      <>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+                                          {detailBundle.booking.assignedWorker.user?.avatarUrl ? (
+                                            <img
+                                              src={detailBundle.booking.assignedWorker.user.avatarUrl}
+                                              alt={detailBundle.booking.assignedWorker.user?.fullName || 'Worker'}
+                                              style={{ width: '40px', height: '40px', borderRadius: '50%', objectFit: 'cover', border: '1px solid #a7f3d0' }}
+                                            />
+                                          ) : (
+                                            <div style={{ width: '40px', height: '40px', borderRadius: '50%', background: '#ecfdf5', color: '#047857', display: 'flex', alignItems: 'center', justifyContent: 'center', fontWeight: 800 }}>
+                                              {(detailBundle.booking.assignedWorker.user?.fullName || 'W').slice(0, 1).toUpperCase()}
+                                            </div>
+                                          )}
+                                          <div style={{ minWidth: 0 }}>
+                                            <div style={{ fontWeight: 800, color: '#0f172a' }}>
+                                              {detailBundle.booking.assignedWorker.user?.fullName || 'Worker'}{' '}
+                                              <span style={{ fontSize: '0.72rem', color: '#64748b', fontWeight: 600 }}>
+                                                ({detailBundle.booking.assignedWorker.workerCode})
+                                              </span>
+                                            </div>
+                                            <div style={{ fontSize: '0.74rem', color: '#64748b' }}>{detailBundle.booking.assignedWorker.user?.email || '—'}</div>
+                                          </div>
+                                        </div>
+                                        {detailBundle.booking.assignedWorker.user?.phone && (
+                                          <a href={`tel:${detailBundle.booking.assignedWorker.user.phone}`} style={{ color: '#047857', fontWeight: 700, textDecoration: 'none' }}>
+                                            📞 {detailBundle.booking.assignedWorker.user.phone}
+                                          </a>
+                                        )}
+                                        <div>
+                                          <strong>Rating:</strong> ⭐ {Number(detailBundle.booking.assignedWorker.ratingAvg || 5).toFixed(1)} ·{' '}
+                                          {detailBundle.booking.assignedWorker.completedBookingsCount || 0} jobs done
+                                        </div>
+                                        <div><strong>City:</strong> {detailBundle.booking.assignedWorker.city || '—'}</div>
+                                        <div>
+                                          <strong>Status:</strong>{' '}
+                                          {String(detailBundle.booking.assignedWorker.dutyStatus || 'offline').toUpperCase()} ·{' '}
+                                          {detailBundle.booking.assignedWorker.socketConnected ? '🟢 Portal Live' : '⚪ Offline'}
+                                        </div>
+                                        {detailBundle.booking.otpRecord?.verifiedAt && (
+                                          <div>
+                                            <strong>Start OTP Verified:</strong>{' '}
+                                            {new Date(detailBundle.booking.otpRecord.verifiedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true })}
+                                          </div>
+                                        )}
+                                      </>
+                                    ) : (
+                                      <div style={{ color: '#64748b', padding: '12px 0' }}>No worker assigned yet.</div>
                                     )}
                                   </div>
+                                </div>
+
+                                {/* Service Scope & Timeline */}
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '10px', padding: '12px 14px', borderRadius: '12px', border: '1px solid #e2e8f0', background: '#fff' }}>
+                                  <div><strong>Service:</strong> {detailBundle.booking.service?.name} ({detailBundle.booking.category?.name})</div>
+                                  <div><strong>Required Skill:</strong> {detailBundle.booking.requiredSkill?.name || 'Service Skill'}</div>
+                                  <div><strong>Problem:</strong> {detailBundle.booking.problemDescription || '—'}</div>
                                   <div>
                                     <strong>Booked:</strong>{' '}
                                     {new Date(detailBundle.booking.createdAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })}
@@ -464,9 +546,6 @@ const AdminBookings = ({ mode = 'admin' }) => {
                                       {new Date(detailBundle.booking.closedAt || detailBundle.booking.completedAt).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit', hour12: true })}
                                     </div>
                                   )}
-                                  <div><strong>Address:</strong> {detailBundle.booking.address}</div>
-                                  <div><strong>Problem:</strong> {detailBundle.booking.problemDescription}</div>
-                                  <div><strong>Required Skill:</strong> {detailBundle.booking.requiredSkill?.name || 'Service Skill'}</div>
                                   {detailBundle.booking.review?.rating && (
                                     <div>
                                       <strong>Customer Rating:</strong>{' '}
@@ -475,12 +554,6 @@ const AdminBookings = ({ mode = 'admin' }) => {
                                       </span>
                                       {detailBundle.booking.review.tipAmount > 0 ? ` · Tip ₹${detailBundle.booking.review.tipAmount}` : ''}
                                       {detailBundle.booking.review.comment ? ` — "${detailBundle.booking.review.comment}"` : ''}
-                                    </div>
-                                  )}
-                                  {detailBundle.booking.matchingSession && (
-                                    <div>
-                                      <strong>Matching Radar:</strong> {detailBundle.booking.matchingSession.status} · Stage{' '}
-                                      {detailBundle.booking.matchingSession.currentStage} ({detailBundle.booking.matchingSession.currentRadiusKm} km)
                                     </div>
                                   )}
                                 </div>
@@ -507,32 +580,48 @@ const AdminBookings = ({ mode = 'admin' }) => {
                                   </div>
                                 )}
 
-                                {Array.isArray(detailBundle.booking.proofs) && detailBundle.booking.proofs.length > 0 && (
-                                  <div style={{ marginTop: '0.85rem', padding: '0.85rem', borderRadius: '12px', border: '1px solid #e2e8f0', background: '#f8fafc' }}>
-                                    <div style={{ fontSize: '0.8rem', fontWeight: 700, color: '#0f172a', marginBottom: '0.6rem' }}>
-                                      Before &amp; After Proof Photos ({detailBundle.booking.proofs.length})
-                                    </div>
-                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(120px, 1fr))', gap: '0.6rem' }}>
+                                <div style={{ padding: '0.85rem', borderRadius: '12px', border: '1px solid #e2e8f0', background: '#fff' }}>
+                                  <div style={{ fontSize: '0.82rem', fontWeight: 700, color: '#0f172a', marginBottom: '0.6rem' }}>
+                                    Service Before &amp; After Proof Photos ({detailBundle.booking.proofs?.length || 0})
+                                  </div>
+                                  {Array.isArray(detailBundle.booking.proofs) && detailBundle.booking.proofs.length > 0 ? (
+                                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(140px, 1fr))', gap: '0.75rem' }}>
                                       {detailBundle.booking.proofs.map((proof) => (
                                         <a
                                           key={proof.id}
                                           href={proof.imageUrl}
                                           target="_blank"
                                           rel="noreferrer"
-                                          style={{ display: 'block', borderRadius: '8px', overflow: 'hidden', border: '1px solid #cbd5e1', background: '#fff', textDecoration: 'none' }}
+                                          style={{ display: 'block', borderRadius: '10px', overflow: 'hidden', border: '1px solid #cbd5e1', background: '#fff', textDecoration: 'none' }}
                                         >
                                           <img
                                             src={proof.imageUrl}
                                             alt={proof.stage}
-                                            style={{ width: '100%', height: '86px', objectFit: 'cover', display: 'block' }}
+                                            loading="lazy"
+                                            style={{ width: '100%', height: '110px', objectFit: 'cover', display: 'block', background: '#f1f5f9' }}
                                           />
-                                          <div style={{ padding: '4px 6px', fontSize: '0.68rem', color: '#334155' }}>
+                                          <div style={{ padding: '6px 8px', fontSize: '0.7rem', color: '#334155' }}>
                                             <strong>{proof.stage.replace('_', ' ')}</strong>
                                             {proof.caption ? <div style={{ color: '#64748b', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{proof.caption}</div> : null}
                                           </div>
                                         </a>
                                       ))}
                                     </div>
+                                  ) : (
+                                    <div style={{ fontSize: '0.8rem', color: '#64748b' }}>
+                                      No before/after proof photos uploaded for this booking yet.
+                                    </div>
+                                  )}
+                                </div>
+
+                                {/* Live Related Workers & Eligibility Diagnostics — ONLY for Emergency or bookings needing dispatch */}
+                                {(detailBundle.booking.isEmergency ||
+                                  ['SEARCHING', 'NO_WORKER_FOUND', 'PENDING_WORKER_ACCEPTANCE', 'WORKER_REJECTED'].includes(detailBundle.booking.status)) && (
+                                <>
+                                {detailBundle.booking.matchingSession && (
+                                  <div style={{ padding: '8px 12px', borderRadius: '10px', background: '#fff', border: '1px solid #e2e8f0' }}>
+                                    <strong>Matching Radar:</strong> {detailBundle.booking.matchingSession.status} · Stage{' '}
+                                    {detailBundle.booking.matchingSession.currentStage} ({detailBundle.booking.matchingSession.currentRadiusKm} km)
                                   </div>
                                 )}
 
@@ -658,6 +747,8 @@ const AdminBookings = ({ mode = 'admin' }) => {
                                     })()}
                                   </div>
                                 </div>
+                                </>
+                                )}
 
                                 {/* Admin Actions: Cancel */}
                                 <div style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>

@@ -1836,10 +1836,10 @@ export async function getBookingDispatchBundle(bookingId: string) {
       service: true,
       category: true,
       requiredSkill: true,
-      customer: { select: { id: true, fullName: true, email: true, phone: true, city: true } },
+      customer: { select: { id: true, fullName: true, email: true, phone: true, city: true, avatarUrl: true } },
       assignedWorker: {
         include: {
-          user: { select: { id: true, fullName: true, email: true, phone: true } },
+          user: { select: { id: true, fullName: true, email: true, phone: true, avatarUrl: true } },
           approvedSkills: { include: { skill: true } },
         },
       },
