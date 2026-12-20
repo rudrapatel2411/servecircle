@@ -963,8 +963,8 @@
     display: flex;
     justify-content: space-around;
     align-items: center;
-    padding: 6px 8px;
-    gap: 4px;
+    padding: 6px 5px;
+    gap: 2px;
     z-index: var(--z-bottom-nav, 950);
   }
 
@@ -1003,7 +1003,7 @@
 
   .sc-bottom-nav-label {
     display: block;
-    font-size: 11px;
+    font-size: 10px;
     font-weight: 600;
     line-height: 1.15;
     white-space: nowrap;

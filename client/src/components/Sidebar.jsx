@@ -68,6 +68,7 @@ const sidebarConfig = {
     { path: '/worker/schedule', menuKey: 'schedule', icon: <HiOutlineClipboardDocumentList />, labelKey: 'worker.mySchedule', fallbackLabel: 'My Schedule' },
     { path: '/worker/earnings', menuKey: 'earnings', icon: <HiOutlineBanknotes />, labelKey: 'worker.earnings', fallbackLabel: 'Earnings' },
     { path: '/worker/training', menuKey: 'training', icon: <HiOutlineAcademicCap />, labelKey: 'worker.training', fallbackLabel: 'Training' },
+    { path: '/worker/media', menuKey: 'dashboard', icon: <HiOutlineSparkles />, labelKey: 'worker.media', fallbackLabel: 'Media & Ads' },
     { path: '/worker/profile', menuKey: 'profile', icon: <HiOutlineUserCircle />, labelKey: 'worker.profile', fallbackLabel: 'Profile & Skills' },
   ],
   admin: [
@@ -75,6 +76,7 @@ const sidebarConfig = {
     { path: '/admin/bookings', icon: <HiOutlineClipboardDocumentList />, labelKey: 'admin.bookings' },
     { path: '/admin/activity', icon: <HiOutlineChartBar />, labelKey: 'admin.activity', fallbackLabel: 'Activity & Subscriptions' },
     { path: '/admin/emergency', icon: <HiOutlineExclamationTriangle style={{ color: '#dc2626' }} />, labelKey: 'admin.emergency', fallbackLabel: 'Emergency Dispatch' },
+    { path: '/admin/ads', icon: <HiOutlineSparkles style={{ color: '#d97706' }} />, labelKey: 'admin.ads', fallbackLabel: 'Advertisements' },
     { path: '/admin/managers', icon: <HiOutlineUsers />, labelKey: 'admin.managers', fallbackLabel: 'Managers' },
     { path: '/admin/analytics', icon: <HiOutlineChartBar />, labelKey: 'admin.analytics' },
     { path: '/admin/coupons', icon: <HiOutlineTicket />, labelKey: 'admin.coupons' },
@@ -89,6 +91,7 @@ const sidebarConfig = {
     { path: '/manager/workers', icon: <HiOutlineUsers />, labelKey: 'manager.workers', fallbackLabel: 'Worker Tests & Apps' },
     { path: '/manager/training', icon: <HiOutlineAcademicCap />, labelKey: 'manager.training', fallbackLabel: 'Rookie Training' },
     { path: '/manager/emergency', icon: <HiOutlineExclamationTriangle style={{ color: '#dc2626' }} />, labelKey: 'manager.emergency', fallbackLabel: 'Emergency Dispatch' },
+    { path: '/manager/ads', icon: <HiOutlineSparkles style={{ color: '#d97706' }} />, labelKey: 'manager.ads', fallbackLabel: 'Ad Approvals' },
     { path: '/manager/complaints', icon: <HiOutlineExclamationTriangle />, labelKey: 'admin.complaints', fallbackLabel: 'Complaints' },
     { path: '/manager/coupons', icon: <HiOutlineTicket />, labelKey: 'admin.coupons', fallbackLabel: 'Coupons & Offers' },
     { path: '/manager/notifications', icon: <HiOutlineBell />, labelKey: 'admin.notifications', fallbackLabel: 'Notifications & Broadcasts' },

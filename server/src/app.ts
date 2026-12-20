@@ -17,6 +17,7 @@ import { locationRouter } from './routes/locationRoutes.js';
 import { walletRouter } from './routes/walletRoutes.js';
 import { b2bRouter } from './routes/b2bRoutes.js';
 import { aiRouter } from './routes/aiRoutes.js';
+import { adRouter } from './routes/adRoutes.js';
 import { initRealtimeServer } from './services/realtime.js';
 
 export function createApp() {
@@ -30,7 +31,7 @@ export function createApp() {
       credentials: true,
     })
   );
-  app.use(express.json({ limit: '5mb' }));
+  app.use(express.json({ limit: '8mb' }));
 
   app.get('/api/health', (_req, res) => {
     res.json({ ok: true, service: 'servecircle-api', timestamp: new Date().toISOString() });
@@ -63,6 +64,7 @@ export function createApp() {
   app.use('/api/wallet', walletRouter);
   app.use('/api/b2b', b2bRouter);
   app.use('/api/ai', aiRouter);
+  app.use('/api/ads', adRouter);
   app.use('/api/worker', workerRouter);
   app.use('/api/manager', managerRouter);
   app.use('/api/admin', adminRouter);

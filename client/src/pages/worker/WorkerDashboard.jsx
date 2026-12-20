@@ -34,6 +34,7 @@ import {
   unlockAlertAudio,
 } from '../../utils/realtimeClient';
 import { AlertBanner, IconTile } from '../../components/ui';
+import PlatformAdSpotlight from '../../components/ads/PlatformAdSpotlight';
 import '../Dashboard.css';
 import './WorkerPages.css';
 
@@ -612,6 +613,11 @@ const WorkerDashboard = () => {
           </div>
         )}
       </section>
+
+      {/* Sponsored Ad Slot (placed cleanly at bottom of dashboard) */}
+      <div style={{ marginTop: '20px' }}>
+        <PlatformAdSpotlight />
+      </div>
 
       {/* Apply for New Skill Modal */}
       {showApplyModal && createPortal(

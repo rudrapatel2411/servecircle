@@ -7,9 +7,22 @@ import {
 } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
+import { TtlCache } from '../lib/ttlCache.js';
 import { getCommercialConfig } from './configService.js';
 
 type DbClient = Prisma.TransactionClient | typeof prisma;
+
+const activeSubCache = new TtlCache<{
+  plan: any;
+  subscription: any;
+  expiredDuringCheck: boolean;
+}>(500);
+const ACTIVE_SUB_TTL_MS = 30_000;
+
+export function invalidateCustomerSubscriptionCache(userId?: string) {
+  if (userId) activeSubCache.del(userId);
+  else activeSubCache.clear();
+}
 
 export interface ResolvedPlanEntitlement {
   planCode: SubscriptionTier;
@@ -76,18 +89,41 @@ export interface EvaluatedBookingQuote {
  * If an ACTIVE subscription row has passed expiresAt, lazily expires it and falls back to FREE.
  */
 export async function getActiveCustomerSubscription(userId: string, db: DbClient = prisma) {
-  const now = new Date();
-  const activeSub = await db.customerSubscription.findFirst({
-    where: { userId, status: SubscriptionStatus.ACTIVE },
-    include: { plan: true },
-    orderBy: { createdAt: 'desc' },
-  });
-
-  if (activeSub && activeSub.expiresAt <= now) {
-    await db.customerSubscription.update({
-      where: { id: activeSub.id },
-      data: { status: SubscriptionStatus.EXPIRED },
+  const load = async () => {
+    const now = new Date();
+    const activeSub = await db.customerSubscription.findFirst({
+      where: { userId, status: SubscriptionStatus.ACTIVE },
+      include: { plan: true },
+      orderBy: { createdAt: 'desc' },
     });
+
+    if (activeSub && activeSub.expiresAt <= now) {
+      await db.customerSubscription.update({
+        where: { id: activeSub.id },
+        data: { status: SubscriptionStatus.EXPIRED },
+      });
+
+      const freePlan = await db.subscriptionPlan.findUnique({
+        where: { code: SubscriptionTier.FREE },
+      });
+      if (!freePlan) {
+        throw new AppError(500, 'FREE subscription plan is not configured', 'PLAN_MISSING');
+      }
+
+      return {
+        plan: freePlan,
+        subscription: null,
+        expiredDuringCheck: true,
+      };
+    }
+
+    if (activeSub) {
+      return {
+        plan: activeSub.plan,
+        subscription: activeSub,
+        expiredDuringCheck: false,
+      };
+    }
 
     const freePlan = await db.subscriptionPlan.findUnique({
       where: { code: SubscriptionTier.FREE },
@@ -99,30 +135,14 @@ export async function getActiveCustomerSubscription(userId: string, db: DbClient
     return {
       plan: freePlan,
       subscription: null,
-      expiredDuringCheck: true,
-    };
-  }
-
-  if (activeSub) {
-    return {
-      plan: activeSub.plan,
-      subscription: activeSub,
       expiredDuringCheck: false,
     };
-  }
-
-  const freePlan = await db.subscriptionPlan.findUnique({
-    where: { code: SubscriptionTier.FREE },
-  });
-  if (!freePlan) {
-    throw new AppError(500, 'FREE subscription plan is not configured', 'PLAN_MISSING');
-  }
-
-  return {
-    plan: freePlan,
-    subscription: null,
-    expiredDuringCheck: false,
   };
+
+  if (db !== prisma) {
+    return load();
+  }
+  return activeSubCache.getOrSet(userId, ACTIVE_SUB_TTL_MS, load);
 }
 
 export async function evaluateServiceEligibility(
@@ -383,13 +403,13 @@ export async function switchCustomerSubscription(params: {
   const days = params.durationDays ?? plan.durationDays;
   const expiresAt = new Date(Date.now() + days * 24 * 60 * 60 * 1000);
 
-  return prisma.$transaction(async (tx) => {
+  const created = await prisma.$transaction(async (tx) => {
     await tx.customerSubscription.updateMany({
       where: { userId: params.userId, status: SubscriptionStatus.ACTIVE },
       data: { status: SubscriptionStatus.CANCELLED, cancelledAt: new Date() },
     });
 
-    const created = await tx.customerSubscription.create({
+    return tx.customerSubscription.create({
       data: {
         userId: params.userId,
         planId: plan.id,
@@ -400,9 +420,9 @@ export async function switchCustomerSubscription(params: {
       },
       include: { plan: true },
     });
-
-    return created;
   });
+  invalidateCustomerSubscriptionCache(params.userId);
+  return created;
 }
 
 export const JUNIOR_TO_SENIOR_JOB_THRESHOLD = 10;
@@ -438,7 +458,7 @@ export function getAllowedWorkerLevelsFromSnapshot(
 }
 
 export async function expireCustomerSubscriptionNow(userId: string) {
-  return prisma.$transaction(async (tx) => {
+  const result = await prisma.$transaction(async (tx) => {
     const updated = await tx.customerSubscription.updateMany({
       where: { userId, status: SubscriptionStatus.ACTIVE },
       data: {
@@ -448,4 +468,6 @@ export async function expireCustomerSubscriptionNow(userId: string) {
     });
     return { expiredCount: updated.count };
   });
+  invalidateCustomerSubscriptionCache(userId);
+  return result;
 }

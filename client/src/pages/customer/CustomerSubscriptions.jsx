@@ -14,6 +14,7 @@ import {
   fetchMySubscription,
   switchMySubscription,
 } from '../../utils/bookingApi';
+import { invalidateClientAdCaches } from '../../utils/adApi';
 import { IconTile, SkeletonCardGrid, StatusPill } from '../../components/ui';
 import '../Dashboard.css';
 import './CustomerPages.css';
@@ -65,6 +66,7 @@ const CustomerSubscriptions = () => {
     setSwitching(true);
     try {
       const res = await switchMySubscription(plan.code, 30);
+      invalidateClientAdCaches();
       setActivePlan(res.activePlan || plan);
       window.dispatchEvent(
         new CustomEvent('servecircle:subscription-updated', { detail: { activePlan: res.activePlan || plan } })
@@ -83,6 +85,7 @@ const CustomerSubscriptions = () => {
     setSwitching(true);
     try {
       await expireDemoSubscription();
+      invalidateClientAdCaches();
       await loadSubscription();
       showToast('Membership switched to Free plan.', 'warning');
     } catch (err) {

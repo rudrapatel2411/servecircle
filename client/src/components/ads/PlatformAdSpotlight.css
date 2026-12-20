@@ -1,0 +1,345 @@
+/* ── Pure Photo Web-Style Display Ad (Preserves Original Image Aspect Ratio) ── */
+.sc-ad-unit-wrap {
+  width: 100%;
+  display: flex;
+  justify-content: center;
+  margin: 8px 0;
+}
+
+.sc-ad-spot {
+  position: relative;
+  display: inline-block;
+  width: auto;
+  max-width: min(560px, 100%);
+  border-radius: 14px;
+  overflow: hidden;
+  cursor: pointer;
+  background: transparent;
+  box-shadow: 0 10px 26px -14px rgba(15, 23, 42, 0.28);
+  animation: scAdFadeIn 0.3s ease;
+}
+
+@keyframes scAdFadeIn {
+  from { opacity: 0.4; }
+  to { opacity: 1; }
+}
+
+.sc-ad-spot-img {
+  display: block;
+  width: auto;
+  max-width: 100%;
+  height: auto;
+  max-height: 440px;
+  object-fit: contain;
+}
+
+/* First-slot Grid Tile variant inside Service Categories */
+.sc-ad-spot--tile {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  max-width: 100%;
+  min-height: 196px;
+  border-radius: 24px;
+  background: rgba(255, 255, 255, 0.55);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 12px 28px -14px rgba(22, 70, 214, 0.22);
+}
+
+.sc-ad-spot-tile-img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-height: 260px;
+  object-fit: contain;
+}
+
+.sc-ad-micro-tag {
+  position: absolute;
+  top: 8px;
+  left: 8px;
+  padding: 2px 6px;
+  border-radius: 4px;
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: rgba(255, 255, 255, 0.88);
+  color: #334155;
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.16);
+  pointer-events: none;
+}
+
+.sc-ad-spot-dismiss {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: none;
+  background: rgba(255, 255, 255, 0.9);
+  color: #1e293b;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.22);
+  z-index: 2;
+}
+
+.sc-ad-spot-dismiss:hover {
+  background: #ffffff;
+  color: #000000;
+  transform: scale(1.06);
+}
+
+.sc-ad-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  background: linear-gradient(135deg, #fef3c7, #fde68a);
+  color: #92400e;
+  border: 1px solid rgba(217, 119, 6, 0.28);
+  flex-shrink: 0;
+}
+
+@media (max-width: 639px) {
+  .sc-ad-spot {
+    max-width: 100%;
+    border-radius: 12px;
+  }
+
+  .sc-ad-spot-img {
+    max-height: 340px;
+  }
+
+  .sc-ad-spot-dismiss {
+    top: 6px;
+    right: 6px;
+    width: 22px;
+    height: 22px;
+  }
+
+  .sc-ad-micro-tag {
+    top: 6px;
+    left: 6px;
+  }
+}
+
+/* ── Media Carousel (Pure CSS Scroll-Snap, 60fps Mobile Swipe) ───────────── */
+.sc-ad-carousel {
+  position: relative;
+  width: 100%;
+  border-radius: 16px;
+  overflow: hidden;
+  background: #0f172a;
+}
+
+.sc-ad-carousel-track {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  scrollbar-width: none;
+  touch-action: pan-x pan-y;
+}
+
+.sc-ad-carousel-track::-webkit-scrollbar {
+  display: none;
+}
+
+.sc-ad-carousel-slide {
+  flex: 0 0 100%;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  max-height: 460px;
+  scroll-snap-align: start;
+  scroll-snap-stop: always;
+  position: relative;
+  background: #e2e8f0;
+  cursor: zoom-in;
+}
+
+.sc-ad-carousel-slide img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.sc-ad-carousel-counter {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  padding: 3px 10px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.72);
+  color: #fff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  backdrop-filter: blur(8px);
+}
+
+.sc-ad-carousel-arrow {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.65);
+  background: rgba(15, 23, 42, 0.56);
+  color: #fff;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  backdrop-filter: blur(6px);
+  z-index: 2;
+}
+
+.sc-ad-carousel-arrow.prev { left: 10px; }
+.sc-ad-carousel-arrow.next { right: 10px; }
+
+.sc-ad-carousel-dots {
+  position: absolute;
+  bottom: 10px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: flex;
+  gap: 5px;
+  padding: 4px 8px;
+  border-radius: 999px;
+  background: rgba(15, 23, 42, 0.42);
+  backdrop-filter: blur(6px);
+}
+
+.sc-ad-carousel-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  border: none;
+  padding: 0;
+  background: rgba(255, 255, 255, 0.55);
+  cursor: pointer;
+  transition: width 0.2s ease, background 0.2s ease;
+}
+
+.sc-ad-carousel-dot.active {
+  width: 16px;
+  background: #fff;
+}
+
+@media (max-width: 639px) {
+  .sc-ad-carousel-arrow {
+    display: none;
+  }
+}
+
+/* ── Media Feed Page & Cards ─────────────────────────────────────────────── */
+.sc-media-shell {
+  max-width: 1060px;
+  margin: 0 auto;
+  display: grid;
+  grid-template-columns: minmax(0, 620px) minmax(260px, 320px);
+  gap: 24px;
+  justify-content: center;
+  align-items: start;
+  padding: 4px 4px 88px;
+}
+
+.sc-media-side {
+  position: sticky;
+  top: 84px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.sc-media-card {
+  border-radius: 24px;
+  padding: 16px;
+  background: rgba(255, 255, 255, 0.86);
+  border: 1px solid rgba(255, 255, 255, 0.94);
+  box-shadow: 0 14px 32px -18px rgba(11, 30, 79, 0.22);
+  backdrop-filter: blur(16px);
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  transition: box-shadow 0.3s ease, border-color 0.3s ease;
+}
+
+.sc-media-card.sc-media-card--highlight {
+  border: 2px solid #f59e0b;
+  box-shadow: 0 0 0 6px rgba(245, 158, 11, 0.18), 0 18px 36px -14px rgba(245, 158, 11, 0.35);
+}
+
+.sc-media-fab {
+  position: fixed;
+  right: 18px;
+  bottom: calc(var(--bottom-nav-height, 68px) + var(--safe-bottom, 0px) + 18px);
+  z-index: 940;
+  display: none;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 18px;
+  border-radius: 999px;
+  border: none;
+  font-weight: 800;
+  font-size: 0.85rem;
+  color: #fff;
+  background: linear-gradient(135deg, #1646d6, #2563eb);
+  box-shadow: 0 14px 28px -10px rgba(22, 70, 214, 0.65);
+  cursor: pointer;
+}
+
+@media (max-width: 960px) {
+  .sc-media-shell {
+    grid-template-columns: minmax(0, 1fr);
+    max-width: 640px;
+  }
+  .sc-media-side {
+    position: static;
+    order: -1;
+  }
+}
+
+.sc-media-filters {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sc-media-filters .filter-select {
+  width: 100%;
+  min-width: 0;
+  height: 42px;
+  padding: 8px 12px;
+  border-radius: 14px;
+}
+
+@media (max-width: 639px) {
+  .sc-media-shell {
+    gap: 14px;
+    padding-bottom: 120px;
+  }
+  .sc-media-side-desktop-only,
+  .sc-media-header-post-btn {
+    display: none !important;
+  }
+  .sc-media-card {
+    padding: 12px;
+    border-radius: 20px;
+  }
+  .sc-media-fab {
+    display: inline-flex;
+  }
+}

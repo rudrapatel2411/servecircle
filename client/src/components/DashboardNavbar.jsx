@@ -97,9 +97,17 @@ export const customerTopNavLinks = [
     end: false,
   },
   {
+    path: '/customer/media',
+    label: 'Media & Ads',
+    shortLabel: 'Media',
+    icon: <HiOutlineViewColumns />,
+    end: false,
+  },
+  {
     path: '/customer/emergency',
     label: 'Emergency 24/7',
     shortLabel: 'Emergency',
+    mobileLabel: 'SOS',
     icon: <HiOutlineBolt />,
     end: false,
     isEmergency: true,
@@ -125,7 +133,7 @@ export const CustomerBottomNav = () => {
           }}
         >
           <span className="sc-bottom-nav-icon">{link.icon}</span>
-          <span className="sc-bottom-nav-label">{link.shortLabel}</span>
+          <span className="sc-bottom-nav-label">{link.mobileLabel || link.shortLabel}</span>
         </NavLink>
       ))}
     </nav>

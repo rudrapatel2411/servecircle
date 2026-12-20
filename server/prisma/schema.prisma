@@ -293,6 +293,10 @@ model User {
   trainingTestsGraded       TrainingTestRecord[]       @relation("TestGrader")
   couponsCreated            Coupon[]                   @relation("CouponCreator")
   couponRedemptions         CouponRedemption[]         @relation("CustomerCouponRedemptions")
+  adsCreated                Advertisement[]            @relation("AdCreator")
+  adsReviewed               Advertisement[]            @relation("AdReviewer")
+  adSaves                   AdSave[]                   @relation("UserAdSaves")
+  adViews                   AdView[]                   @relation("UserAdViews")
 
   @@index([role, accountStatus])
   @@map("users")
@@ -1709,4 +1713,89 @@ model AiUsageLog {
   @@unique([userId, dateKey])
   @@index([dateKey])
   @@map("ai_usage_logs")
+}
+
+// ── Advertisement & Media Feed Module ─────────────────────────────────────
+
+enum AdPlacement {
+  MEDIA_ONLY
+  PLATFORM_AND_MEDIA
+}
+
+enum AdStatus {
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+  PAUSED
+  EXPIRED
+}
+
+model Advertisement {
+  id              String      @id @default(uuid())
+  adCode          String      @unique
+  creatorId       String
+  creatorRole     UserRole
+  title           String
+  description     String
+  category        String      @default("General")
+  city            String      @default("Bhavnagar")
+  targetAllCities Boolean     @default(false)
+  images          Json
+  ctaLabel        String?
+  ctaUrl          String?
+  placement       AdPlacement @default(MEDIA_ONLY)
+  durationDays    Int
+  pricePerDayInr  Int
+  discountPct     Int         @default(0)
+  totalAmountInr  Int
+  paymentStatus   String      @default("PAID_DEMO")
+  status          AdStatus    @default(PENDING_APPROVAL)
+  rejectionReason String?
+  reviewedById    String?
+  reviewedAt      DateTime?
+  startsAt        DateTime?
+  expiresAt       DateTime?
+  viewsCount      Int         @default(0)
+  clicksCount     Int         @default(0)
+  savesCount      Int         @default(0)
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+
+  creator    User     @relation("AdCreator", fields: [creatorId], references: [id], onDelete: Cascade)
+  reviewedBy User?    @relation("AdReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+  saves      AdSave[]
+  views      AdView[]
+
+  @@index([status, placement, expiresAt, city])
+  @@index([status, expiresAt, createdAt])
+  @@index([creatorId, createdAt])
+  @@map("advertisements")
+}
+
+model AdSave {
+  id        String   @id @default(uuid())
+  adId      String
+  userId    String
+  createdAt DateTime @default(now())
+
+  ad   Advertisement @relation(fields: [adId], references: [id], onDelete: Cascade)
+  user User          @relation("UserAdSaves", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([adId, userId])
+  @@index([userId, createdAt])
+  @@map("ad_saves")
+}
+
+model AdView {
+  id        String   @id @default(uuid())
+  adId      String
+  userId    String
+  createdAt DateTime @default(now())
+
+  ad   Advertisement @relation(fields: [adId], references: [id], onDelete: Cascade)
+  user User          @relation("UserAdViews", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([adId, userId])
+  @@index([adId])
+  @@map("ad_views")
 }

@@ -1,6 +1,7 @@
 import { Suspense, lazy } from 'react';
-import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import i18next from 'i18next';
+import { getSession } from './utils/authSession';
 
 // Global override for Number formatting to support localized digits
 const originalToLocaleString = Number.prototype.toLocaleString;
@@ -124,6 +125,38 @@ const B2BClientInvoices = lazy(() => import('./pages/b2b/B2BClientInvoices'));
 const B2BClientHistory = lazy(() => import('./pages/b2b/B2BClientHistory'));
 const B2BClientSupport = lazy(() => import('./pages/b2b/B2BClientSupport'));
 
+/* Shared Advertisement & Media Feed Module */
+const MediaFeedPage = lazy(() => import('./pages/shared/MediaFeedPage'));
+const AdminAds = lazy(() => import('./pages/admin/AdminAds'));
+
+function MediaSmartRedirect() {
+  const location = useLocation();
+  const role = String(getSession()?.user?.role || '').toLowerCase();
+  const target =
+    role === 'worker'
+      ? '/worker/media'
+      : role === 'admin'
+      ? '/admin/ads'
+      : role === 'manager'
+      ? '/manager/ads'
+      : '/customer/media';
+  return <Navigate to={`${target}${location.search || ''}`} replace />;
+}
+
+/* Shared Stylesheets — loaded statically BEFORE responsive.css so cascade order
+   stays deterministic across React.lazy() JS chunks in both dev & production
+   (eliminates raw unstyled HTML flashes and missing cross-file styles). */
+import './pages/LandingPage.css';
+import './pages/auth/AuthPages.css';
+import './pages/Dashboard.css';
+import './pages/customer/CustomerPages.css';
+import './pages/customer/PaymentCheckout.css';
+import './components/InvoiceReceipt.css';
+import './pages/worker/WorkerPages.css';
+import './styles/TrainingAcademy.css';
+import './pages/admin/AdminPages.css';
+import './pages/b2b/B2BPages.css';
+import './components/ads/PlatformAdSpotlight.css';
 import './styles/responsive.css';
 
 function App() {
@@ -185,6 +218,7 @@ function App() {
           <Route path="wallet" element={<CustomerWallet />} />
           <Route path="subscriptions" element={<CustomerSubscriptions />} />
           <Route path="reviews" element={<CustomerReviews />} />
+          <Route path="media" element={<MediaFeedPage />} />
           <Route path="homefixr" element={<HomeFixrWarranty />} />
           <Route path="video-consultation" element={<VideoConsultation />} />
           <Route path="group-booking" element={<GroupBooking />} />
@@ -221,6 +255,7 @@ function App() {
           <Route path="schedule" element={<WorkerSchedule />} />
           <Route path="earnings" element={<WorkerEarnings />} />
           <Route path="training" element={<WorkerTraining />} />
+          <Route path="media" element={<MediaFeedPage />} />
           <Route path="profile" element={<WorkerProfile />} />
           <Route path="become-a-pro" element={<BecomeAProHub />} />
         </Route>
@@ -230,6 +265,7 @@ function App() {
           <Route path="bookings" element={<AdminBookings />} />
           <Route path="activity" element={<ManagerActivity mode="admin" />} />
           <Route path="emergency" element={<ManagerEmergency mode="admin" />} />
+          <Route path="ads" element={<AdminAds />} />
           <Route path="managers" element={<AdminManagers />} />
           <Route path="analytics" element={<AdminAnalytics />} />
           <Route path="coupons" element={<AdminCoupons />} />
@@ -245,6 +281,7 @@ function App() {
           <Route path="workers" element={<ManagerAssessments />} />
           <Route path="training" element={<ManagerTraining />} />
           <Route path="emergency" element={<ManagerEmergency />} />
+          <Route path="ads" element={<AdminAds isManagerMode />} />
           <Route path="complaints" element={<AdminComplaints mode="manager" />} />
           <Route path="coupons" element={<AdminCoupons mode="manager" />} />
           <Route path="notifications" element={<ManagerNotifications />} />
@@ -267,6 +304,9 @@ function App() {
           <Route path="history" element={<B2BClientHistory />} />
           <Route path="support" element={<B2BClientSupport />} />
         </Route>
+
+        {/* Shared Media Deep-Link Redirect */}
+        <Route path="/media" element={<MediaSmartRedirect />} />
 
         {/* Public QR Code Verification & Platform Policies Routes */}
         <Route path="/verify-worker" element={<SecureWorkerVerification />} />

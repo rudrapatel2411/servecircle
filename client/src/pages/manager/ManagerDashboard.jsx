@@ -11,6 +11,7 @@ import {
 } from 'react-icons/hi2';
 import { requestApi } from '../../utils/authSession.js';
 import { subscribeRealtimeEvent } from '../../utils/realtimeClient.js';
+import '../Dashboard.css';
 import '../admin/AdminPages.css';
 
 export default function ManagerDashboard() {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { Navigate, Outlet, useLocation } from 'react-router-dom';
 import Sidebar from './Sidebar';
 import DashboardNavbar, { CustomerBottomNav, PanelBottomNav, isGeneralServicesPath } from './DashboardNavbar';
@@ -6,6 +6,7 @@ import WorkerFastPopupOverlay from './WorkerFastPopupOverlay';
 import GlobalServiceSearch from './GlobalServiceSearch';
 import AiChatbotModal from './AiChatbotModal';
 import ErrorBoundary from './ErrorBoundary';
+import LoadingScreen from './LoadingScreen';
 import { getSession, roleHome } from '../utils/authSession.js';
 import './DashboardLayout.css';
 
@@ -119,9 +120,11 @@ const DashboardLayout = ({ panel }) => {
             {/* Global Search overlays if on General Services pages */}
             {isGeneralServicesRoute && <GlobalServiceSearch />}
             <ErrorBoundary inline>
-              <div key={location.pathname} className="page-transition-wrapper">
-                <Outlet />
-              </div>
+              <Suspense fallback={<LoadingScreen message="Loading page…" />}>
+                <div key={location.pathname} className="page-transition-wrapper">
+                  <Outlet />
+                </div>
+              </Suspense>
             </ErrorBoundary>
           </main>
         </div>

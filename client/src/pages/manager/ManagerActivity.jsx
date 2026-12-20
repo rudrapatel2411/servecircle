@@ -12,6 +12,7 @@ import {
   HiOutlineWrenchScrewdriver,
 } from 'react-icons/hi2';
 import { requestApi } from '../../utils/authSession';
+import '../Dashboard.css';
 import '../admin/AdminPages.css';
 
 const TIER_COLORS = {

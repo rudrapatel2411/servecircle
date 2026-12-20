@@ -22,6 +22,7 @@ import { getLocalizedServiceName } from '../../utils/serviceSearch';
 import { getServiceImage } from '../../utils/serviceImages';
 import { subscribeRealtimeEvent } from '../../utils/realtimeClient';
 import { GlassCard, IconTile, SkeletonCardGrid, StatusPill } from '../../components/ui';
+import PlatformAdSpotlight from '../../components/ads/PlatformAdSpotlight';
 import '../Dashboard.css';
 import './CustomerPages.css';
 
@@ -608,6 +609,7 @@ const CustomerDashboard = () => {
         ) : (
           <>
             <div className="sc-cat-grid">
+              <PlatformAdSpotlight variant="tile" />
               {pagedCategories.map((cat) => {
                 const isSelected = selectedCategorySlug === cat.slug;
                 return (

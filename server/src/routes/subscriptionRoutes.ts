@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { BookingMode, SubscriptionTier, UserRole, WorkerLevel } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
+import { TtlCache } from '../lib/ttlCache.js';
 import { asyncHandler } from '../lib/errors.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import {
@@ -12,6 +13,7 @@ import {
 } from '../services/subscriptionService.js';
 
 export const subscriptionRouter = Router();
+const plansCache = new TtlCache<any[]>(4);
 
 subscriptionRouter.use(requireAuth);
 
@@ -21,10 +23,12 @@ subscriptionRouter.get(
   asyncHandler(async (req, res) => {
     const [active, plans] = await Promise.all([
       getActiveCustomerSubscription(req.auth!.userId),
-      prisma.subscriptionPlan.findMany({
-        where: { isActive: true },
-        orderBy: { monthlyPriceInr: 'asc' },
-      }),
+      plansCache.getOrSet('active_plans', 5 * 60_000, () =>
+        prisma.subscriptionPlan.findMany({
+          where: { isActive: true },
+          orderBy: { monthlyPriceInr: 'asc' },
+        })
+      ),
     ]);
 
     res.json({
