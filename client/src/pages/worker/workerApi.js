@@ -64,9 +64,17 @@ export const updateWorkerProfile = async (token, updates) => {
   return data.profile;
 };
 
+let workerCatalogCache = { value: null, expiresAt: 0 };
+let workerJobsInFlight = null;
+
 export const fetchServiceCatalog = async () => {
+  if (workerCatalogCache.value && workerCatalogCache.expiresAt > Date.now()) {
+    return workerCatalogCache.value;
+  }
   const data = await requestApi('/api/catalog/categories');
-  return data.categories || [];
+  const cats = data.categories || [];
+  workerCatalogCache = { value: cats, expiresAt: Date.now() + 5 * 60_000 };
+  return cats;
 };
 
 export const applyForSkills = async (token, payload) =>
@@ -119,8 +127,13 @@ export const fetchWorkerJobs = async (token) => {
   return data.jobs || [];
 };
 
-export const fetchWorkerJobsBundle = async (token) =>
-  requestApi('/api/worker/jobs', { token });
+export const fetchWorkerJobsBundle = async (token) => {
+  if (workerJobsInFlight) return workerJobsInFlight;
+  workerJobsInFlight = requestApi('/api/worker/jobs', { token }).finally(() => {
+    workerJobsInFlight = null;
+  });
+  return workerJobsInFlight;
+};
 
 export const fetchWorkerSchedule = async (token) =>
   requestApi('/api/worker/schedule', { token });
@@ -222,6 +235,13 @@ export const submitQuoteRevision = async (token, bookingId, payload) =>
     body: payload,
   });
 
+export const startQuoteFirstJob = async (token, bookingId, payload = {}) =>
+  requestApi(`/api/worker/bookings/${bookingId}/quote-start`, {
+    method: 'POST',
+    token,
+    body: payload,
+  });
+
 export const fetchQuoteRevisions = async () => [];
 export const decideQuoteRevision = async () => ({ ok: true });
 
@@ -243,7 +263,18 @@ export const savePayoutAccount = async (token, accountData) =>
     body: accountData,
   });
 
-export const requestWithdrawal = async () => ({ ok: true });
+export const requestWithdrawal = async (token, payload) =>
+  requestApi('/api/worker/withdrawals', {
+    method: 'POST',
+    token,
+    body: payload,
+  });
+
+export const fetchWorkerWithdrawals = async (token) => {
+  const data = await requestApi('/api/worker/withdrawals', { token });
+  return data.withdrawals || [];
+};
+
 export const fetchWorkerLedger = async (token) => requestApi('/api/worker/earnings', { token });
 export const triggerWorkerSos = async () => ({ ok: true });
 

@@ -6,11 +6,56 @@ import { TtlCache } from '../lib/ttlCache.js';
 import { asyncHandler, AppError } from '../lib/errors.js';
 import { env } from '../config/env.js';
 import { getValidatedAuthSession } from '../middleware/auth.js';
-import { evaluateServiceEligibility } from '../services/subscriptionService.js';
+import {
+  decoratePlanWithCyclePricing,
+  evaluateServiceEligibility,
+} from '../services/subscriptionService.js';
 
 export const catalogRouter = Router();
-const catalogCache = new TtlCache<unknown>(100);
+const catalogCache = new TtlCache<unknown>(300);
 const CATALOG_TTL_MS = 5 * 60_000;
+
+export function invalidateCatalogRouteCache() {
+  catalogCache.clear();
+}
+
+export async function prewarmCatalogCaches() {
+  try {
+    await Promise.all([
+      catalogCache.getOrSet('categories', CATALOG_TTL_MS, () =>
+        prisma.serviceCategory.findMany({
+          where: { isActive: true },
+          orderBy: { sortOrder: 'asc' },
+          include: {
+            skills: {
+              where: { isActive: true },
+              orderBy: { name: 'asc' },
+            },
+          },
+        })
+      ),
+      catalogCache.getOrSet('plans_v2', CATALOG_TTL_MS, async () => {
+        const rows = await prisma.subscriptionPlan.findMany({
+          where: { isActive: true },
+          orderBy: { monthlyPriceInr: 'asc' },
+        });
+        return rows.map(decoratePlanWithCyclePricing);
+      }),
+      catalogCache.getOrSet('services:all', CATALOG_TTL_MS, () =>
+        prisma.serviceCatalogItem.findMany({
+          where: { isActive: true },
+          include: {
+            category: { select: { id: true, slug: true, name: true } },
+            requiredSkill: { select: { id: true, slug: true, name: true } },
+          },
+          orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }],
+        })
+      ),
+    ]);
+  } catch (err) {
+    console.warn('[CachePrewarm] Skipped non-fatal error:', err instanceof Error ? err.message : err);
+  }
+}
 
 async function getOptionalUserId(reqHeader?: string): Promise<string | null> {
   if (!reqHeader || !reqHeader.startsWith('Bearer ')) return null;
@@ -40,6 +85,7 @@ catalogRouter.get(
         },
       })
     );
+    res.set('Cache-Control', 'public, max-age=120');
     res.json({ categories });
   })
 );
@@ -60,12 +106,14 @@ catalogRouter.get(
 catalogRouter.get(
   '/plans',
   asyncHandler(async (_req, res) => {
-    const plans = await catalogCache.getOrSet('plans', CATALOG_TTL_MS, () =>
-      prisma.subscriptionPlan.findMany({
+    const plans = await catalogCache.getOrSet('plans_v2', CATALOG_TTL_MS, async () => {
+      const rows = await prisma.subscriptionPlan.findMany({
         where: { isActive: true },
         orderBy: { monthlyPriceInr: 'asc' },
-      })
-    );
+      });
+      return rows.map(decoratePlanWithCyclePricing);
+    });
+    res.set('Cache-Control', 'public, max-age=120');
     res.json({ plans, isDemoMode: true });
   })
 );
@@ -103,6 +151,9 @@ catalogRouter.get(
       ? await loadServices()
       : await catalogCache.getOrSet(`services:${categorySlug || 'all'}`, CATALOG_TTL_MS, loadServices);
 
+    if (!search) {
+      res.set('Cache-Control', 'public, max-age=120');
+    }
     res.json({ services, count: services.length });
   })
 );
@@ -111,19 +162,24 @@ catalogRouter.get(
   '/services/:slugOrId',
   asyncHandler(async (req, res) => {
     const slugOrId = String(req.params.slugOrId);
-    const service = await prisma.serviceCatalogItem.findFirst({
-      where: {
-        isActive: true,
-        OR: [{ slug: slugOrId }, { id: slugOrId }],
-      },
-      include: {
-        category: true,
-        requiredSkill: true,
-        planEntitlements: {
-          include: { plan: { select: { code: true, name: true } } },
-        },
-      },
-    });
+    const service = await catalogCache.getOrSet(
+      `service_detail:${slugOrId}`,
+      CATALOG_TTL_MS,
+      () =>
+        prisma.serviceCatalogItem.findFirst({
+          where: {
+            isActive: true,
+            OR: [{ slug: slugOrId }, { id: slugOrId }],
+          },
+          include: {
+            category: true,
+            requiredSkill: true,
+            planEntitlements: {
+              include: { plan: { select: { code: true, name: true } } },
+            },
+          },
+        })
+    );
 
     if (!service) {
       throw new AppError(404, 'Service not found', 'SERVICE_NOT_FOUND');

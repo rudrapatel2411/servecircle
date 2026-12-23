@@ -1,302 +1,419 @@
-import { useState, useEffect } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useTranslation } from 'react-i18next';
-import { 
- HiOutlineHeart, 
- HiOutlineCamera, 
- HiOutlineCheckCircle, 
- HiOutlineArrowRight,
- HiOutlineInformationCircle
+import {
+  HiOutlineArrowLeft,
+  HiOutlineArrowRight,
+  HiOutlineCheckCircle,
+  HiOutlineDocumentArrowUp,
+  HiOutlineShieldCheck,
 } from 'react-icons/hi2';
+import {
+  fetchPetDocuments,
+  fetchPetProfiles,
+  formatBytes,
+  preparePetFileForUpload,
+  savePendingPetFlow,
+  uploadPetDocument,
+} from '../../utils/petApi';
 import '../Dashboard.css';
 import './CustomerPages.css';
 
+const TRANSPORT_MODES = [
+  { id: 'shared', title: 'Shared Pet AC Carrier', desc: 'Travels with up to 3 other pets. Economical & climate-controlled.', price: 1499 },
+  { id: 'private', title: 'Private VIP AC Cab', desc: 'Dedicated car only for your pet with certified pet handler.', price: 4999 },
+  { id: 'air', title: 'Domestic Air Cargo Assistance', desc: 'Fastest transit coordination. Requires IATA crate & fit-to-travel cert.', price: 8999 },
+];
+
 const PetRelocationDemo = () => {
- const { t } = useTranslation();
- const navigate = useNavigate();
- const [step, setStep] = useState(1);
- const [loading, setLoading] = useState(false);
+  const navigate = useNavigate();
+  const [step, setStep] = useState(1);
+  const [loading, setLoading] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
 
- // Form State
- const [petData, setPetData] = useState({
- type: 'Dog',
- name: '',
- breed: '',
- hasVaccination: false
- });
- const [transportMode, setTransportMode] = useState('');
- 
- // Tracking State
- const [trackingProgress, setTrackingProgress] = useState(0);
- const [errorMsg, setErrorMsg] = useState('');
+  const [profiles, setProfiles] = useState([]);
+  const [selectedPetId, setSelectedPetId] = useState('');
+  const [petData, setPetData] = useState({
+    type: 'Dog',
+    name: '',
+    breed: '',
+    notes: '',
+  });
 
- const handleNext = () => {
- setErrorMsg('');
- if (step === 1) {
- if (!petData.name || !petData.breed || !petData.hasVaccination) {
- setErrorMsg("Please fill pet's name, breed, and click 'Upload' for vaccination.");
- return;
- }
- }
- if (step === 2 && !transportMode) {
- setErrorMsg("Please select a transport mode.");
- return;
- }
+  const [vaultDocs, setVaultDocs] = useState([]);
+  const [selectedDocIds, setSelectedDocIds] = useState([]);
+  const [uploadingCert, setUploadingCert] = useState(false);
+  const [transportMode, setTransportMode] = useState('private');
 
- setLoading(true);
- setTimeout(() => {
- setLoading(false);
- setStep(step + 1);
- }, 1000);
- };
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      try {
+        const [profs, docs] = await Promise.all([
+          fetchPetProfiles().catch(() => []),
+          fetchPetDocuments().catch(() => []),
+        ]);
+        if (!active) return;
+        setProfiles(profs);
+        setVaultDocs(docs);
+        if (profs[0]) {
+          setSelectedPetId(profs[0].id);
+          setPetData((prev) => ({
+            ...prev,
+            type: profs[0].petType || 'Dog',
+            name: profs[0].name || '',
+            breed: profs[0].breed || '',
+          }));
+        }
+        setSelectedDocIds(docs.map((d) => d.id));
+      } catch {
+        // leave empty cleanly
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, []);
 
- useEffect(() => {
- if (step === 3) {
- const interval = setInterval(() => {
- setTrackingProgress(p => {
- if (p >= 100) {
- clearInterval(interval);
- setTimeout(() => navigate('/customer/review/DEMO-PET-123?service=Pet%20Relocation&price=4999'), 2000);
- return 100;
- }
- return p + 10;
- });
- }, 1000);
- return () => clearInterval(interval);
- }
- }, [step, navigate]);
+  const handleCertUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setErrorMsg('');
+    setUploadingCert(true);
+    try {
+      const prepared = await preparePetFileForUpload(file);
+      const doc = await uploadPetDocument({
+        petProfileId: selectedPetId || null,
+        title: `Vaccination / Travel Cert (${file.name.replace(/\.[^.]+$/, '').slice(0, 40)})`,
+        docType: 'FITNESS_CERTIFICATE',
+        fileDataUrl: prepared.fileDataUrl,
+        fileName: prepared.fileName,
+      });
+      setVaultDocs((prev) => [doc, ...prev]);
+      setSelectedDocIds((prev) => Array.from(new Set([doc.id, ...prev])));
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not upload certificate.');
+    } finally {
+      setUploadingCert(false);
+    }
+  };
 
- return (
- <div className="page-content" style={{ minHeight: '92vh', paddingBottom: '150px' }}>
- 
- {/* Header */}
- <div style={{ background: 'linear-gradient(135deg, var(--accent-violet-tint) 0%, var(--accent-violet-tint) 100%)', padding: '40px 24px', borderRadius: '0 0 24px 24px', marginBottom: '24px', borderBottom: '1px solid var(--accent-violet-tint)' }}>
- <div style={{ maxWidth: '800px', margin: '0 auto', textAlign: 'center' }}>
- <h1 style={{ fontSize: '2rem', fontWeight: 900, color: 'var(--accent-violet-text)', marginBottom: '8px' }}>
- Premium Pet Relocation
- </h1>
- <p style={{ color: 'var(--accent-violet-text)', fontSize: '0.95rem', fontWeight: 600 }}>Safe, Comfortable, and Live Monitored Travel for your Furry Friend.</p>
- </div>
- </div>
+  const toggleDoc = (id) => {
+    setSelectedDocIds((prev) =>
+      prev.includes(id) ? prev.filter((d) => d !== id) : [...prev, id]
+    );
+  };
 
- <div style={{ maxWidth: '800px', margin: '0 auto', padding: '0 16px' }}>
- 
- {/* Progress Bar */}
- {step < 3 && (
- <div style={{ display: 'flex', gap: '8px', marginBottom: '32px' }}>
- {[1, 2].map(s => (
- <div key={s} style={{ flex: 1, height: '6px', borderRadius: '3px', background: s <= step ? 'var(--accent-violet-text)' : 'var(--gray-200)', transition: 'all 0.3s' }} />
- ))}
- </div>
- )}
+  const handleNext = () => {
+    setErrorMsg('');
+    if (step === 1) {
+      if (!petData.name.trim() || !petData.breed.trim()) {
+        setErrorMsg("Please enter your pet's name and breed.");
+        return;
+      }
+      if (selectedDocIds.length === 0) {
+        setErrorMsg('Please upload or select at least one vaccination / fit-to-travel certificate.');
+        return;
+      }
+      setStep(2);
+      return;
+    }
 
- {/* STEP 1: Pet Profile */}
- {step === 1 && (
- <div className="card animate-fade-in-up" style={{ padding: '32px' }}>
- <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
- <div style={{ width: '48px', height: '48px', background: 'var(--accent-violet-tint)', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.5rem', color: 'var(--accent-violet-text)' }}>
- 
- </div>
- <div>
- <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--navy-900)', margin: '0 0 4px 0' }}>Pet Details & Health</h2>
- <p style={{ fontSize: '0.85rem', color: 'var(--gray-500)', margin: 0 }}>Tell us about your pet so we can ensure the best care.</p>
- </div>
- </div>
+    const modeObj = TRANSPORT_MODES.find((m) => m.id === transportMode);
+    if (!modeObj) {
+      setErrorMsg('Please select a transport mode.');
+      return;
+    }
 
- <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '24px' }}>
- <button
- type="button"
- className={`chip gl ${petData.type === 'Dog' ? 'active' : ''}`}
- onClick={() => setPetData({...petData, type: 'Dog'})}
- style={{ padding: '16px', fontSize: '1.1rem', fontWeight: 700, justifyContent: 'center' }}
- >
- Dog
- </button>
- <button
- type="button"
- className={`chip gl ${petData.type === 'Cat' ? 'active' : ''}`}
- onClick={() => setPetData({...petData, type: 'Cat'})}
- style={{ padding: '16px', fontSize: '1.1rem', fontWeight: 700, justifyContent: 'center' }}
- >
- Cat
- </button>
- </div>
+    setLoading(true);
+    savePendingPetFlow({
+      flowType: 'relocation',
+      serviceId: 'pet-sitting',
+      flowLabel: `Pet Relocation: ${modeObj.title}`,
+      calculatedSubtotal: modeObj.price,
+      petProfileId: selectedPetId || null,
+      petName: petData.name.trim(),
+      petType: petData.type,
+      petBreed: petData.breed.trim(),
+      documentIds: selectedDocIds,
+      petFlowDetails: {
+        transportMode: modeObj.title,
+        travelNotes: petData.notes.trim() || 'Standard climate-controlled care',
+      },
+      problemSummary: `Pet relocation (${modeObj.title}) for ${petData.name.trim()} (${petData.breed.trim()}).`,
+    });
 
- <div className="input-group" style={{ marginBottom: '16px' }}>
- <label>Pet's Name</label>
- <input
- type="text"
- className="input-field"
- placeholder="e.g. Max"
- value={petData.name}
- onChange={e => setPetData({...petData, name: e.target.value})}
- />
- </div>
+    const qs = new URLSearchParams({
+      serviceId: 'pet-sitting',
+      category: 'pet-services',
+      type: 'relocation',
+      price: String(modeObj.price),
+      petName: petData.name.trim(),
+      petType: petData.type,
+      petBreed: petData.breed.trim(),
+    });
+    if (selectedPetId) qs.set('petId', selectedPetId);
+    navigate(`/customer/book?${qs.toString()}`);
+  };
 
- <div className="input-group" style={{ marginBottom: '24px' }}>
- <label>Breed</label>
- <input
- type="text"
- className="input-field"
- placeholder="e.g. Golden Retriever"
- value={petData.breed}
- onChange={e => setPetData({...petData, breed: e.target.value})}
- />
- </div>
+  return (
+    <div className="page-content" style={{ minHeight: '92vh', paddingBottom: '120px' }}>
+      <div style={{ maxWidth: '820px', margin: '0 auto', padding: '0 16px' }}>
+        <button
+          type="button"
+          onClick={() => navigate('/customer/pet-services')}
+          className="sb gl sm sz-s"
+          style={{ marginBottom: '18px' }}
+        >
+          <HiOutlineArrowLeft /> Back to Pet Hub
+        </button>
 
- <div className="sk" style={{ borderRadius: '16px', padding: '20px', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px', flexWrap: 'wrap' }}>
- <div>
- <h4 style={{ color: 'var(--ink)', fontWeight: 700, margin: '0 0 4px 0' }}>Vaccination Certificate</h4>
- <p style={{ color: 'var(--sub)', fontSize: '0.8rem', margin: 0 }}>Required for travel safety.</p>
- </div>
- <button
- type="button"
- className={petData.hasVaccination ? 'pb sz-s' : 'sb gl sm sz-s'}
- onClick={() => setPetData({...petData, hasVaccination: true})}
- >
- {petData.hasVaccination ? <><HiOutlineCheckCircle /> Uploaded</> : <><HiOutlineCamera /> Upload</>}
- </button>
- </div>
- </div>
- )}
+        <div
+          style={{
+            background: 'linear-gradient(135deg, #7c3aed 0%, #5b21b6 100%)',
+            color: '#fff',
+            padding: '28px 24px',
+            borderRadius: '22px',
+            marginBottom: '24px',
+          }}
+        >
+          <h1 style={{ fontSize: '1.7rem', fontWeight: 900, margin: '0 0 6px' }}>
+            Safe Pet Relocation
+          </h1>
+          <p style={{ margin: 0, fontSize: '0.92rem', opacity: 0.92 }}>
+            Upload real vaccination/fitness certificates & proceed directly to verified live booking with GPS tracking.
+          </p>
+        </div>
 
- {/* STEP 2: Transport Mode */}
- {step === 2 && (
- <div className="card animate-fade-in-up" style={{ padding: '32px' }}>
- <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '24px' }}>
- <div style={{ width: '48px', height: '48px', background: 'var(--accent-violet-tint)', borderRadius: '12px', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.5rem', color: 'var(--accent-violet-text)' }}>
- 
- </div>
- <div>
- <h2 style={{ fontSize: '1.25rem', fontWeight: 800, color: 'var(--navy-900)', margin: '0 0 4px 0' }}>Choose Transport Mode</h2>
- <p style={{ fontSize: '0.85rem', color: 'var(--gray-500)', margin: 0 }}>Select how {petData.name} will travel.</p>
- </div>
- </div>
+        <div style={{ display: 'flex', gap: '8px', marginBottom: '24px' }}>
+          {[1, 2].map((s) => (
+            <div
+              key={s}
+              style={{
+                flex: 1,
+                height: '6px',
+                borderRadius: '999px',
+                background: s <= step ? '#7c3aed' : 'var(--gray-200)',
+              }}
+            />
+          ))}
+        </div>
 
- <div style={{ display: 'flex', flexDirection: 'column', gap: '16px' }}>
- {[
- { id: 'shared', title: 'Shared Pet AC Carrier', desc: 'Travels with up to 3 other pets. Economical.', price: 1499, icon: '' },
- { id: 'private', title: 'Private VIP AC Cab', desc: 'Dedicated car only for your pet. Premium care.', price: 4999, icon: '' },
- { id: 'air', title: 'Domestic Air Cargo', desc: 'Fastest transit. Requires standard IATA crate.', price: 8999, icon: '' }
- ].map(mode => (
- <div 
- key={mode.id}
- onClick={() => setTransportMode(mode.id)}
- style={{
- border: `2px solid ${transportMode === mode.id ? 'var(--accent-violet-text)' : 'var(--gray-200)'}`,
- background: transportMode === mode.id ? 'var(--accent-violet-tint)' : 'white',
- borderRadius: '12px', padding: '20px', cursor: 'pointer', transition: 'all 0.2s',
- display: 'flex', alignItems: 'center', gap: '16px'
- }}
- >
- <div style={{ fontSize: '2rem' }}>{mode.icon}</div>
- <div style={{ flex: 1 }}>
- <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '4px' }}>
- <h4 style={{ fontWeight: 800, color: 'var(--navy-900)', margin: 0 }}>{mode.title}</h4>
- <span style={{ fontWeight: 900, color: 'var(--accent-violet-text)' }}>₹{mode.price}</span>
- </div>
- <p style={{ fontSize: '0.8rem', color: 'var(--gray-600)', margin: 0 }}>{mode.desc}</p>
- </div>
- </div>
- ))}
- </div>
- </div>
- )}
+        {errorMsg && (
+          <div style={{ background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', padding: '12px 16px', borderRadius: '12px', marginBottom: '16px', fontWeight: 700, fontSize: '0.86rem' }}>
+            {errorMsg}
+          </div>
+        )}
 
- {/* STEP 3: Tracking Dashboard */}
- {step === 3 && (
- <div className="card animate-fade-in-up" style={{ padding: '0', overflow: 'hidden' }}>
- <div style={{ background: 'var(--ink)', padding: '24px', color: 'white', textAlign: 'center' }}>
- <div style={{ display: 'inline-flex', alignItems: 'center', gap: '8px', background: 'rgba(255,255,255,0.1)', padding: '6px 12px', borderRadius: '20px', fontSize: '0.8rem', fontWeight: 700, marginBottom: '16px', color: 'var(--blue-hi)' }}>
- <span className="pulsing-dot" style={{ background: 'var(--blue-hi)' }}></span> Live GPS & Vitals Active
- </div>
- <h2 style={{ fontSize: '1.4rem', fontWeight: 800, margin: '0 0 4px 0' }}>{petData.name}'s Journey</h2>
- <p style={{ color: 'var(--ink-3)', fontSize: '0.85rem', margin: 0 }}>Mumbai → Pune (ETA: 2 Hours)</p>
- </div>
+        {step === 1 && (
+          <div className="glass" style={{ padding: '24px', borderRadius: '20px', display: 'flex', flexDirection: 'column', gap: '16px' }}>
+            <h2 style={{ fontSize: '1.2rem', fontWeight: 800, margin: 0 }}>
+              1. Pet Details & Vaccination Certificate
+            </h2>
 
- <div style={{ padding: '24px', background: 'var(--ink)', borderBottom: '1px solid var(--ink)' }}>
- {/* Simulated Pet Cam */}
- <div style={{ background: 'var(--ink)', borderRadius: '12px', height: '200px', display: 'flex', alignItems: 'center', justifyContent: 'center', position: 'relative', overflow: 'hidden', boxShadow: '0 10px 25px rgba(0,0,0,0.5)' }}>
- <div style={{ position: 'absolute', top: '12px', left: '12px', color: 'red', fontWeight: 800, fontSize: '0.75rem', display: 'flex', alignItems: 'center', gap: '4px' }}>
- <span className="pulsing-dot" style={{ background: 'red' }}></span> REC
- </div>
- <div style={{ position: 'absolute', bottom: '12px', right: '12px', color: '#fff', fontSize: '0.75rem', opacity: 0.7, fontFamily: 'monospace' }}>
- CAM-1 (BACK SEAT)
- </div>
- 
- {/* Fake camera feed static effect */}
- <div style={{ position: 'absolute', inset: 0, background: 'radial-gradient(circle, rgba(255,255,255,0.1) 0%, rgba(0,0,0,0.4) 100%)' }}></div>
- 
- <div style={{ textAlign: 'center', position: 'relative', zIndex: 1 }}>
- <div style={{ fontSize: '3rem', filter: 'brightness(0.8) sepia(0.2)' }}>{petData.type === 'Cat' ? '' : ''}</div>
- <div style={{ color: 'var(--glass-edge)', fontSize: '0.8rem', marginTop: '8px', letterSpacing: '2px' }}>{petData.name.toUpperCase()} IS SLEEPING...</div>
- </div>
- </div>
- </div>
+            {profiles.length > 0 && (
+              <div>
+                <label style={{ fontSize: '0.78rem', fontWeight: 700, display: 'block', marginBottom: '6px' }}>
+                  Select Saved Pet
+                </label>
+                <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+                  {profiles.map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      className={`chip gl sm ${selectedPetId === p.id ? 'active' : ''}`}
+                      onClick={() => {
+                        setSelectedPetId(p.id);
+                        setPetData((prev) => ({
+                          ...prev,
+                          type: p.petType || 'Dog',
+                          name: p.name || '',
+                          breed: p.breed || '',
+                        }));
+                      }}
+                    >
+                      {p.name} ({p.petType})
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
 
- <div style={{ padding: '24px', background: 'var(--glass)' }}>
- 
- <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '16px', marginBottom: '24px' }}>
- <div style={{ background: 'var(--status-success-tint)', padding: '16px', borderRadius: '12px', border: '1px solid var(--status-success-ring)' }}>
- <div style={{ fontSize: '0.75rem', color: 'var(--status-success-text)', fontWeight: 700, textTransform: 'uppercase', marginBottom: '4px' }}>Cab Temp</div>
- <div style={{ fontSize: '1.5rem', fontWeight: 900, color: 'var(--status-success-text)' }}>22°C <span style={{ fontSize: '0.8rem', color: 'var(--status-success-text)' }}> AC ON</span></div>
- </div>
- <div style={{ background: 'var(--status-warning-tint)', padding: '16px', borderRadius: '12px', border: '1px solid var(--status-warning-ring)' }}>
- <div style={{ fontSize: '0.75rem', color: 'var(--status-warning-text)', fontWeight: 700, textTransform: 'uppercase', marginBottom: '4px' }}>Last Fed/Walked</div>
- <div style={{ fontSize: '1.5rem', fontWeight: 900, color: 'var(--status-warning-text)' }}>1H <span style={{ fontSize: '0.8rem', color: 'var(--status-warning-text)' }}>ago</span></div>
- </div>
- </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(140px, 1fr))', gap: '10px' }}>
+              {['Dog', 'Cat', 'Rabbit', 'Bird'].map((kind) => (
+                <button
+                  key={kind}
+                  type="button"
+                  className={`chip gl ${petData.type === kind ? 'active' : ''}`}
+                  onClick={() => setPetData({ ...petData, type: kind })}
+                  style={{ padding: '10px', justifyContent: 'center', fontWeight: 700 }}
+                >
+                  {kind}
+                </button>
+              ))}
+            </div>
 
- <h4 style={{ fontSize: '0.9rem', fontWeight: 800, color: 'var(--navy-800)', marginBottom: '16px' }}>Journey Timeline</h4>
- 
- <div style={{ borderLeft: '2px solid var(--glass-edge)', marginLeft: '12px', paddingLeft: '24px', position: 'relative' }}>
- <div style={{ position: 'absolute', left: '-7px', top: '0', width: '12px', height: '12px', borderRadius: '50%', background: 'var(--blue)', border: '2px solid white' }}></div>
- <div style={{ marginBottom: '20px' }}>
- <h5 style={{ fontWeight: 800, color: 'var(--navy-900)', margin: '0 0 4px 0' }}>Pickup from Home</h5>
- <p style={{ fontSize: '0.8rem', color: 'var(--gray-500)', margin: 0 }}>9:00 AM - {petData.name} settled in the carrier.</p>
- </div>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))', gap: '12px' }}>
+              <div>
+                <label style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Pet Name *</label>
+                <input
+                  type="text"
+                  className="input-field"
+                  placeholder="e.g. Bruno"
+                  value={petData.name}
+                  onChange={(e) => setPetData({ ...petData, name: e.target.value })}
+                />
+              </div>
+              <div>
+                <label style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '4px' }}>Breed *</label>
+                <input
+                  type="text"
+                  className="input-field"
+                  placeholder="e.g. Beagle"
+                  value={petData.breed}
+                  onChange={(e) => setPetData({ ...petData, breed: e.target.value })}
+                />
+              </div>
+            </div>
 
- <div style={{ position: 'absolute', left: '-7px', top: '50%', width: '12px', height: '12px', borderRadius: '50%', background: trackingProgress > 30 ? 'var(--blue)' : 'var(--glass-edge)', border: '2px solid white', transition: 'all 0.5s' }}></div>
- <div style={{ marginBottom: '20px', opacity: trackingProgress > 30 ? 1 : 0.4, transition: 'all 0.5s' }}>
- <h5 style={{ fontWeight: 800, color: 'var(--navy-900)', margin: '0 0 4px 0' }}>Bio-Break & Water</h5>
- <p style={{ fontSize: '0.8rem', color: 'var(--gray-500)', margin: 0 }}>10:30 AM - Stopped at Lonavala bypass.</p>
- </div>
+            <div>
+              <label style={{ fontSize: '0.8rem', fontWeight: 700, display: 'block', marginBottom: '4px' }}>
+                Drop Destination & Travel Notes (optional)
+              </label>
+              <textarea
+                rows={2}
+                className="input-field"
+                placeholder="Drop city/area, crate size, anxiety or water break notes..."
+                value={petData.notes}
+                onChange={(e) => setPetData({ ...petData, notes: e.target.value })}
+              />
+            </div>
 
- <div style={{ position: 'absolute', left: '-7px', bottom: '0', width: '12px', height: '12px', borderRadius: '50%', background: trackingProgress > 80 ? 'var(--blue)' : 'var(--glass-edge)', border: '2px solid white', transition: 'all 0.5s' }}></div>
- <div style={{ opacity: trackingProgress > 80 ? 1 : 0.4, transition: 'all 0.5s' }}>
- <h5 style={{ fontWeight: 800, color: 'var(--navy-900)', margin: '0 0 4px 0' }}>Arrival</h5>
- <p style={{ fontSize: '0.8rem', color: 'var(--gray-500)', margin: 0 }}>Approaching destination.</p>
- </div>
- </div>
+            <div style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '14px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
+                <div>
+                  <div style={{ fontWeight: 800, fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                    <HiOutlineShieldCheck style={{ color: '#7c3aed' }} /> Vaccination / Fit-to-Travel Certificate *
+                  </div>
+                  <div style={{ fontSize: '0.76rem', color: '#64748b' }}>
+                    Uploaded certificates are saved to your Health Vault & shared with the assigned pet handler.
+                  </div>
+                </div>
+                <label
+                  className="sb gl sm sz-s"
+                  style={{ cursor: uploadingCert ? 'wait' : 'pointer', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
+                >
+                  <HiOutlineDocumentArrowUp size={16} />
+                  {uploadingCert ? 'Uploading...' : 'Upload PDF / Photo'}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                    disabled={uploadingCert}
+                    onChange={handleCertUpload}
+                    style={{ display: 'none' }}
+                  />
+                </label>
+              </div>
 
- </div>
- </div>
- )}
+              {vaultDocs.length > 0 && (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {vaultDocs.map((doc) => {
+                    const checked = selectedDocIds.includes(doc.id);
+                    return (
+                      <label
+                        key={doc.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          padding: '8px 10px',
+                          borderRadius: '8px',
+                          background: checked ? '#f5f3ff' : '#fff',
+                          border: `1px solid ${checked ? '#c4b5fd' : '#e2e8f0'}`,
+                          cursor: 'pointer',
+                          fontSize: '0.8rem',
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() => toggleDoc(doc.id)}
+                        />
+                        <span style={{ flex: 1 }}>
+                          <strong>{doc.title}</strong>
+                          {doc.fileSizeBytes ? ` · ${formatBytes(doc.fileSizeBytes)}` : ''}
+                        </span>
+                        {checked && <HiOutlineCheckCircle style={{ color: '#7c3aed' }} />}
+                      </label>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          </div>
+        )}
 
- </div>
+        {step === 2 && (
+          <div className="glass" style={{ padding: '24px', borderRadius: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+            <h2 style={{ fontSize: '1.2rem', fontWeight: 800, margin: 0 }}>
+              2. Choose Transport Mode for {petData.name}
+            </h2>
+            {TRANSPORT_MODES.map((mode) => {
+              const active = transportMode === mode.id;
+              return (
+                <div
+                  key={mode.id}
+                  onClick={() => setTransportMode(mode.id)}
+                  style={{
+                    border: `2px solid ${active ? '#7c3aed' : '#e2e8f0'}`,
+                    background: active ? '#f5f3ff' : '#fff',
+                    borderRadius: '14px',
+                    padding: '16px',
+                    cursor: 'pointer',
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: '12px',
+                  }}
+                >
+                  <div>
+                    <div style={{ fontWeight: 800, fontSize: '0.96rem', color: '#0f172a' }}>{mode.title}</div>
+                    <div style={{ fontSize: '0.8rem', color: '#64748b' }}>{mode.desc}</div>
+                  </div>
+                  <div style={{ fontWeight: 900, fontSize: '1.08rem', color: '#7c3aed', whiteSpace: 'nowrap' }}>
+                    ₹{mode.price}
+                  </div>
+                </div>
+              );
+            })}
+            <div style={{ fontSize: '0.8rem', color: '#475569', background: '#f8fafc', padding: '10px 12px', borderRadius: '10px' }}>
+              Next step opens the live booking screen to confirm your exact pickup address on the map & dispatch a verified pet handler.
+            </div>
+          </div>
+        )}
 
- {/* Footer Navigation */}
- {step < 3 && (
- <div className="sc-flow-footer">
- <div style={{ maxWidth: '800px', width: '100%', display: 'flex', justifyContent: 'space-between' }}>
- <button className="btn" onClick={() => step === 1 ? navigate(-1) : setStep(1)} style={{ padding: '12px 24px', fontWeight: 800, color: 'var(--gray-600)' }}>
- Back
- </button>
- <button className="btn btn-primary" onClick={handleNext} disabled={loading} style={{ padding: '12px 32px', fontWeight: 800, background: 'var(--accent-violet-text)', borderColor: 'var(--accent-violet-text)', display: 'flex', alignItems: 'center', gap: '8px' }}>
- {loading ? 'Processing...' : (step === 2 ? `Pay & Confirm Booking` : `Next`)} 
- {!loading && <HiOutlineArrowRight />}
- </button>
- </div>
- {errorMsg && (
- <div style={{ color: 'var(--danger-500)', fontSize: '0.85rem', fontWeight: 700, textAlign: 'right', width: '100%', maxWidth: '800px', marginTop: '8px' }}>
- {errorMsg}
- </div>
- )}
- </div>
- )}
-
- </div>
- );
+        <div style={{ display: 'flex', justifyContent: 'space-between', marginTop: '20px', gap: '12px' }}>
+          <button
+            type="button"
+            className="sb gl sm sz-s"
+            onClick={() => (step === 1 ? navigate('/customer/pet-services') : setStep(1))}
+          >
+            Back
+          </button>
+          <button
+            type="button"
+            className="pb sz-s"
+            disabled={loading || uploadingCert}
+            onClick={handleNext}
+            style={{ display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+          >
+            {loading ? 'Opening Booking...' : step === 2 ? 'Continue to Live Booking' : 'Next'}
+            {!loading && <HiOutlineArrowRight />}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
 };
 
 export default PetRelocationDemo;

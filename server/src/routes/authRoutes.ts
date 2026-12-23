@@ -6,6 +6,7 @@ import rateLimit from 'express-rate-limit';
 import { z } from 'zod';
 import { AccountStatus, ApplicationStatus, UserRole } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
+import { TtlCache } from '../lib/ttlCache.js';
 import { env } from '../config/env.js';
 import { AppError, asyncHandler } from '../lib/errors.js';
 import { invalidateSessionCache, requireAuth } from '../middleware/auth.js';
@@ -14,6 +15,13 @@ import { createNotification } from '../services/notificationService.js';
 import { decryptWorkerIdQr } from '../lib/idCardCrypto.js';
 
 export const authRouter = Router();
+const authMeCache = new TtlCache<unknown>(500);
+const AUTH_ME_TTL_MS = 20_000;
+
+export function invalidateAuthMeCache(userId?: string) {
+  if (userId) authMeCache.del(userId);
+  else authMeCache.clear();
+}
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
@@ -351,6 +359,7 @@ authRouter.post(
       data: { revokedAt: new Date() },
     });
     invalidateSessionCache(req.auth!.jti);
+    invalidateAuthMeCache(req.auth!.userId);
     res.json({ ok: true, message: 'Signed out successfully' });
   })
 );
@@ -359,37 +368,41 @@ authRouter.get(
   '/me',
   requireAuth,
   asyncHandler(async (req, res) => {
-    const user = await prisma.user.findUnique({
-      where: { id: req.auth!.userId },
-      include: { workerProfile: true },
-    });
-    if (!user) {
-      throw new AppError(404, 'User not found', 'NOT_FOUND');
-    }
+    const payload = await authMeCache.getOrSet(req.auth!.userId, AUTH_ME_TTL_MS, async () => {
+      const user = await prisma.user.findUnique({
+        where: { id: req.auth!.userId },
+        include: { workerProfile: true },
+      });
+      if (!user) {
+        throw new AppError(404, 'User not found', 'NOT_FOUND');
+      }
 
-    const workerAccess = user.role === UserRole.WORKER ? await computeWorkerAccess(user.id) : null;
+      const workerAccess = user.role === UserRole.WORKER ? await computeWorkerAccess(user.id) : null;
 
-    res.json({
-      user: {
-        id: user.id,
-        name: user.fullName,
-        fullName: user.fullName,
-        email: user.email,
-        phone: user.phone,
-        role: user.role.toLowerCase(),
-        city: user.city,
-        address: user.address,
-        avatarUrl: user.avatarUrl || null,
-        accountStatus: user.accountStatus,
-        isApprovedWorker: user.workerProfile?.isApprovedWorker ?? false,
-        workerStatus: workerAccess?.workerStatus ?? null,
-        dutyStatus: user.workerProfile?.dutyStatus ?? 'offline',
-        isReadyToGo: user.workerProfile?.isReadyToGo ?? false,
-        isOccupied: user.workerProfile?.isOccupied ?? false,
-        notificationPrefs: user.workerProfile?.notificationPrefs ?? null,
-        workerAccess,
-      },
+      return {
+        user: {
+          id: user.id,
+          name: user.fullName,
+          fullName: user.fullName,
+          email: user.email,
+          phone: user.phone,
+          role: user.role.toLowerCase(),
+          city: user.city,
+          address: user.address,
+          avatarUrl: user.avatarUrl || null,
+          accountStatus: user.accountStatus,
+          isApprovedWorker: user.workerProfile?.isApprovedWorker ?? false,
+          workerStatus: workerAccess?.workerStatus ?? null,
+          dutyStatus: user.workerProfile?.dutyStatus ?? 'offline',
+          isReadyToGo: user.workerProfile?.isReadyToGo ?? false,
+          isOccupied: user.workerProfile?.isOccupied ?? false,
+          notificationPrefs: user.workerProfile?.notificationPrefs ?? null,
+          workerAccess,
+        },
+      };
     });
+
+    res.json(payload);
   })
 );
 

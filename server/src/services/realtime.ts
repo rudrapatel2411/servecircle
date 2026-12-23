@@ -4,6 +4,7 @@ import jwt from 'jsonwebtoken';
 import { AccountStatus, UserRole, WorkerRequestStatus } from '@prisma/client';
 import { env } from '../config/env.js';
 import { prisma } from '../lib/prisma.js';
+import { buildPetSummaryForPendingRequest } from './petService.js';
 import { getValidatedAuthSession } from '../middleware/auth.js';
 import { recordWorkerHeartbeat } from './presenceService.js';
 
@@ -107,6 +108,10 @@ export async function getValidPendingWorkerRequests(workerProfileId: string) {
     serviceName: r.booking.service.name,
     categoryName: r.booking.category.name,
     workDescription: r.booking.problemDescription,
+    petSummary: buildPetSummaryForPendingRequest(
+      r.booking.category.slug,
+      r.booking.serviceRequirements
+    ),
     approxLocation: `${r.booking.city} (${r.booking.landmark || 'Service Zone'})`,
     distanceKm: r.distanceKm,
     estimatedEarning: r.estimatedEarning,

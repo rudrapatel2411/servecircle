@@ -1,14 +1,24 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import {
  HiOutlineSparkles, HiOutlineCalculator, HiOutlineCheckCircle, HiOutlineCurrencyRupee,
  HiOutlineEye, HiOutlineStar, HiOutlineUserGroup,
- HiOutlineMagnifyingGlass, HiOutlineXMark
+ HiOutlineMagnifyingGlass, HiOutlineXMark, HiOutlinePhone, HiOutlineDocumentText
 } from 'react-icons/hi2';
+import { fetchCustomerBookings } from '../../utils/bookingApi';
 import '../Dashboard.css';
 import './CustomerPages.css';
 import PdfViewerModal from '../../components/PdfViewerModal';
+
+const INDIVIDUAL_EVENT_SERVICES = [
+ { slug: 'birthday-decor', title: 'Birthday & Theme Decoration', price: 'Starts ₹2,999', desc: 'Balloon arch, backdrop, neon name sign & cake table styling.' },
+ { slug: 'dj-setup', title: 'DJ & Sound System Setup', price: 'Starts ₹4,999', desc: 'Active subwoofers, console, cordless mics & dance lighting.' },
+ { slug: 'photographer-pro', title: 'Event & Family Photography', price: 'Starts ₹3,999', desc: 'Candid photo + HD video highlight reel coverage.' },
+ { slug: 'anchor-emcee', title: 'Event Anchor / Host (Emcee)', price: 'Starts ₹3,499', desc: 'Bilingual stage host for games, sangeet & corporate cues.' },
+ { slug: 'catering-service', title: 'Party Catering (Per Plate)', price: 'Starts ₹399/plate', desc: 'Pure Veg / Jain / Non-Veg buffet — editable until event ends.' },
+ { slug: 'stage-lighting', title: 'Stage & Party Lighting Setup', price: 'Starts ₹2,999', desc: 'LED par cans, uplights, fairy curtains & pathway glow.' },
+];
 
 const EventsHub = () => {
  const { t } = useTranslation();
@@ -177,6 +187,15 @@ const EventsHub = () => {
  
  // PDF Quote state
  const [pdfModalOpen, setPdfModalOpen] = useState(false);
+ const [recentEventOrders, setRecentEventOrders] = useState([]);
+
+ useEffect(() => {
+ fetchCustomerBookings()
+ .then((list) => {
+ setRecentEventOrders((list || []).filter((b) => b.category?.slug === 'events-hub').slice(0, 4));
+ })
+ .catch(() => {});
+ }, []);
 
  // Custom theme description & budget states
  const [customThemeDesc, setCustomThemeDesc] = useState('');
@@ -359,9 +378,22 @@ const EventsHub = () => {
  if (customStylingCost > 0) inclusions.push(`Custom Decor Styling (+₹${customStylingCost})`);
  customNeeds.filter(n => n.checked).forEach(n => inclusions.push(`Custom: ${n.text} (₹${n.price})`));
 
- const notes = `Date: ${eventDate || 'Not specified'}. Venue: ${venueType}. Guests: ${guestsCount}. Inclusions: ${inclusions.join(', ')}. Details: ${eventDesc}`;
- 
- navigate(`/customer/book?service=${encodeURIComponent(eventName)}&serviceId=birthday-decor&category=events&price=${totalEstimate}&guests=${guestsCount}&notes=${encodeURIComponent(notes)}`);
+ const notes = `Event Package: ${selectedTheme.name}. Date: ${eventDate || 'TBD'}. Venue: ${venueType}. Guests: ${guestsCount}. Inclusions: ${inclusions.join(', ')}. Details: ${eventDesc}`;
+ const requirementsObj = {
+ themeId: selectedTheme.id,
+ themeName: selectedTheme.name,
+ eventDate: eventDate || null,
+ venueType,
+ guests: guestsCount,
+ inclusions,
+ cateringType: includeCatering ? cateringType : null,
+ estimatedBudget: totalEstimate,
+ customThemeDesc,
+ };
+
+ navigate(
+ `/customer/book?serviceId=birthday-decor&category=events-hub&problem=${encodeURIComponent(notes)}&requirements=${encodeURIComponent(JSON.stringify(requirementsObj))}`
+ );
  };
 
  // Live computed dynamic vendor details for active key
@@ -435,6 +467,60 @@ const EventsHub = () => {
  }
  }
  `}</style>
+
+ {/* ===== QUOTE-FIRST TRUST HEADER & INDIVIDUAL EVENT CARDS ===== */}
+ <div className="gl gl-static" style={{ padding: '18px 20px', borderRadius: '20px', marginBottom: '16px', borderLeft: '4px solid #6366f1' }}>
+ <h1 style={{ margin: '0 0 4px', fontSize: '1.4rem', fontWeight: 900, color: '#0f172a' }}>
+ Events Management — Quotation-First &amp; Advance Protected
+ </h1>
+ <p style={{ margin: 0, fontSize: '0.84rem', color: '#475569' }}>
+ Request individual vendor OR full event package (<strong>₹0 right now</strong>). Call your assigned coordinator directly, finalize custom quote &amp; advance %, and edit extra expenses anytime until event ends.
+ </p>
+ <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '10px', fontSize: '0.74rem', fontWeight: 800 }}>
+ <span style={{ padding: '3px 10px', borderRadius: '999px', background: '#eff6ff', color: '#1d4ed8' }}>
+ <HiOutlinePhone style={{ verticalAlign: 'middle' }} /> Coordinator ↔ Host Phone Visible
+ </span>
+ <span style={{ padding: '3px 10px', borderRadius: '999px', background: '#fffbeb', color: '#b45309' }}>
+ <HiOutlineDocumentText style={{ verticalAlign: 'middle' }} /> Editable Quote Until Event Wrap
+ </span>
+ </div>
+ </div>
+
+ {recentEventOrders.length > 0 && (
+ <div className="gl gl-static" style={{ padding: '14px 16px', borderRadius: '18px', marginBottom: '16px' }}>
+ <strong style={{ fontSize: '0.88rem', display: 'block', marginBottom: '8px' }}>
+ Your Recent Event Bookings ({recentEventOrders.length})
+ </strong>
+ <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '10px' }}>
+ {recentEventOrders.map((b) => {
+ const hasPendingQ = (b.quotations || []).some((q) => q.status === 'PENDING');
+ return (
+ <Link key={b.id} to={`/customer/live-tracking/${b.id}`} className="sk" style={{ padding: '10px 12px', borderRadius: '12px', textDecoration: 'none', color: 'inherit', border: hasPendingQ ? '1.5px solid #f59e0b' : '1px solid #e2e8f0' }}>
+ <div style={{ fontWeight: 800, fontSize: '0.82rem' }}>{b.service?.name}</div>
+ <div style={{ fontSize: '0.72rem', color: '#64748b' }}>{b.bookingCode} · {b.status} · ₹{b.totalAmount}</div>
+ {hasPendingQ && <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#b45309' }}>● Quote waiting approval →</div>}
+ </Link>
+ );
+ })}
+ </div>
+ </div>
+ )}
+
+ <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: '10px', marginBottom: '18px' }}>
+ {INDIVIDUAL_EVENT_SERVICES.map((es) => (
+ <button
+ key={es.slug}
+ type="button"
+ onClick={() => navigate(`/customer/book?serviceId=${encodeURIComponent(es.slug)}&category=events-hub&problem=${encodeURIComponent(`${es.title} inquiry — please call to finalize scope, venue & custom quotation.`)}`)}
+ className="gl gl-static"
+ style={{ textAlign: 'left', padding: '12px 14px', borderRadius: '14px', cursor: 'pointer', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '4px' }}
+ >
+ <strong style={{ fontSize: '0.84rem', color: '#0f172a' }}>{es.title}</strong>
+ <span style={{ fontSize: '0.72rem', color: '#475569', lineHeight: 1.35 }}>{es.desc}</span>
+ <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#4f46e5', marginTop: 'auto' }}>{es.price} · Request Quote →</span>
+ </button>
+ ))}
+ </div>
 
  {/* ===== SEARCH BAR ===== */}
  <div className="hub-search-bar">

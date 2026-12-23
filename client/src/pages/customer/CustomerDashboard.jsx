@@ -59,6 +59,7 @@ const CustomerDashboard = () => {
   const { t } = useTranslation();
   const [realBookings, setRealBookings] = useState([]);
   const [activePlan, setActivePlan] = useState(null);
+  const [subDaysRemaining, setSubDaysRemaining] = useState(null);
   const [catalogServices, setCatalogServices] = useState([]);
   const [loadingCatalog, setLoadingCatalog] = useState(true);
   const [selectedCategorySlug, setSelectedCategorySlug] = useState(null);
@@ -74,7 +75,12 @@ const CustomerDashboard = () => {
 
   const loadDashboardData = () => {
     fetchCustomerBookings().then(setRealBookings).catch(() => {});
-    fetchMySubscription().then((d) => setActivePlan(d.activePlan || null)).catch(() => {});
+    fetchMySubscription()
+      .then((d) => {
+        setActivePlan(d.activePlan || null);
+        setSubDaysRemaining(typeof d.daysRemaining === 'number' ? d.daysRemaining : null);
+      })
+      .catch(() => {});
   };
 
   useEffect(() => {
@@ -126,8 +132,11 @@ const CustomerDashboard = () => {
     {
       iconComponent: HiOutlineWallet,
       value: activePlan ? activePlan.name : 'Free',
-      label: 'Plan',
-      tone: 'info',
+      label:
+        activePlan && activePlan.code !== 'FREE' && typeof subDaysRemaining === 'number'
+          ? `Plan · ${subDaysRemaining}d left`
+          : 'Plan',
+      tone: subDaysRemaining !== null && subDaysRemaining <= 7 ? 'warn' : 'info',
     },
   ];
 

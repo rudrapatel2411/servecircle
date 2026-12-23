@@ -88,6 +88,7 @@ const sidebarConfig = {
     { path: '/manager', icon: <HiOutlineHome />, labelKey: 'manager.dashboard', fallbackLabel: 'Overview', end: true },
     { path: '/manager/bookings', icon: <HiOutlineClipboardDocumentList />, labelKey: 'admin.bookings', fallbackLabel: 'All Bookings' },
     { path: '/manager/activity', icon: <HiOutlineChartBar />, labelKey: 'manager.activity', fallbackLabel: 'Activity & Subscriptions' },
+    { path: '/manager/payouts', icon: <HiOutlineBanknotes style={{ color: '#059669' }} />, labelKey: 'manager.payouts', fallbackLabel: 'Withdrawals & Refunds' },
     { path: '/manager/workers', icon: <HiOutlineUsers />, labelKey: 'manager.workers', fallbackLabel: 'Worker Tests & Apps' },
     { path: '/manager/training', icon: <HiOutlineAcademicCap />, labelKey: 'manager.training', fallbackLabel: 'Rookie Training' },
     { path: '/manager/emergency', icon: <HiOutlineExclamationTriangle style={{ color: '#dc2626' }} />, labelKey: 'manager.emergency', fallbackLabel: 'Emergency Dispatch' },

@@ -11,6 +11,7 @@ import {
   WorkerLevel,
 } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
+import { TtlCache } from '../lib/ttlCache.js';
 import { AppError, asyncHandler } from '../lib/errors.js';
 import { requireAuth, requireRole } from '../middleware/auth.js';
 import { env } from '../config/env.js';
@@ -31,8 +32,21 @@ import {
 import { processDemoPayment } from '../services/paymentService.js';
 import { validateCouponForBooking } from '../services/couponService.js';
 import { createWarrantyClaim, getBookingWarranty } from '../services/warrantyService.js';
+import { enrichBookingsWithLivePetDocs } from '../services/petService.js';
+import { isQuoteFirstBookingRecord } from '../services/quoteFirstConfig.js';
+import { emitToRoom } from '../services/realtime.js';
 
 export const bookingRouter = Router();
+const bookingSummaryCache = new TtlCache<unknown[]>(300);
+const BOOKING_SUMMARY_TTL_MS = 15_000;
+
+export function invalidateBookingSummaryCache(userId?: string) {
+  if (userId) {
+    bookingSummaryCache.delByPrefix(`${userId}:`);
+  } else {
+    bookingSummaryCache.clear();
+  }
+}
 
 bookingRouter.use(requireAuth);
 
@@ -76,8 +90,15 @@ function sanitizeBookingForViewer(booking: any, viewerId: string, viewerRole: Us
   const isCustomer = booking.customerId === viewerId;
   const isAssignedWorker = booking.assignedWorker?.userId === viewerId;
 
-  const showWorkerContact = isAdmin || isAssignedWorker || (isCustomer && booking.workerContactUnlocked);
-  const showCustomerContact = isAdmin || isCustomer || (isAssignedWorker && booking.customerContactUnlocked);
+  const isQF = isQuoteFirstBookingRecord(booking);
+  const showWorkerContact =
+    isAdmin ||
+    isAssignedWorker ||
+    (isCustomer && (booking.workerContactUnlocked || (isQF && Boolean(booking.assignedWorker))));
+  const showCustomerContact =
+    isAdmin ||
+    isCustomer ||
+    (isAssignedWorker && (booking.customerContactUnlocked || isQF));
 
   let otpPlain: string | null = null;
   if (
@@ -169,6 +190,7 @@ function sanitizeBookingForViewer(booking: any, viewerId: string, viewerRole: Us
 
   return {
     ...booking,
+    isQuoteFirst: isQF,
     isEmergency:
       booking.subStatus === 'emergency_admin_dispatch' ||
       booking.subStatus === 'emergency_dispatched' ||
@@ -222,7 +244,8 @@ bookingRouter.post(
   bookingCreateLimiter,
   asyncHandler(async (req, res) => {
     const data = createBookingSchema.parse(req.body);
-    const result = await createBooking(req.auth!.userId, data);
+    const result = await createBooking(req.auth!.userId, data, { asyncDispatch: true });
+    invalidateBookingSummaryCache(req.auth!.userId);
     const sanitized = sanitizeBookingForViewer(result.booking, req.auth!.userId, req.auth!.role);
     res.status(result.deduplicated ? 200 : 201).json({
       booking: sanitized,
@@ -240,26 +263,31 @@ bookingRouter.get(
     const isSummary = req.query.summary === '1';
 
     if (isSummary) {
-      const bookings = await prisma.booking.findMany({
-        where: { customerId: req.auth!.userId },
-        select: {
-          id: true,
-          bookingCode: true,
-          status: true,
-          city: true,
-          createdAt: true,
-          updatedAt: true,
-          service: { select: { id: true, name: true } },
-          assignedWorker: {
+      const bookings = await bookingSummaryCache.getOrSet(
+        `${req.auth!.userId}:${take}`,
+        BOOKING_SUMMARY_TTL_MS,
+        () =>
+          prisma.booking.findMany({
+            where: { customerId: req.auth!.userId },
             select: {
               id: true,
-              user: { select: { fullName: true } },
+              bookingCode: true,
+              status: true,
+              city: true,
+              createdAt: true,
+              updatedAt: true,
+              service: { select: { id: true, name: true } },
+              assignedWorker: {
+                select: {
+                  id: true,
+                  user: { select: { fullName: true } },
+                },
+              },
             },
-          },
-        },
-        orderBy: { createdAt: 'desc' },
-        take,
-      });
+            orderBy: { createdAt: 'desc' },
+            take,
+          })
+      );
       res.json({ bookings });
       return;
     }
@@ -287,8 +315,9 @@ bookingRouter.get(
       take,
     });
 
+    const enrichedBookings = await enrichBookingsWithLivePetDocs(bookings);
     res.json({
-      bookings: bookings.map((b) => sanitizeBookingForViewer(b, req.auth!.userId, req.auth!.role)),
+      bookings: enrichedBookings.map((b) => sanitizeBookingForViewer(b, req.auth!.userId, req.auth!.role)),
     });
   })
 );
@@ -363,32 +392,111 @@ bookingRouter.post(
   })
 );
 
+// Real SOS Alert Endpoint for Travel & Commute (replaces legacy /api/users/customer/sos)
+bookingRouter.post(
+  '/sos',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      bookingId: z.string().uuid().optional(),
+      latitude: z.number().min(-90).max(90).nullable().optional(),
+      longitude: z.number().min(-180).max(180).nullable().optional(),
+      accuracyMeters: z.number().min(0).max(100000).optional(),
+      rideType: z.string().trim().max(120).default('Travel & Commute Ride SOS'),
+      details: z.string().trim().max(1000).optional(),
+    });
+    const data = schema.parse(req.body || {});
+    const code = `SOS-${new Date().getFullYear()}-${crypto.randomBytes(3).toString('hex').toUpperCase()}`;
+
+    const coordsText =
+      typeof data.latitude === 'number' && typeof data.longitude === 'number'
+        ? `Live GPS: ${data.latitude.toFixed(5)}, ${data.longitude.toFixed(5)} (https://maps.google.com/?q=${data.latitude},${data.longitude})`
+        : 'Live GPS: unavailable (customer location permission denied or offline)';
+
+    const incident = await prisma.supportComplaint.create({
+      data: {
+        complaintCode: code,
+        bookingId: data.bookingId ?? null,
+        reporterId: req.auth!.userId,
+        category: 'RIDE_SOS',
+        priority: 'CRITICAL',
+        subject: `SOS Alert: ${data.rideType}`,
+        description: `${data.details || 'Customer triggered emergency SOS safety shield.'}\n${coordsText}`,
+        status: 'ESCALATED',
+      },
+    });
+
+    const staff = await prisma.user.findMany({
+      where: {
+        role: { in: [UserRole.ADMIN, UserRole.MANAGER] },
+        accountStatus: AccountStatus.ACTIVE,
+      },
+      select: { id: true, role: true },
+    });
+    if (staff.length > 0) {
+      await prisma.notification.createMany({
+        data: staff.map((s) => ({
+          userId: s.id,
+          type: 'RIDE_SOS_ALERT',
+          title: `🚨 CRITICAL SOS: ${code}`,
+          message: `${data.rideType} — ${coordsText}`,
+          actionUrl: s.role === UserRole.MANAGER ? '/manager/complaints' : '/admin/complaints',
+          metadata: {
+            complaintId: incident.id,
+            complaintCode: code,
+            latitude: data.latitude ?? null,
+            longitude: data.longitude ?? null,
+            bookingId: data.bookingId ?? null,
+          },
+        })),
+      });
+    }
+
+    const sosPayload = {
+      complaintId: incident.id,
+      complaintCode: code,
+      bookingId: data.bookingId ?? null,
+      serviceName: data.rideType,
+      emergencyScenario: data.rideType,
+      latitude: data.latitude ?? null,
+      longitude: data.longitude ?? null,
+      isSos: true,
+    };
+    emitToRoom('admin:ops', 'booking:emergency_request', sosPayload);
+    emitToRoom('manager:ops', 'booking:emergency_request', sosPayload);
+
+    res.status(201).json({ ok: true, incident });
+  })
+);
+
 bookingRouter.get(
   '/:id',
   asyncHandler(async (req, res) => {
     const bookingId = String(req.params.id);
-    const booking = await prisma.booking.findUnique({
-      where: { id: bookingId },
-      include: {
-        service: true,
-        category: true,
-        requiredSkill: true,
-        customer: { select: { id: true, fullName: true, phone: true } },
-        assignedWorker: {
-          include: { user: { select: { id: true, fullName: true, phone: true } } },
+    const [booking, commercialCfg] = await Promise.all([
+      prisma.booking.findUnique({
+        where: { id: bookingId },
+        include: {
+          service: true,
+          category: true,
+          requiredSkill: true,
+          customer: { select: { id: true, fullName: true, phone: true } },
+          assignedWorker: {
+            include: { user: { select: { id: true, fullName: true, phone: true } } },
+          },
+          matchingSession: true,
+          otpRecord: true,
+          quotations: { orderBy: { version: 'desc' } },
+          proofs: { orderBy: { createdAt: 'asc' } },
+          payments: { orderBy: { createdAt: 'desc' } },
+          earningLedger: true,
+          review: true,
+          cancellation: true,
+          warranty: { include: { claims: { orderBy: { createdAt: 'desc' } } } },
+          statusHistory: { orderBy: { createdAt: 'asc' } },
         },
-        matchingSession: true,
-        otpRecord: true,
-        quotations: { orderBy: { version: 'desc' } },
-        proofs: { orderBy: { createdAt: 'asc' } },
-        payments: { orderBy: { createdAt: 'desc' } },
-        earningLedger: true,
-        review: true,
-        cancellation: true,
-        warranty: { include: { claims: { orderBy: { createdAt: 'desc' } } } },
-        statusHistory: { orderBy: { createdAt: 'asc' } },
-      },
-    });
+      }),
+      getCommercialConfig(),
+    ]);
 
     if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
     const isAllowed =
@@ -399,8 +507,8 @@ bookingRouter.get(
       throw new AppError(403, 'You do not have permission to view this booking', 'FORBIDDEN');
     }
 
-    const commercialCfg = await getCommercialConfig();
-    const sanitized = sanitizeBookingForViewer(booking, req.auth!.userId, req.auth!.role);
+    const [enrichedBooking] = await enrichBookingsWithLivePetDocs([booking]);
+    const sanitized = sanitizeBookingForViewer(enrichedBooking, req.auth!.userId, req.auth!.role);
     res.json({
       booking: {
         ...sanitized,
@@ -421,6 +529,7 @@ bookingRouter.post(
       actorRole: req.auth!.role,
       reason,
     });
+    invalidateBookingSummaryCache(result.booking.customerId);
     res.json(result);
   })
 );
@@ -565,6 +674,7 @@ bookingRouter.post(
       failureReason: data.failureReason,
       couponCode: data.couponCode,
     });
+    invalidateBookingSummaryCache(req.auth!.userId);
     res.json({
       isDemo: true,
       ...result,

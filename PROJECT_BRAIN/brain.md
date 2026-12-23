@@ -1008,6 +1008,23 @@
   - Headless Chrome CDP verification (`360×780`, `390×844`, `1440×900`): `0px` horizontal overflow, zero truncation on 6-item Customer bottom nav (`SOS`) and 5-item Panel bottom nav (`Menu`), styled frosted tabs on `/admin/ads`, styled KPI cards on `/manager`, single mobile `+ Post Ad` FAB + Cloudinary `f_auto,q_auto,w_900` image on `/customer/media`, `Live (1)` card on `/admin/ads`, zero console errors, and zero page errors.
   - **Known Environmental Note**: Cold DB queries against remote Supabase Seoul (`aws-0-ap-northeast-2.pooler.supabase.com:6543`) still take ~1.1s+ per roundtrip and occasionally throw `P1001` under burst load (pre-existing infrastructure latency, e.g., `GET /api/worker/dashboard` and cold `POST /api/auth/login`). Moving Supabase closer (e.g., `ap-south-1` Mumbai) or using local PostgreSQL for dev will eliminate cold network lag.
 
+## Working Plan — Profitable Subscriptions, 1M/6M/1Y Durations, Demo Checkout & Service/Subscription Offers
+1. **Schema & Profitable Indian Pricing (`server/prisma/schema.prisma`, `seedCatalogData.ts`, `configService.ts`)**:
+   - Add `CouponTargetScope` (`SERVICE`/`SUBSCRIPTION`/`ALL`), `SubscriptionBillingCycle` (`MONTHLY`/`HALF_YEARLY`/`YEARLY`), `WalletTransactionType.SUBSCRIPTION_PAYMENT`, and `SubscriptionPayment` table.
+   - Extend `SubscriptionPlan` with `sixMonthPriceInr`, `yearlyPriceInr`, `maxDiscountPerBookingInr`, `monthlyDiscountCapInr`, `platformFeeCapInr`, `cashbackPct`, `cashbackCapInr`, `minOrderForDiscountInr` using profitable Indian pricing (`FREE`: ₹0 | `PLUS`: ₹149/₹749/₹1,299 | `PRO`: ₹349/₹1,749/₹2,999 | `ULTRA`: ₹699/₹3,499/₹5,999).
+   - Extend `CustomerSubscription` with billing cycle, paid/discount/original amounts, payment ref/method/status, and `couponCode`.
+   - Extend `Coupon` (`targetScope`, `applicablePlans`, `isPublicBanner`, `DateTime` `validFrom`/`validUntil`) and `CouponRedemption` (nullable `bookingId`, optional `subscriptionId`).
+2. **Backend Durations, Demo Checkout, Loss-Proof Caps & Offer Validation**:
+   - `subscriptionService.ts`: real calendar-month expiry (`+1/+6/+12` months), `daysRemaining`, renewal stacking on same plan, per-booking ₹ cap + monthly discount cap + `minOrderForDiscountInr` (₹299), `checkoutCustomerSubscription` (WALLET_DEMO / UPI_DEMO / CARD_DEMO with SUCCESS/FAIL), and history.
+   - `warrantyService.ts`: honor plan `warrantyDays` (7/15/30/45, removing `Math.min(15)` clamp) and compute ServePoints on post-discount bill using plan `cashbackPct` & `cashbackCapInr`.
+   - `couponService.ts`: Best-of-Two / 18% cap on service bookings (no blind stacking), duration-capped subscription coupon validation (`1M max 25% / 6M max 15% / 1Y max 10%`), `DateTime` window checks, `applicablePlans` matching, and public banner offers endpoint.
+   - `subscriptionRoutes.ts`, `adminRoutes.ts`, `managerRoutes.ts`: wire `/checkout`, `/validate-offer`, `/history`, `/admin/subscriptions/overview`, `/admin/subscriptions/plans/:id`, and upgraded `/coupons` Zod schemas.
+3. **Frontend UI & Platform Sync**:
+   - `CustomerSubscriptions.jsx`: `1M`/`6M`/`1Y` switcher, real `daysRemaining` countdown & progress bar, monthly savings cap meter, public subscription offers strip, payment history table, and checkout routing.
+   - `SubscriptionCheckout.jsx` (`/customer/subscriptions/checkout`): dedicated demo payment page with duration toggle, offer code box, live Wallet/UPI/Card payment modes, simulated Success/Fail outcomes, and receipt.
+   - `AdminCoupons.jsx`: Offer Scope (`SERVICE`/`SUBSCRIPTION`/`ALL`), target plans checkboxes (`PLUS`/`PRO`/`ULTRA`), `datetime-local` expiry time, `Show on Subscription Page` toggle, and live/scheduled/expired status pills (shared across Admin & Manager).
+   - `CustomerDashboard.jsx`: active plan + `daysRemaining` / expiry sync pill.
+4. **Verification**: `prisma db push` + `prisma generate` + re-seed plans, `tsc` + `vite build`, and live end-to-end API checks (real date math, checkout fail/success, coupon scope/cap/Best-of-Two, warranty & cashback math).
 
 ## Handoff Journal — Real-World India Booking, Timer, Escalation & Payment Rules
 - **Centralized config** (`server/src/services/configService.ts`):
@@ -1055,6 +1072,23 @@
   - Warm API benchmark: `/api/ads/pricing` `6098ms -> 10ms`, `/api/subscriptions/me` `6226ms -> 11ms`, `/api/ads/spotlight` (ULTRA `adFree: true`) `1608ms -> 7ms`, `/api/ads/spotlight` (Worker) `4448ms -> 5ms`, `/api/ads/saved` `9764ms -> 1107ms`; verified `creatorHasPhone=false` on public feed/spotlight and `true` on admin queue.
   - Headless Chrome CDP verification (`360×780`, `390×844`, `1440×900`): `0px` horizontal overflow, zero truncation on 6-item Customer bottom nav (`SOS`) and 5-item Panel bottom nav (`Menu`), styled frosted tabs on `/admin/ads`, styled KPI cards on `/manager`, single mobile `+ Post Ad` FAB + Cloudinary `f_auto,q_auto,w_900` image on `/customer/media`, `Live (1)` card on `/admin/ads`, zero console errors, and zero page errors.
   - **Known Environmental Note**: Cold DB queries against remote Supabase Seoul (`aws-0-ap-northeast-2.pooler.supabase.com:6543`) still take ~1.1s+ per roundtrip and occasionally throw `P1001` under burst load (pre-existing infrastructure latency, e.g., `GET /api/worker/dashboard` and cold `POST /api/auth/login`). Moving Supabase closer (e.g., `ap-south-1` Mumbai) or using local PostgreSQL for dev will eliminate cold network lag.
+## Working Plan — Profitable Subscriptions, 1M/6M/1Y Durations, Demo Checkout & Service/Subscription Offers
+1. **Schema & Profitable Indian Pricing (`server/prisma/schema.prisma`, `seedCatalogData.ts`, `configService.ts`)**:
+   - Add `CouponTargetScope` (`SERVICE`/`SUBSCRIPTION`/`ALL`), `SubscriptionBillingCycle` (`MONTHLY`/`HALF_YEARLY`/`YEARLY`), `WalletTransactionType.SUBSCRIPTION_PAYMENT`, and `SubscriptionPayment` table.
+   - Extend `SubscriptionPlan` with `sixMonthPriceInr`, `yearlyPriceInr`, `maxDiscountPerBookingInr`, `monthlyDiscountCapInr`, `platformFeeCapInr`, `cashbackPct`, `cashbackCapInr`, `minOrderForDiscountInr` using profitable Indian pricing (`FREE`: ₹0 | `PLUS`: ₹149/₹749/₹1,299 | `PRO`: ₹349/₹1,749/₹2,999 | `ULTRA`: ₹699/₹3,499/₹5,999).
+   - Extend `CustomerSubscription` with billing cycle, paid/discount/original amounts, payment ref/method/status, and `couponCode`.
+   - Extend `Coupon` (`targetScope`, `applicablePlans`, `isPublicBanner`, `DateTime` `validFrom`/`validUntil`) and `CouponRedemption` (nullable `bookingId`, optional `subscriptionId`).
+2. **Backend Durations, Demo Checkout, Loss-Proof Caps & Offer Validation**:
+   - `subscriptionService.ts`: real calendar-month expiry (`+1/+6/+12` months), `daysRemaining`, renewal stacking on same plan, per-booking ₹ cap + monthly discount cap + `minOrderForDiscountInr` (₹299), `checkoutCustomerSubscription` (WALLET_DEMO / UPI_DEMO / CARD_DEMO with SUCCESS/FAIL), and history.
+   - `warrantyService.ts`: honor plan `warrantyDays` (7/15/30/45, removing `Math.min(15)` clamp) and compute ServePoints on post-discount bill using plan `cashbackPct` & `cashbackCapInr`.
+   - `couponService.ts`: Best-of-Two / 18% cap on service bookings (no blind stacking), duration-capped subscription coupon validation (`1M max 25% / 6M max 15% / 1Y max 10%`), `DateTime` window checks, `applicablePlans` matching, and public banner offers endpoint.
+   - `subscriptionRoutes.ts`, `adminRoutes.ts`, `managerRoutes.ts`: wire `/checkout`, `/validate-offer`, `/history`, `/admin/subscriptions/overview`, `/admin/subscriptions/plans/:id`, and upgraded `/coupons` Zod schemas.
+3. **Frontend UI & Platform Sync**:
+   - `CustomerSubscriptions.jsx`: `1M`/`6M`/`1Y` switcher, real `daysRemaining` countdown & progress bar, monthly savings cap meter, public subscription offers strip, payment history table, and checkout routing.
+   - `SubscriptionCheckout.jsx` (`/customer/subscriptions/checkout`): dedicated demo payment page with duration toggle, offer code box, live Wallet/UPI/Card payment modes, simulated Success/Fail outcomes, and receipt.
+   - `AdminCoupons.jsx`: Offer Scope (`SERVICE`/`SUBSCRIPTION`/`ALL`), target plans checkboxes (`PLUS`/`PRO`/`ULTRA`), `datetime-local` expiry time, `Show on Subscription Page` toggle, and live/scheduled/expired status pills (shared across Admin & Manager).
+   - `CustomerDashboard.jsx`: active plan + `daysRemaining` / expiry sync pill.
+4. **Verification**: `prisma db push` + `prisma generate` + re-seed plans, `tsc` + `vite build`, and live end-to-end API checks (real date math, checkout fail/success, coupon scope/cap/Best-of-Two, warranty & cashback math).
 
 ## Handoff Journal — Post-Ads & Media Audit & Permanent Fixes (Compared vs `c05d602a`)
 - **Root Causes Identified**:
@@ -1078,6 +1112,23 @@
   - Headless Chrome CDP verification (`360×780`, `390×844`, `1440×900`): `0px` horizontal overflow, zero truncation on 6-item Customer bottom nav (`SOS`) and 5-item Panel bottom nav (`Menu`), styled frosted tabs on `/admin/ads`, styled KPI cards on `/manager`, single mobile `+ Post Ad` FAB + Cloudinary `f_auto,q_auto,w_900` image on `/customer/media`, `Live (1)` card on `/admin/ads`, zero console errors, and zero page errors.
   - **Known Environmental Note**: Cold DB queries against remote Supabase Seoul (`aws-0-ap-northeast-2.pooler.supabase.com:6543`) still take ~1.1s+ per roundtrip and occasionally throw `P1001` under burst load (pre-existing infrastructure latency, e.g., `GET /api/worker/dashboard` and cold `POST /api/auth/login`). Moving Supabase closer (e.g., `ap-south-1` Mumbai) or using local PostgreSQL for dev will eliminate cold network lag.
 
+## Working Plan — Profitable Subscriptions, 1M/6M/1Y Durations, Demo Checkout & Service/Subscription Offers
+1. **Schema & Profitable Indian Pricing (`server/prisma/schema.prisma`, `seedCatalogData.ts`, `configService.ts`)**:
+   - Add `CouponTargetScope` (`SERVICE`/`SUBSCRIPTION`/`ALL`), `SubscriptionBillingCycle` (`MONTHLY`/`HALF_YEARLY`/`YEARLY`), `WalletTransactionType.SUBSCRIPTION_PAYMENT`, and `SubscriptionPayment` table.
+   - Extend `SubscriptionPlan` with `sixMonthPriceInr`, `yearlyPriceInr`, `maxDiscountPerBookingInr`, `monthlyDiscountCapInr`, `platformFeeCapInr`, `cashbackPct`, `cashbackCapInr`, `minOrderForDiscountInr` using profitable Indian pricing (`FREE`: ₹0 | `PLUS`: ₹149/₹749/₹1,299 | `PRO`: ₹349/₹1,749/₹2,999 | `ULTRA`: ₹699/₹3,499/₹5,999).
+   - Extend `CustomerSubscription` with billing cycle, paid/discount/original amounts, payment ref/method/status, and `couponCode`.
+   - Extend `Coupon` (`targetScope`, `applicablePlans`, `isPublicBanner`, `DateTime` `validFrom`/`validUntil`) and `CouponRedemption` (nullable `bookingId`, optional `subscriptionId`).
+2. **Backend Durations, Demo Checkout, Loss-Proof Caps & Offer Validation**:
+   - `subscriptionService.ts`: real calendar-month expiry (`+1/+6/+12` months), `daysRemaining`, renewal stacking on same plan, per-booking ₹ cap + monthly discount cap + `minOrderForDiscountInr` (₹299), `checkoutCustomerSubscription` (WALLET_DEMO / UPI_DEMO / CARD_DEMO with SUCCESS/FAIL), and history.
+   - `warrantyService.ts`: honor plan `warrantyDays` (7/15/30/45, removing `Math.min(15)` clamp) and compute ServePoints on post-discount bill using plan `cashbackPct` & `cashbackCapInr`.
+   - `couponService.ts`: Best-of-Two / 18% cap on service bookings (no blind stacking), duration-capped subscription coupon validation (`1M max 25% / 6M max 15% / 1Y max 10%`), `DateTime` window checks, `applicablePlans` matching, and public banner offers endpoint.
+   - `subscriptionRoutes.ts`, `adminRoutes.ts`, `managerRoutes.ts`: wire `/checkout`, `/validate-offer`, `/history`, `/admin/subscriptions/overview`, `/admin/subscriptions/plans/:id`, and upgraded `/coupons` Zod schemas.
+3. **Frontend UI & Platform Sync**:
+   - `CustomerSubscriptions.jsx`: `1M`/`6M`/`1Y` switcher, real `daysRemaining` countdown & progress bar, monthly savings cap meter, public subscription offers strip, payment history table, and checkout routing.
+   - `SubscriptionCheckout.jsx` (`/customer/subscriptions/checkout`): dedicated demo payment page with duration toggle, offer code box, live Wallet/UPI/Card payment modes, simulated Success/Fail outcomes, and receipt.
+   - `AdminCoupons.jsx`: Offer Scope (`SERVICE`/`SUBSCRIPTION`/`ALL`), target plans checkboxes (`PLUS`/`PRO`/`ULTRA`), `datetime-local` expiry time, `Show on Subscription Page` toggle, and live/scheduled/expired status pills (shared across Admin & Manager).
+   - `CustomerDashboard.jsx`: active plan + `daysRemaining` / expiry sync pill.
+4. **Verification**: `prisma db push` + `prisma generate` + re-seed plans, `tsc` + `vite build`, and live end-to-end API checks (real date math, checkout fail/success, coupon scope/cap/Best-of-Two, warranty & cashback math).
 
 ## Handoff Journal — ServeCircle AI Chatbot Concierge Redesign & Strict 1-Service Rule
 - **Backend Persona & Grounding (`server/src/services/aiService.ts`)**:
@@ -1115,6 +1166,23 @@
   - Headless Chrome CDP verification (`360×780`, `390×844`, `1440×900`): `0px` horizontal overflow, zero truncation on 6-item Customer bottom nav (`SOS`) and 5-item Panel bottom nav (`Menu`), styled frosted tabs on `/admin/ads`, styled KPI cards on `/manager`, single mobile `+ Post Ad` FAB + Cloudinary `f_auto,q_auto,w_900` image on `/customer/media`, `Live (1)` card on `/admin/ads`, zero console errors, and zero page errors.
   - **Known Environmental Note**: Cold DB queries against remote Supabase Seoul (`aws-0-ap-northeast-2.pooler.supabase.com:6543`) still take ~1.1s+ per roundtrip and occasionally throw `P1001` under burst load (pre-existing infrastructure latency, e.g., `GET /api/worker/dashboard` and cold `POST /api/auth/login`). Moving Supabase closer (e.g., `ap-south-1` Mumbai) or using local PostgreSQL for dev will eliminate cold network lag.
 
+## Working Plan — Profitable Subscriptions, 1M/6M/1Y Durations, Demo Checkout & Service/Subscription Offers
+1. **Schema & Profitable Indian Pricing (`server/prisma/schema.prisma`, `seedCatalogData.ts`, `configService.ts`)**:
+   - Add `CouponTargetScope` (`SERVICE`/`SUBSCRIPTION`/`ALL`), `SubscriptionBillingCycle` (`MONTHLY`/`HALF_YEARLY`/`YEARLY`), `WalletTransactionType.SUBSCRIPTION_PAYMENT`, and `SubscriptionPayment` table.
+   - Extend `SubscriptionPlan` with `sixMonthPriceInr`, `yearlyPriceInr`, `maxDiscountPerBookingInr`, `monthlyDiscountCapInr`, `platformFeeCapInr`, `cashbackPct`, `cashbackCapInr`, `minOrderForDiscountInr` using profitable Indian pricing (`FREE`: ₹0 | `PLUS`: ₹149/₹749/₹1,299 | `PRO`: ₹349/₹1,749/₹2,999 | `ULTRA`: ₹699/₹3,499/₹5,999).
+   - Extend `CustomerSubscription` with billing cycle, paid/discount/original amounts, payment ref/method/status, and `couponCode`.
+   - Extend `Coupon` (`targetScope`, `applicablePlans`, `isPublicBanner`, `DateTime` `validFrom`/`validUntil`) and `CouponRedemption` (nullable `bookingId`, optional `subscriptionId`).
+2. **Backend Durations, Demo Checkout, Loss-Proof Caps & Offer Validation**:
+   - `subscriptionService.ts`: real calendar-month expiry (`+1/+6/+12` months), `daysRemaining`, renewal stacking on same plan, per-booking ₹ cap + monthly discount cap + `minOrderForDiscountInr` (₹299), `checkoutCustomerSubscription` (WALLET_DEMO / UPI_DEMO / CARD_DEMO with SUCCESS/FAIL), and history.
+   - `warrantyService.ts`: honor plan `warrantyDays` (7/15/30/45, removing `Math.min(15)` clamp) and compute ServePoints on post-discount bill using plan `cashbackPct` & `cashbackCapInr`.
+   - `couponService.ts`: Best-of-Two / 18% cap on service bookings (no blind stacking), duration-capped subscription coupon validation (`1M max 25% / 6M max 15% / 1Y max 10%`), `DateTime` window checks, `applicablePlans` matching, and public banner offers endpoint.
+   - `subscriptionRoutes.ts`, `adminRoutes.ts`, `managerRoutes.ts`: wire `/checkout`, `/validate-offer`, `/history`, `/admin/subscriptions/overview`, `/admin/subscriptions/plans/:id`, and upgraded `/coupons` Zod schemas.
+3. **Frontend UI & Platform Sync**:
+   - `CustomerSubscriptions.jsx`: `1M`/`6M`/`1Y` switcher, real `daysRemaining` countdown & progress bar, monthly savings cap meter, public subscription offers strip, payment history table, and checkout routing.
+   - `SubscriptionCheckout.jsx` (`/customer/subscriptions/checkout`): dedicated demo payment page with duration toggle, offer code box, live Wallet/UPI/Card payment modes, simulated Success/Fail outcomes, and receipt.
+   - `AdminCoupons.jsx`: Offer Scope (`SERVICE`/`SUBSCRIPTION`/`ALL`), target plans checkboxes (`PLUS`/`PRO`/`ULTRA`), `datetime-local` expiry time, `Show on Subscription Page` toggle, and live/scheduled/expired status pills (shared across Admin & Manager).
+   - `CustomerDashboard.jsx`: active plan + `daysRemaining` / expiry sync pill.
+4. **Verification**: `prisma db push` + `prisma generate` + re-seed plans, `tsc` + `vite build`, and live end-to-end API checks (real date math, checkout fail/success, coupon scope/cap/Best-of-Two, warranty & cashback math).
 
 ## Handoff Journal — Backend Startup & Advertisement Module Fix
 - **Root Cause**: `server/src/services/adService.ts` had a stray leading backtick (`` ` ``) on line 1 (`import crypto from 'node:crypto';`), causing `tsc` and `tsx` to fail with `TS1005` / `TS1160` unterminated template literal errors.
@@ -1157,3 +1225,222 @@
   - Warm API benchmark: `/api/ads/pricing` `6098ms -> 10ms`, `/api/subscriptions/me` `6226ms -> 11ms`, `/api/ads/spotlight` (ULTRA `adFree: true`) `1608ms -> 7ms`, `/api/ads/spotlight` (Worker) `4448ms -> 5ms`, `/api/ads/saved` `9764ms -> 1107ms`; verified `creatorHasPhone=false` on public feed/spotlight and `true` on admin queue.
   - Headless Chrome CDP verification (`360×780`, `390×844`, `1440×900`): `0px` horizontal overflow, zero truncation on 6-item Customer bottom nav (`SOS`) and 5-item Panel bottom nav (`Menu`), styled frosted tabs on `/admin/ads`, styled KPI cards on `/manager`, single mobile `+ Post Ad` FAB + Cloudinary `f_auto,q_auto,w_900` image on `/customer/media`, `Live (1)` card on `/admin/ads`, zero console errors, and zero page errors.
   - **Known Environmental Note**: Cold DB queries against remote Supabase Seoul (`aws-0-ap-northeast-2.pooler.supabase.com:6543`) still take ~1.1s+ per roundtrip and occasionally throw `P1001` under burst load (pre-existing infrastructure latency, e.g., `GET /api/worker/dashboard` and cold `POST /api/auth/login`). Moving Supabase closer (e.g., `ap-south-1` Mumbai) or using local PostgreSQL for dev will eliminate cold network lag.
+
+## Working Plan — Profitable Subscriptions, 1M/6M/1Y Durations, Demo Checkout & Service/Subscription Offers
+1. **Schema & Profitable Indian Pricing (`server/prisma/schema.prisma`, `seedCatalogData.ts`, `configService.ts`)**:
+   - Add `CouponTargetScope` (`SERVICE`/`SUBSCRIPTION`/`ALL`), `SubscriptionBillingCycle` (`MONTHLY`/`HALF_YEARLY`/`YEARLY`), `WalletTransactionType.SUBSCRIPTION_PAYMENT`, and `SubscriptionPayment` table.
+   - Extend `SubscriptionPlan` with `sixMonthPriceInr`, `yearlyPriceInr`, `maxDiscountPerBookingInr`, `monthlyDiscountCapInr`, `platformFeeCapInr`, `cashbackPct`, `cashbackCapInr`, `minOrderForDiscountInr` using profitable Indian pricing (`FREE`: ₹0 | `PLUS`: ₹149/₹749/₹1,299 | `PRO`: ₹349/₹1,749/₹2,999 | `ULTRA`: ₹699/₹3,499/₹5,999).
+   - Extend `CustomerSubscription` with billing cycle, paid/discount/original amounts, payment ref/method/status, and `couponCode`.
+   - Extend `Coupon` (`targetScope`, `applicablePlans`, `isPublicBanner`, `DateTime` `validFrom`/`validUntil`) and `CouponRedemption` (nullable `bookingId`, optional `subscriptionId`).
+2. **Backend Durations, Demo Checkout, Loss-Proof Caps & Offer Validation**:
+   - `subscriptionService.ts`: real calendar-month expiry (`+1/+6/+12` months), `daysRemaining`, renewal stacking on same plan, per-booking ₹ cap + monthly discount cap + `minOrderForDiscountInr` (₹299), `checkoutCustomerSubscription` (WALLET_DEMO / UPI_DEMO / CARD_DEMO with SUCCESS/FAIL), and history.
+   - `warrantyService.ts`: honor plan `warrantyDays` (7/15/30/45, removing `Math.min(15)` clamp) and compute ServePoints on post-discount bill using plan `cashbackPct` & `cashbackCapInr`.
+   - `couponService.ts`: Best-of-Two / 18% cap on service bookings (no blind stacking), duration-capped subscription coupon validation (`1M max 25% / 6M max 15% / 1Y max 10%`), `DateTime` window checks, `applicablePlans` matching, and public banner offers endpoint.
+   - `subscriptionRoutes.ts`, `adminRoutes.ts`, `managerRoutes.ts`: wire `/checkout`, `/validate-offer`, `/history`, `/admin/subscriptions/overview`, `/admin/subscriptions/plans/:id`, and upgraded `/coupons` Zod schemas.
+3. **Frontend UI & Platform Sync**:
+   - `CustomerSubscriptions.jsx`: `1M`/`6M`/`1Y` switcher, real `daysRemaining` countdown & progress bar, monthly savings cap meter, public subscription offers strip, payment history table, and checkout routing.
+   - `SubscriptionCheckout.jsx` (`/customer/subscriptions/checkout`): dedicated demo payment page with duration toggle, offer code box, live Wallet/UPI/Card payment modes, simulated Success/Fail outcomes, and receipt.
+   - `AdminCoupons.jsx`: Offer Scope (`SERVICE`/`SUBSCRIPTION`/`ALL`), target plans checkboxes (`PLUS`/`PRO`/`ULTRA`), `datetime-local` expiry time, `Show on Subscription Page` toggle, and live/scheduled/expired status pills (shared across Admin & Manager).
+   - `CustomerDashboard.jsx`: active plan + `daysRemaining` / expiry sync pill.
+4. **Verification**: `prisma db push` + `prisma generate` + re-seed plans, `tsc` + `vite build`, and live end-to-end API checks (real date math, checkout fail/success, coupon scope/cap/Best-of-Two, warranty & cashback math).
+
+
+## Working Plan — Profitable Subscriptions, 1M/6M/1Y Durations, Demo Checkout & Service/Subscription Offers
+1. **Schema & Profitable Indian Pricing (`server/prisma/schema.prisma`, `seedCatalogData.ts`, `configService.ts`)**:
+   - Add `CouponTargetScope` (`SERVICE`/`SUBSCRIPTION`/`ALL`), `SubscriptionBillingCycle` (`MONTHLY`/`HALF_YEARLY`/`YEARLY`), `WalletTransactionType.SUBSCRIPTION_PAYMENT`, and `SubscriptionPayment` table.
+   - Extend `SubscriptionPlan` with `sixMonthPriceInr`, `yearlyPriceInr`, `maxDiscountPerBookingInr`, `monthlyDiscountCapInr`, `platformFeeCapInr`, `cashbackPct`, `cashbackCapInr`, `minOrderForDiscountInr` using profitable Indian pricing (`FREE`: ₹0 | `PLUS`: ₹149/₹749/₹1,299 | `PRO`: ₹349/₹1,749/₹2,999 | `ULTRA`: ₹699/₹3,499/₹5,999).
+   - Extend `CustomerSubscription` with billing cycle, paid/discount/original amounts, payment ref/method/status, and `couponCode`.
+   - Extend `Coupon` (`targetScope`, `applicablePlans`, `isPublicBanner`, `DateTime` `validFrom`/`validUntil`) and `CouponRedemption` (nullable `bookingId`, optional `subscriptionId`).
+2. **Backend Durations, Demo Checkout, Loss-Proof Caps & Offer Validation**:
+   - `subscriptionService.ts`: real calendar-month expiry (`+1/+6/+12` months), `daysRemaining`, renewal stacking on same plan, per-booking ₹ cap + monthly discount cap + `minOrderForDiscountInr` (₹299), `checkoutCustomerSubscription` (WALLET_DEMO / UPI_DEMO / CARD_DEMO with SUCCESS/FAIL), and history.
+   - `warrantyService.ts`: honor plan `warrantyDays` (7/15/30/45, removing `Math.min(15)` clamp) and compute ServePoints on post-discount bill using plan `cashbackPct` & `cashbackCapInr`.
+   - `couponService.ts`: Best-of-Two / 18% cap on service bookings (no blind stacking), duration-capped subscription coupon validation (`1M max 25% / 6M max 15% / 1Y max 10%`), `DateTime` window checks, `applicablePlans` matching, and public banner offers endpoint.
+   - `subscriptionRoutes.ts`, `adminRoutes.ts`, `managerRoutes.ts`: wire `/checkout`, `/validate-offer`, `/history`, `/admin/subscriptions/overview`, `/admin/subscriptions/plans/:id`, and upgraded `/coupons` Zod schemas.
+3. **Frontend UI & Platform Sync**:
+   - `CustomerSubscriptions.jsx`: `1M`/`6M`/`1Y` switcher, real `daysRemaining` countdown & progress bar, monthly savings cap meter, public subscription offers strip, payment history table, and checkout routing.
+   - `SubscriptionCheckout.jsx` (`/customer/subscriptions/checkout`): dedicated demo payment page with duration toggle, offer code box, live Wallet/UPI/Card payment modes, simulated Success/Fail outcomes, and receipt.
+   - `AdminCoupons.jsx`: Offer Scope (`SERVICE`/`SUBSCRIPTION`/`ALL`), target plans checkboxes (`PLUS`/`PRO`/`ULTRA`), `datetime-local` expiry time, `Show on Subscription Page` toggle, and live/scheduled/expired status pills (shared across Admin & Manager).
+   - `CustomerDashboard.jsx`: active plan + `daysRemaining` / expiry sync pill.
+4. **Verification**: `prisma db push` + `prisma generate` + re-seed plans, `tsc` + `vite build`, and live end-to-end API checks (real date math, checkout fail/success, coupon scope/cap/Best-of-Two, warranty & cashback math).
+
+## Verification & Handoff — Profitable Subscriptions, 1M/6M/1Y Durations, Demo Checkout & Offers
+- `npx prisma db push --accept-data-loss` (safe unique index on brand-new nullable `coupon_redemptions.subscriptionId`) synced Supabase PostgreSQL schema; stopped child `tsx watch` node process (`PID 15940`) briefly to release Windows DLL lock and ran `npx prisma generate` (`v6.19.3`, 338ms).
+- Synced 4 profitable Indian-market plans live in DB (`FREE`: ₹0 | `PLUS`: ₹149/₹749/₹1,299 | `PRO`: ₹349/₹1,749/₹2,999 | `ULTRA`: ₹699/₹3,499/₹5,999) with per-booking ₹ caps (`₹150/₹300/₹500`), monthly caps (`₹600/₹1,500/₹3,000`), `minOrderForDiscountInr: 299`, platform fee caps (`FREE 5% cap ₹99`, `PLUS 2% cap ₹49`, `PRO/ULTRA ₹0`), ServePoints cashback (`1/2/3/4%`, caps `₹50/₹100/₹150/₹250`), and warranty (`7/15/30/45d`); updated `commercial_config.servePointsCashbackPct` to `1`.
+- Fixed `warrantyService.ts` (removed `Math.min(15)` clamp, now honors plan `warrantyDays` up to 90d, calculates ServePoints on post-discount net bill with plan `cashbackPct`/`cashbackCapInr`).
+- Implemented Best-of-Two / 18% combined service discount ceiling + subscription offer duration caps (`1M max 25%`, `6M max 15%`, `1Y max 10%`) + `DateTime` validity window + `isPublicBanner` isolation in `couponService.ts`.
+- Verified `npm --prefix server run build` (`tsc`: exited `0`) and `npm --prefix client run build` (`vite build`, 998 modules: exited `0`).
+- Verified live DB E2E (`verify_subs.ts`, 8/8 checks passed): real calendar-month math (`Jan 31 -> Feb 28 / Jul 31 / Jan 31`), DB plan prices, offer scope & public banner isolation, duration-based coupon caps (`PRO 1M=₹87`, `6M=₹262`, `1Y=₹299`), demo `FAIL` checkout without debit/activation, demo `SUCCESS` `WALLET_DEMO` checkout (`₹1,487`, `182d` remaining), same-plan renewal stacking (`212d` remaining), and auto-expiry revert to `FREE`. Synthetic test rows deleted in `finally`.
+- Note: Restart `npm run dev` (or touch a server file so `tsx watch` respawns) so the running backend loads the newly generated Prisma Client and routes.
+
+## Working Plan — Pet Services Cleanup, Real Certificate Uploads & Worker Care Cockpit
+1. **Database & Upload Infrastructure (`server/prisma/schema.prisma`, `server/src/services/cloudinaryService.ts`)**:
+   - Add `PetProfile` (`pet_profiles`) and `PetHealthDocument` (`pet_health_documents`) models linked to `User` (and `verifiedByWorkerId` -> `WorkerProfile`), keeping all existing models intact.
+   - Extend `cloudinaryService.ts` with `uploadDocumentToCloudinary()` supporting both images (`JPG`/`PNG`/`WEBP`) and `PDF` documents (`resource_type: 'raw'` with `.pdf` extension), enforcing 5 MB limit and strict MIME validation.
+2. **Backend Pet API & Booking Sync (`server/src/services/petService.ts`, `server/src/routes/petRoutes.ts`, `server/src/app.ts`, `server/src/services/bookingService.ts`, `server/src/routes/workerRoutes.ts`, `server/src/routes/bookingRoutes.ts`)**:
+   - Add `/api/pets/*` routes: CRUD for customer pet profiles, real document upload/list/delete, `POST /api/pets/bookings/:bookingId/attach-documents`, worker `PATCH /api/pets/bookings/:bookingId/documents/:docId/verify`, worker `POST /api/pets/bookings/:bookingId/care-log` (with optional photo), worker `POST /api/pets/bookings/:bookingId/vitals`, and worker `PATCH /api/pets/bookings/:bookingId/checklist`.
+   - Enrich `createBooking()` for `pet-services` bookings to snapshot real DB `PetProfile` + `PetHealthDocument` records into `Booking.serviceRequirements` (authoritative, ownership-checked).
+   - Expose safe `petSummary` on `GET /api/worker/jobs` `pendingRequests` (no raw doc URLs/owner phone before accept) and live-enriched `petDocuments` + full pet details on assigned jobs and `GET /api/bookings/:id`.
+3. **Customer Pet Services Cleanup & Full Real Wiring (`client/src/utils/petApi.js`, `PetHub.jsx`, `PetPremiumFlow.jsx`, `PetRelocationDemo.jsx`, `ServiceBookingPage.jsx`, `LiveTracking.jsx`, `BookingHistory.jsx`)**:
+   - **Safely remove** only the `"Custom Box for ..."` (`Custom Pet Supplies Subscription`) card and `"Emergency Vet Consult 24/7"` CTA box from `PetHub.jsx` (and redirect `?type=subscription` in `PetPremiumFlow.jsx` back to `/customer/pet-services`), keeping every other Pet Services feature intact.
+   - Upgrade `PetHub.jsx`: DB-synced multi-pet profiles (no fake `"Max"` default, optional legacy localStorage import, pet photo upload), real Digital Pet Health Vault (Cloudinary JPG/PNG/PDF upload, expiry alerts, preview modal, download, visible delete icon), fixed StatusPills (`Boarding` red `Cancelled` bug fixed), honest walk tracker preview/live link, and real pet bookings strip.
+   - Fix `PetPremiumFlow.jsx` (real DB pet + docs selector, real `serviceId` mapping instead of falling back to `ac-repair`, exact package price delta handoff, no fake address defaults) and `PetRelocationDemo.jsx` (real vaccination certificate upload to vault + real booking handoff).
+   - Upgrade `ServiceBookingPage.jsx` to pre-load pet profile, inline certificate upload, document attachment checkboxes, and package pricing delta for `pet-services` bookings.
+   - Show pet care updates, vitals summary, and certificate verification status on `LiveTracking.jsx` and `BookingHistory.jsx`.
+4. **Shared Component & Worker Pet Operations Cockpit (`PetDetailsAndDocsCard.jsx`, `WorkerJobs.jsx`, `WorkerPetServices.jsx`, `WorkerFastPopupOverlay.jsx`)**:
+   - Build reusable `PetDetailsAndDocsCard.jsx` displaying pet details, safety alerts (allergies/temperament/special needs/feeding/emergency vet `tel:`), package details, and certificate preview/download + worker Verify/Flag actions.
+   - Wire into `WorkerJobs.jsx` (incoming `petSummary` + active card details/docs + completed badge), `WorkerFastPopupOverlay.jsx` (1-line pet badge), and overhaul `WorkerPetServices.jsx` to run strictly on real DB orders (no hardcoded `DEMO_PET_JOBS`, real care checklist per service type, real live parent care log with photo, real vitals recorder, OTP/proof/completion flow).
+5. **Verification**:
+   - Run `prisma db push` + `prisma generate`, `npm --prefix server run build` (`tsc`), `npm --prefix client run build` (`vite build`), and live E2E API verification covering profile CRUD, real PDF + PNG Cloudinary upload, booking snapshot sync, worker view/verify/care-log/vitals/checklist, and zero regressions on non-pet bookings. Clean up synthetic test records afterward.
+
+## Verification & Handoff — Pet Services Cleanup, Real Certificate Uploads & Worker Care Cockpit
+- **Safe Removals (nothing else removed)**:
+  - Removed `"Custom Box for ..."` (`Custom Pet Supplies Subscription`) card and `"Emergency Vet Consult 24/7"` CTA box from `client/src/pages/customer/PetHub.jsx`.
+  - Redirected legacy `?type=subscription` in `client/src/pages/customer/PetPremiumFlow.jsx` back to `/customer/pet-services`, while keeping Grooming, Vet Home Checkup, Daily Dog Walking, Boarding, Training, Photography, and Relocation intact.
+- **Database & Storage**:
+  - Added `PetProfile` (`pet_profiles`) and `PetHealthDocument` (`pet_health_documents`) models in `server/prisma/schema.prisma`, synced to PostgreSQL (`prisma db push`), and regenerated Prisma Client (`v6.19.3`).
+  - Extended `server/src/services/cloudinaryService.ts` with `uploadDocumentToCloudinary()` (JPG/PNG/WebP + PDF up to 5 MB) and `buildSignedCloudinaryRawDownloadUrl()` — caught and fixed Cloudinary free-tier `401 Unauthorized` on public raw PDFs via HMAC-signed proxy route `GET /api/pets/documents/:id/file?exp=...&sig=...` (`200 OK`, `application/pdf`, `403` on tampered sig).
+- **Backend API & Booking/Worker Sync**:
+  - Created `server/src/services/petService.ts` and `server/src/routes/petRoutes.ts` mounted at `/api/pets` (multi-pet CRUD, real doc upload/delete, attach docs to active booking, worker document verify/flag, live care-log updates with photo, vitals recorder with optional profile sync, and service-specific checklist persistence).
+  - Updated `bookingService.ts` (`enrichPetBookingRequirements`), `bookingRoutes.ts` & `workerRoutes.ts` (`enrichBookingsWithLivePetDocs` + privacy-safe `petSummary` on pending requests), `matchingService.ts`, and `realtime.ts`.
+- **Frontend Customer & Worker Flows**:
+  - Created `client/src/utils/petApi.js` and reusable `client/src/components/PetDetailsAndDocsCard.jsx` (pet profile header, safety alerts for allergies/medical/special needs, feeding & clickable emergency vet `tel:`, package details, certificate preview modal for images & PDFs, worker Verify/Flag controls, live care timeline, and vitals summary).
+  - Rebuilt `PetHub.jsx` (DB-synced multi-pet profiles + legacy localStorage import, real Health Vault uploads with visible Trash icon & preview modal, fixed `Boarding`/`Training` StatusPills, real active walk link/GPS preview, recent pet bookings strip), fixed `PetPremiumFlow.jsx` (real `serviceId` mapping instead of falling back to `ac-repair`, real pet/doc selector, package delta handoff, no fake addresses), fixed `PetRelocationDemo.jsx` (real cert upload + live booking handoff), wired `ServiceBookingPage.jsx`, `LiveTracking.jsx`, `BookingHistory.jsx`, `WorkerFastPopupOverlay.jsx`, and `WorkerJobs.jsx`.
+  - Overhauled `WorkerPetServices.jsx` to run strictly on live PostgreSQL bookings (removed hardcoded `DEMO_PET_JOBS`), with real certificate verification, service-specific care protocol checklists, live care update + photo sender, and vitals/advice recorder.
+- **Verification Results**:
+  - `npm --prefix server run build` (`tsc`): exited `0` (0 errors).
+  - `npm --prefix client run build` (`vite build`, 1000 modules): exited `0`.
+  - Live E2E (`verify_full_pet_worker.mjs` + `verify_pet_e2e.mjs` + `verify_pdf_and_worker.mjs`): passed 100% — real Cloudinary PNG (`200 image/png`), signed PDF proxy (`200 application/pdf`, tampered sig `403`), cross-user isolation (`404`), unassigned worker block (`403`), booking snapshot enrichment, Admin dispatch to `petservices.worker@gmail.com`, Worker `/api/worker/jobs` full pet details + certs + `previewUrl`, verify/flag notifications, care-log photo (`res.cloudinary.com/.../pet-care-logs/...`), vitals weight sync (`24 -> 25.2 kg`), checklist persistence, and Customer live read (`GET /api/bookings/:id`). All synthetic test profiles, docs, and bookings cleaned up cleanly.
+
+## Working Plan — Performance Optimization (Exhibition Speed), Worker Earnings Audit & Demo Withdrawal
+1. **Verified Root Causes**:
+   - **Latency**: `server/.env` points to remote Supabase Seoul (`aws-0-ap-northeast-2.pooler.supabase.com:6543`) where a single `SELECT 1` takes **791–2479ms**. Uncached catalog/service/entitlement/wallet/address/auth endpoints + sequential DB round-trips + synchronous `flushNotificationOutbox()` + blocking `broadcastWorkerLocationToActiveBookings()` + frontend sequential waterfalls & double-fetches compound into **4–10s per step** (`evaluate`: `3,697ms`, `services/ac-repair`: `2,589ms`, `auth/me`: `2,847ms`, `plans`: `2,056ms`, `wallet`: `1,351ms`, `addresses`: `868ms`).
+   - **Worker Earnings & Fee Audit**:
+     - `requestWithdrawal` in `client/src/pages/worker/workerApi.js` is a **fake stub** (`async () => ({ ok: true })`); no `WorkerWithdrawal` model or backend route exists.
+     - **Tip Lost Bug**: `SC-BK-2026-655D0D` had `tipAmount: 20` paid *before* `workerEarningLedger` creation, so `paymentService.ts` created ledger with `passThroughAmount: 0`, losing ₹20!
+     - **Cash Settlement Bug**: `confirmCashDemoCollected` set `cashDueToPlatform = commissionAmt` ignoring platform-funded discounts (`SC-BK-2026-482813`: worker lost ₹99 discount), customer `platformFee` collected in cash (`SC-BK-2026-7A1963`: ₹12), and online `depositPaid` offsets.
+     - **Stale `subStatus` & Duplicate `CASH_DEMO PENDING` rows**: closed bookings still showed `subStatus: 'PAYMENT_PENDING'`, and repeated Cash clicks stacked duplicate `PENDING` rows.
+     - **B2B Payout Gap**: completed `B2BWorkOrderAssignment.payoutInr` was not counted in `/api/worker/earnings`.
+     - **WorkerEarnings UI Bugs**: hardcoded `20%` commission text (real config is `25%`), `Received Payout` KPI showed `totalTakeHome`, edit payout modal wasn't pre-filled, no job-by-job ledger breakdown, no withdrawal history table.
+2. **Backend Earnings, Fee Fixes & Demo Withdrawal (`schema.prisma`, `workerPayoutService.ts`, `paymentService.ts`, `executionService.ts`, `workerRoutes.ts`, `adminRoutes.ts`, `b2bService.ts`)**:
+   - Add `WorkerWithdrawalStatus` enum & `WorkerWithdrawal` model (`worker_withdrawals`) to `schema.prisma`, push & regenerate Prisma Client.
+   - Fix `paymentService.ts` & `executionService.ts`: always include `booking.tipAmount` in `passThroughAmount`/`workerNetAmount`, fix cash settlement math (`cashDelta = cashCollected - workerServiceNet`), set `subStatus: 'SETTLED'` on closure, reuse/supersede stale `CASH_DEMO PENDING` rows.
+   - Create `workerPayoutService.ts`: authoritative `computeWorkerEarningsSummary`, validated `saveWorkerPayoutAccount`, atomic row-locked `requestWorkerWithdrawal` (`SUCCESS` instant / `PROCESSING` / `FAIL` demo outcomes), `updateWithdrawalStatusAdmin`, and real-time `worker:withdrawal_updated` event.
+   - Wire `/api/worker/earnings`, `/api/worker/payout-account`, `/api/worker/withdrawals`, and Admin `/api/admin/payments` + `PATCH /api/admin/withdrawals/:id`.
+   - Reconcile the 3 historical ledger anomalies (`SC-BK-2026-655D0D`, `SC-BK-2026-482813`, `SC-BK-2026-7A1963`) & stale `subStatus` / duplicate pending cash rows.
+3. **Exhibition-Grade Backend & Frontend Speed (`outboxService.ts`, `catalogRoutes.ts`, `subscriptionService.ts`, `walletService.ts`, `locationRoutes.ts`, `authRoutes.ts`, `couponService.ts`, `bookingService.ts`, `executionService.ts`, `bookingApi.js`, `ServiceBookingPage.jsx`, `LiveTracking.jsx`, `WorkerJobs.jsx`, `CustomerDashboard.jsx`)**:
+   - Add `scheduleOutboxFlush()` (coalesced async socket delivery right after commit, zero HTTP blocking while keeping durable DB outbox intact) and make `broadcastWorkerLocationToActiveBookings` non-blocking.
+   - Add `asyncDispatch` option for `POST /api/bookings` so booking creation commits `MatchingSession` atomically and dispatches Stage 1 immediately in background without blocking customer navigation.
+   - Cache catalog items, service details, plans, plan entitlements, public offers, wallet summaries, saved addresses, and `/auth/me` with immediate invalidation on every write + non-blocking startup cache pre-warming.
+   - Parallelize `ServiceBookingPage.jsx` fetches, add safe client-side TTL caches & in-flight deduplication, remove double `loadJobs()` / `loadBooking()` refetches, remove 2000ms GPS wait before `EN_ROUTE`/`ARRIVED`, and apply instant optimistic/server-returned booking state patches.
+4. **WorkerEarnings UI Overhaul (`workerApi.js`, `WorkerEarnings.jsx`)**:
+   - Wire real withdrawal API, accurate KPIs, dynamic commission %, wallet breakdown equation, pre-filled UPI/Bank setup modal, demo withdrawal modal with quick % pills + simulation outcome selector + UTR receipt, withdrawal history table, and job-by-job fee/tip/net ledger table.
+5. **Verification**:
+   - `tsc` + `vite build`, live DB E2E test for earnings math + concurrent withdrawal safety + demo withdrawal (`SUCCESS`/`PROCESSING`/`FAIL` + balance check + cleanup), and before/after API timing benchmark.
+
+## Verification & Handoff — Exhibition Speed, Worker Earnings Audit & Demo Withdrawal
+- **Schema & Database (`server/prisma/schema.prisma`)**:
+  - Added `WorkerWithdrawalStatus` enum (`PENDING`, `PROCESSING`, `COMPLETED`, `FAILED`) and `WorkerWithdrawal` model (`worker_withdrawals`) linked to `WorkerProfile`.
+  - Pushed to Supabase PostgreSQL (`prisma db push --skip-generate`: synced in 10.18s) and regenerated Prisma Client (`v6.19.3`, 353ms).
+- **Worker Earnings, Platform Fees & Historical Reconciliation**:
+  - Built `server/src/services/workerPayoutService.ts`: single source of truth `computeWorkerEarningsSummary`, strictly validated `saveWorkerPayoutAccount` (UPI & Bank/IFSC), row-locked `FOR UPDATE` `requestWorkerWithdrawal` (`SUCCESS` instant with `UTRDEMO...`, `PROCESSING` hold, `FAIL` no deduction), `listWorkerWithdrawals`, `listAdminWithdrawals`, and `updateWithdrawalStatusAdmin` with Socket.IO `worker:withdrawal_updated`.
+  - Fixed `server/src/services/paymentService.ts` & `executionService.ts`: always include `booking.tipAmount` in `passThroughAmount`/`workerNetAmount` (even if tip arrived before ledger creation), exact cash settlement math (`cashDueToPlatform = Math.max(0, cashDueFromCustomer - workerServiceNet)` so platform absorbs discounts and captures customer platformFee collected in cash), set `subStatus: 'SETTLED'` on closure, reuse/supersede stale `CASH_DEMO PENDING` rows, and fixed `ReferenceError: promptedRatingIdsRef` crash bug on Worker `Confirm Cash Collected` in `WorkerJobs.jsx`.
+  - Included completed `B2BWorkOrderAssignment.payoutInr` in worker earnings and wired cache invalidation in `b2bService.ts`, `walletService.ts`, `paymentService.ts`, and `executionService.ts`.
+  - Reconciled historical DB rows: `SC-BK-2026-655D0D` (`passThrough: 20`, `workerNet: 267`, superseded 5 duplicate pending cash rows), `SC-BK-2026-482813` (`cashDueToPlatform: 187 -> 88`), `SC-BK-2026-7A1963` (`cashDueToPlatform: 50 -> 62`), and 2 closed bookings with stale `subStatus: 'PAYMENT_PENDING'` -> `'SETTLED'`.
+  - Rebuilt `client/src/pages/worker/WorkerEarnings.jsx` (replaced fake `requestWithdrawal` stub in `workerApi.js`, accurate KPIs, dynamic 25% fee text, full wallet math breakdown, pre-filled UPI/Bank edit modal, demo withdrawal modal with quick 25%/50%/Max + outcome simulator + UTR receipt, withdrawal history, job-by-job earnings ledger) and added `Worker Demo Withdrawals` table in `client/src/pages/admin/AdminBookings.jsx`.
+- **Performance Optimization (Zero Feature Loss)**:
+  - Root cause confirmed: `DATABASE_URL` points to remote Supabase Seoul (`ap-northeast-2`) where a single `SELECT 1` takes `791–2,479ms` from India.
+  - Added bounded `TtlCache` + write invalidation + non-blocking startup pre-warming (`catalogRoutes.ts`, `subscriptionService.ts`, `walletService.ts`, `locationRoutes.ts`, `authRoutes.ts`, `couponService.ts`, `bookingRoutes.ts`, `workerRoutes.ts` `workerProfileId` cache, `workerPayoutService.ts`).
+  - Added non-blocking `scheduleOutboxFlush()` in `outboxService.ts`, non-blocking `broadcastWorkerLocationToActiveBookings`, and `{ asyncDispatch: true }` on `POST /api/bookings` so writes return immediately after DB commit while Stage 1 dispatch & Socket.IO delivery run right behind.
+  - Frontend: client TTL caches & in-flight deduplication in `bookingApi.js` & `workerApi.js`, parallelized `ServiceBookingPage.jsx` fetches, coalesced `LiveTracking.jsx` (`20s` socket-aware backup poll) and `WorkerJobs.jsx` (eliminated double `loadJobs()` refetch loop & removed 2000ms blocking GPS wait on `Ready to Go` / `Mark Arrived`, added optimistic booking patch).
+- **Verified Results**:
+  - `npm --prefix server run build` (`tsc`): exited `0`.
+  - `npm --prefix client run build` (`vite build`, 1000 modules): exited `0` (5.93s).
+  - Live E2E (`verify_earnings_and_withdrawals.cjs`): passed 100% — `₹1,572 available + ₹861 cash = ₹2,433 net` exact, `SC-BK-2026-655D0D` tip `₹20` included (`₹267`), payout validation (`400` bad UPI/IFSC/missing account), `FAIL` no deduction, `over-balance` blocked, `SUCCESS` instant UTR deduction (`1572 -> 1372`), `PROCESSING` hold (`1372 -> 1222`), concurrent double-withdrawal race (`1×201, 1×400`), synthetic rows cleaned up & payout account restored.
+  - Before → After live API timings (`http://localhost:5000`, warm cache): `catalog/categories` `1490ms -> 10ms`, `catalog/services` `1775ms -> 18ms`, `catalog/plans` `2056ms -> 7ms`, `catalog/services/ac-repair` `2589ms -> 6ms`, `auth/me` `2847ms -> 3ms`, `subscriptions/me` `2369ms -> 14ms`, `subscriptions/evaluate` `3697ms -> 16ms`, `wallet` `1351ms -> 15ms`, `location/addresses` `868ms -> 3ms`, `bookings?summary=1` `2273ms -> 5ms`, `worker/earnings` `3034ms -> 8ms`.
+  - Note: Fresh cold DB writes/reads still pay ~800ms–1.2s per SQL round-trip solely because Supabase is hosted in Seoul (`ap-northeast-2`); for instant exhibition cold-writes, consider a Supabase `ap-south-1` (Mumbai) project or local PostgreSQL.
+  - Note: Updated backend dev server started cleanly on port `5000` (`task-194`, `tsx watch src/index.ts`).
+
+---
+
+## Working Plan — Real End-to-End Quote-First Verticals (Food & Kitchen, Travel & Commute, Events), Manager-Approved Withdrawals/Refunds & Unified Revenue Tracking
+
+### 1. Core Architectural Design (Zero Demo Data, Real Indian Workflows)
+- **Shared Quote-First Engine (`food-kitchen`, `travel-commute`, `events-hub`)**:
+  - **Lifecycle**:
+    1. Customer submits real-life service needs on dedicated per-service cards → creates real PostgreSQL `Booking` (`bookingMode: ADVANCE`, `isQuoteFirst: true`, `status: PENDING_WORKER_ACCEPTANCE`, `subStatus: 'quote_requested'`).
+    2. Worker receives real DB request in live cockpit (zero `DEMO_*_JOBS`) → **customer ↔ worker phone numbers unlocked immediately on assignment/acceptance** so both can call and finalize details before quoting or paying.
+    3. Worker submits **Itemized Initial Quotation v1** (`quoteType: INITIAL`) with line items (dishes/groceries/labour, km/toll/parking/night halt, decor/AV/catering/staff) + suggested Advance % (`20%–50%`, default `30%`).
+    4. Customer reviews in `LiveTracking.jsx` (and My Bookings / Hub Active Orders strip): can **Decline / Request Changes (₹0 free cancellation before advance!)** or **Approve ("Done")**.
+    5. Approving initial quote moves booking to `AWAITING_PAYMENT` (`depositRequired = suggestedAdvanceAmount`, `subStatus: 'quote_accepted_awaiting_advance'`).
+    6. **Hard Safety Guard**: Worker **cannot** start service (`EN_ROUTE` / `IN_PROGRESS`) until initial quotation is approved **AND** advance payment is completed online (`UPI`/`Card`/`Wallet` — Cash blocked for advance deposit).
+    7. Once advance is paid → `CONFIRMED` (`paymentStatus: DEPOSIT_PAID`, `subStatus: 'advance_paid_ready'`). Continuous GPS is **NOT required** for Travel/Food/Events (`startQuoteFirstBooking` allows starting cleanly after advance paid; arrival OTP optional/available for home-entry services).
+    8. **Editable / Revisable Quotation Until Service Ends**: At any stage before `COMPLETED`/`CLOSED`, worker may submit revised/addendum quote versions (`v2`, `v3`..., `quoteType: REVISION`) for extra catering guests/dishes/groceries, travel extra km/toll/parking/waiting/night allowance (`bhatta`), or event overtime/lighting/decor. Prior versions remain immutable in DB history. Customer **Approve** updates `totalAmount` & balance due; **Decline Revision** rejects only that addendum and keeps the previously agreed scope active (**NO blind ₹199 cancel fee!**).
+    9. On completion (`COMPLETED`, blocked only if a `PENDING` quote awaits decision), customer pays remaining balance (`totalAmount - depositPaid`) via UPI/Card/Wallet/Cash → `CLOSED` (`subStatus: 'SETTLED'`), exact 25% platform commission deducted & worker net credited in `WorkerEarningLedger`.
+- **Contact Visibility**: On Quote-First verticals (`food-kitchen`, `travel-commute`, `events-hub`), unlock customer & worker phone numbers immediately when assigned/accepted (including during quoting & pre-advance coordination). Keep non-quote-first Home Repairs privacy untouched.
+- **Safety, Fair Cancellation & Refund Rules**:
+  - Before advance paid: ₹0 free cancellation for both sides.
+  - After advance paid (before start): Worker cancels → 100% refund queued for Manager review/credit to customer wallet + strike/alert. Customer cancels → tiered fair suggestion (`> 24h` = 90% refund / 10% fee; `< 24h` = 50% refund / 50% fee), recorded with `refundStatus: 'PENDING_MANAGER_REVIEW'` so Manager approves/credits customer wallet.
+  - Domain safety: Food FSSAI/hygiene/pure-veg/Jain/allergies checklist; Travel vehicle number/driver license/RC/PUC/start-end odometer/halts/real SOS (`/api/bookings/sos` alerting Admin+Manager live instead of dead `/api/users/customer/sos`); Events venue/run-of-show/AV/noise compliance checklist.
+
+### 2. Schema Changes (`server/prisma/schema.prisma`)
+- Add `QuotationType` enum (`INITIAL`, `REVISION`, `EXTRA_WORK`).
+- Extend `BookingQuotation`: `quoteType @default(EXTRA_WORK)`, `suggestedAdvancePct @default(0)`, `suggestedAdvanceAmount @default(0)`, `previousTotal @default(0)`, `notes String?`.
+- Extend `Booking`: `isQuoteFirst Boolean @default(false)`, `advanceApprovedAt DateTime?`.
+- Extend `WorkerWithdrawal`: `@default(PENDING)` status + `reviewedById`, `reviewedAt`, `reviewNote` (+ `User` reverse relation `reviewedWithdrawals`).
+- Extend `BookingCancellation`: `refundReviewedById`, `refundReviewedAt`, `refundNote`.
+- Mark all 15 Food & Kitchen (5), Travel & Commute (4), and Events Hub (6) `ServiceCatalogItem` rows with `workflowKey: 'quote_first'` via idempotent migration/seed script.
+
+### 3. Manager-Approved Withdrawals & Cancellation Refunds (ALL Services)
+- **`workerPayoutService.ts`**: Every worker withdrawal request is created as **`PENDING`** (funds held/reserved immediately to prevent double-spend) and emits `worker:withdrawal_requested` to `manager:ops` & `admin:ops` + DB notifications. Payout moves to **`COMPLETED`** ONLY after Manager (or Admin) approves (optional UTR/note). Rejecting (`FAILED`) immediately restores funds to `availableBalance`.
+- **Manager Routes (`managerRoutes.ts`)**: `GET /api/manager/withdrawals`, `PATCH /api/manager/withdrawals/:id`, `GET /api/manager/cancellations`, `PATCH /api/manager/cancellations/:id/refund`, `GET /api/manager/analytics`, plus revenue & pending-approval KPIs in `GET /api/manager/dashboard`.
+- **Manager UI (`ManagerPayouts.jsx` at `/manager/payouts`)**: Two tabs — **Worker Withdrawal Requests** & **Cancelled Bookings & Refund Requests** — linked in `Sidebar.jsx`, with real-time Socket.IO refresh. Sync `AdminBookings.jsx` Payments tab and `WorkerEarnings.jsx` (remove fake instant-outcome radio; show Manager-Approval status clearly).
+
+### 4. Unified Total Revenue Tracking (`analyticsService.ts`)
+- Fix critical mismatch where `GET /api/admin/analytics` returned `{ stats, recentBookings }` while `AdminAnalytics.jsx` expected `{ kpis, monthlyData, topServices }`.
+- Build shared `server/src/services/analyticsService.ts` calculating reconciled PostgreSQL figures for BOTH Admin and Manager (with optional city filter): Gross Booking GMV (advance deposits, final settlements, visiting fees, tips), Platform Commission, Customer Platform Fees, Subscription Revenue, Ad Revenue, B2B Paid & Unpaid Invoices, Refunds, Worker Net Payouts, Pending/Completed Withdrawals, COD Cash/Due, Category-wise breakdown, 6-month trend, and Top Services.
+- Update `AdminDashboard.jsx`, `AdminAnalytics.jsx`, and `ManagerDashboard.jsx` to display accurate live revenue & pending withdrawal/refund alerts.
+
+### 5. Customer & Worker Pages Overhaul (Zero Demo Arrays)
+- **Shared UI**: `client/src/components/QuoteFirstPanel.jsx` (worker itemized quote builder/reviser + customer approve/decline/history + advance CTA + click-to-call phone) & `useSpecializedJobs.js` (`liveOnly: true` option).
+- **Food & Kitchen**:
+  - `FoodKitchenHub.jsx`: 5 separate clean service cards mapped to real DB slugs (`home-chef`, `banquet-catering`, `tiffin-subscription`, `custom-cake`, `dietician-plan`), real Indian needs per card (veg/Jain/non-veg/eggless, spice, allergies, guests, dishes, ingredients by customer/chef, utensils/gas/oven, delivery days/slots, cake weight/flavor/message), active Food orders strip, direct real booking submission → `/customer/live-tracking/:id`.
+  - `WorkerFood.jsx`: remove `DEMO_FOOD_JOBS`, 100% live DB orders, `QuoteFirstPanel`, customer phone, menu/hygiene/FSSAI checklist persisted to DB.
+- **Travel & Commute**:
+  - `TravelCommuteHub.jsx`: 4 separate clean service cards mapped to real DB slugs (`airport-transfer`, `outstation-chauffeur`, `weekend-getaway-driver`, `luxury-cab`), real Indian travel needs (pickup/drop, one-way/round-trip, date/time, passengers, luggage, vehicle preference, stops, flight/train no., driver-only vs with-car, night halt/escort notes), remove hardcoded Ahmedabad coords & dead `/api/users/customer/sos`, wire real SOS (`POST /api/bookings/sos`).
+  - `WorkerTravel.jsx`: remove `DEMO_TRAVEL_JOBS`, 100% live DB orders, `QuoteFirstPanel` (extra km, toll, parking, permit, waiting, night bhatta), vehicle no./license/odometer/halts/safety checklist persisted to DB, customer phone.
+- **Events Hub**:
+  - `EventsHub.jsx`: fix `category=events` → `events-hub`, support both individual service cards (`birthday-decor`, `dj-setup`, `photographer-pro`, `anchor-emcee`, `catering-service`, `stage-lighting`) AND full Event Package Builder sending real `serviceRequirements` to DB (`quote_first`).
+  - `WorkerEvents.jsx`: remove `DEMO_EVENT_JOBS`, 100% live DB orders, `QuoteFirstPanel`, run-of-show timeline & AV checklist persisted to DB, customer phone.
+- **`LiveTracking.jsx` & `ServiceBookingPage.jsx`**: support URL pre-fill of structured requirements + quote-first flow UI (hide locked Start-OTP clutter before advance paid; show `QuoteFirstPanel` prominently with call button, version history, and Pay Advance button).
+
+### 6. Verification Plan
+- Schema push + `prisma generate`, `tsc`, `vite build`.
+- Live E2E script covering: Food catering (book → phone visible → quote v1 → approve → advance pay → start blocked before advance / allowed after → revise quote v2 → approve → complete → settle + 25% fee), Travel trip (book → quote → advance → extra km/toll revision → reject revision keeps original scope → complete), Events package (same flow), real SOS endpoint, Manager withdrawal request → reject restores balance → request → Manager approve settles, cancellation refund Manager approval, and Admin + Manager revenue totals reconciling with PostgreSQL SQL aggregates. Clean up all synthetic test rows afterward and update journal.
+
+## Verification & Handoff — Quote-First Verticals, Manager-Approved Withdrawals/Refunds & Unified Revenue Tracking
+- **Schema & Catalog (`server/prisma/schema.prisma`, `seedCatalogData.ts`, `update_quote_first_catalog.cjs`)**:
+  - Added `QuotationType` enum (`INITIAL`, `REVISION`, `EXTRA_WORK`), `Booking.isQuoteFirst`, `Booking.advanceApprovedAt`, `BookingQuotation` quote-first fields (`quoteType`, `suggestedAdvancePct`, `suggestedAdvanceAmount`, `previousTotal`, `notes`), `WorkerWithdrawal` default `PENDING` + reviewer fields (`reviewedById`, `reviewedAt`, `reviewNote`), and `BookingCancellation` refund review fields (`refundReviewedById`, `refundReviewedAt`, `refundNote`).
+  - Synced to Supabase PostgreSQL (`prisma db push`: 7.95s) and regenerated Prisma Client (`v6.19.3`, 389ms).
+  - Updated all 15 Food & Kitchen (5), Travel & Commute (4), and Events Hub (6) `ServiceCatalogItem` rows to `workflowKey: 'quote_first'`, `defaultBookingMode: ADVANCE`, `allowFast: false`, `allowAdvance: true` (and preserved in `seedCatalogData.ts`).
+- **Backend APIs & Safety Guards (`quoteFirstConfig.ts`, `bookingService.ts`, `executionService.ts`, `paymentService.ts`, `workerPayoutService.ts`, `analyticsService.ts`, `bookingRoutes.ts`, `workerRoutes.ts`, `adminRoutes.ts`, `managerRoutes.ts`)**:
+  - Quote-First lifecycle: immediate phone unlock on assignment (both customer & worker), `POST /api/worker/bookings/:id/quotations` supports `INITIAL` (with `suggestedAdvancePct` 10–80%) & editable `REVISION` anytime before `COMPLETED`/`CLOSED`, initial reject = free change request (₹0 penalty), revision reject = keeps original agreed scope (no ₹199 cancel fee!), `POST /api/worker/bookings/:id/quote-start` + `EN_ROUTE` strictly block start until advance payment is paid online (Cash blocked for advance) and waive mandatory continuous GPS lock!
+  - Fixed real bug caught by E2E: `POST /api/bookings` (`asyncDispatch: true`) now includes `assignedWorker.user` so customer immediately sees worker phone number on booking creation response.
+  - Real SOS endpoint `POST /api/bookings/sos` replaces dead `/api/users/customer/sos` (logs `SupportComplaint` `RIDE_SOS` & alerts Admin + Manager live via Socket.IO `booking:emergency_request`).
+  - Fair Cancellation Refunds & Manager Approvals: every worker withdrawal now starts as `PENDING` (funds held immediately), notifies Manager & Admin (`worker:withdrawal_requested`), and settles ONLY when Manager/Admin approves (`COMPLETED` + UTR) or restores balance if rejected (`FAILED`). Advance-paid cancellations enter `refundStatus: 'PENDING_MANAGER_REVIEW'` with tiered Indian fair suggestion (`>24h` = 90%, `<=24h` = 50%, worker cancel = 100%).
+  - Unified Revenue Analytics (`analyticsService.ts`): fixed `GET /api/admin/analytics` schema mismatch (now returns `kpis`, `revenueBreakdown`, 6-month `monthlyData`, `topServices`, `byCategory`, plus legacy `stats`/`recentBookings`) and added `GET /api/manager/analytics` + revenue/pending approval KPIs on `GET /api/manager/dashboard`.
+- **Frontend UI Overhaul (Zero Demo Arrays)**:
+  - Shared `QuoteFirstPanel.jsx` integrated into `LiveTracking.jsx`, `WorkerFood.jsx`, `WorkerTravel.jsx`, `WorkerEvents.jsx`; updated `ServiceBookingPage.jsx` for URL-prefilled structured needs & quote-first mode lock (`₹0 Now`).
+  - Customer Hubs: `FoodKitchenHub.jsx` (5 separate cards mapped to real DB slugs), `TravelCommuteHub.jsx` (4 separate cards + real SOS + no hardcoded Ahmedabad coords), `EventsHub.jsx` (fixed `category=events-hub`, 6 individual cards + full Event Package Builder + active bookings strip).
+  - Worker Cockpits (`WorkerFood.jsx`, `WorkerTravel.jsx`, `WorkerEvents.jsx`): removed all `DEMO_*_JOBS` arrays, running 100% live PostgreSQL via `useSpecializedJobs({ liveOnly: true })` with phone coordination, editable quotations, advance-paid lock, and DB-persisted domain safety checklists (FSSAI/hygiene/Jain, vehicle no./license/odometer/halts, event AV/safety).
+  - Manager & Admin Panels: new `ManagerPayouts.jsx` (`/manager/payouts`, linked in `Sidebar.jsx` & `App.jsx`) for Withdrawal & Cancellation Refund approvals; `WorkerEarnings.jsx` updated to real Manager-approval workflow; `ManagerDashboard.jsx`, `AdminDashboard.jsx`, and `AdminAnalytics.jsx` upgraded with complete live revenue breakdown & pending approval counts.
+- **Verification Results**:
+  - `npm --prefix server run build` (`tsc`): exited `0`.
+  - `npx vite build` (inside `client/`): `1,001` modules transformed, exited `0` (`5.24s`).
+  - Live E2E (`verify_quote_first_and_payouts.cjs` + `verify_manager_payouts_and_analytics.cjs` against live Express + Supabase PostgreSQL):
+    - **Food & Kitchen (`banquet-catering`)**: passed 100% — phone numbers unlocked immediately, start/`EN_ROUTE` blocked before advance (`409`), initial reject free (`₹0`), v2 approved, cash blocked on advance (`400`), online advance paid (`CONFIRMED`), started without GPS lock, mid-service revision v3 (`₹5,200`) approved, completed & settled (`gross=₹5,200`, `platformFee=₹99`, `commission=₹1,275`, `workerNet=₹3,826`).
+    - **Travel & Commute (`outstation-chauffeur` & `airport-transfer`)**: passed 100% — revision decline kept original `₹3,000` scope active; cancelled advance-paid trip queued in Manager queue & refunded `+₹450` to customer wallet.
+    - **Events Hub (`birthday-decor` under `events-hub`)**: passed 100% with phone unlocked & quote-first enabled.
+    - **Real SOS**: logged `SOS-2026-2069C3` in DB & alerted Admin/Manager.
+    - **Manager Withdrawals**: Reject (`₹200`) restored `₹1,572`; Approve (`₹150`, UTR `MGRUTR20261223`) settled cleanly to `₹1,422`.
+    - **Admin & Manager Revenue Analytics Parity**: exact SQL reconciliation (`totalGrossRevenue: ₹5,716`, `bookingGmv: ₹4,207`, `platformCommission: ₹1,042`, `customerPlatformFees: ₹163`, `adRevenue: ₹1,509`, `b2bPendingRevenue: ₹1,009`, `netPlatformRevenue: ₹2,714`, `workerNetPayouts: ₹3,149`, 6 monthly points, 6 top services).
+  - All synthetic verification records cleaned up cleanly. Note: `client` build via `npm --prefix 'd:\...'` hit a Vite lowercase-drive Windows `html-inline-proxy` bug; running `npx vite build` from `D:\PROJECTS\contribution projects\servecircle\client` built cleanly.

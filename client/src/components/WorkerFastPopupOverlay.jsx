@@ -534,6 +534,26 @@ export default function WorkerFastPopupOverlay() {
               {typeof req.distanceKm === 'number' ? ` (${req.distanceKm.toFixed(1)} km away)` : ''}
             </div>
             <div style={{ color: 'var(--sub)' }}>{req.workDescription}</div>
+            {req.petSummary && (
+              <div
+                style={{
+                  marginTop: '6px',
+                  padding: '6px 8px',
+                  borderRadius: '10px',
+                  background: '#fdf2f8',
+                  border: '1px solid #fbcfe8',
+                  color: '#831843',
+                  fontSize: '12px',
+                  fontWeight: 700,
+                }}
+              >
+                Pet: {req.petSummary.petName}
+                {req.petSummary.petType ? ` (${req.petSummary.petType}${req.petSummary.petBreed ? ` · ${req.petSummary.petBreed}` : ''})` : ''}
+                {req.petSummary.petWeightKg != null ? ` · ${req.petSummary.petWeightKg} kg` : ''}
+                {req.petSummary.allergies ? ` · Allergy: ${req.petSummary.allergies}` : ''}
+                {req.petSummary.documentCount > 0 ? ` · ${req.petSummary.documentCount} cert(s)` : ''}
+              </div>
+            )}
           </div>
 
           <div style={{ display: 'flex', gap: '8px' }}>

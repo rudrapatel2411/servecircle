@@ -70,6 +70,34 @@ export async function enqueueNotificationOutbox(
  * Flushes due PENDING/FAILED outbox events over Socket.IO with retry backoff.
  * Returns count of delivered and deferred events for observability/testing.
  */
+let outboxFlushScheduled = false;
+let outboxFlushRunning = false;
+
+/**
+ * Schedules a non-blocking coalesced background flush right after a transaction commits.
+ * Keeps durable NotificationOutbox rows intact without stalling the HTTP response.
+ */
+export function scheduleOutboxFlush() {
+  if (outboxFlushScheduled) return;
+  outboxFlushScheduled = true;
+  setImmediate(async () => {
+    outboxFlushScheduled = false;
+    if (outboxFlushRunning) {
+      // One more quick pass after current flush finishes
+      setTimeout(() => scheduleOutboxFlush(), 150);
+      return;
+    }
+    outboxFlushRunning = true;
+    try {
+      await flushNotificationOutbox();
+    } catch (err) {
+      console.warn('[OutboxFlush] Deferred flush failed (scheduler will retry):', err instanceof Error ? err.message : err);
+    } finally {
+      outboxFlushRunning = false;
+    }
+  });
+}
+
 export async function flushNotificationOutbox(limit = 50): Promise<{ delivered: number; deferred: number }> {
   const now = new Date();
   const [hasDueRow] = await prisma.$queryRaw<Array<{ ok: boolean }>>`

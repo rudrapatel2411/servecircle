@@ -118,6 +118,18 @@ enum CouponDiscountType {
   FLAT
 }
 
+enum CouponTargetScope {
+  SERVICE
+  SUBSCRIPTION
+  ALL
+}
+
+enum SubscriptionBillingCycle {
+  MONTHLY
+  HALF_YEARLY
+  YEARLY
+}
+
 enum NotificationChannel {
   IN_APP
   PUSH
@@ -208,6 +220,12 @@ enum QuotationStatus {
   SUPERSEDED
 }
 
+enum QuotationType {
+  INITIAL
+  REVISION
+  EXTRA_WORK
+}
+
 enum DemoPaymentPurpose {
   ADVANCE_DEPOSIT
   FINAL_SETTLEMENT
@@ -228,6 +246,7 @@ enum WalletTransactionType {
   TOPUP
   BOOKING_PAYMENT
   VISITING_FEE
+  SUBSCRIPTION_PAYMENT
   TIP
   REFUND
   BONUS
@@ -240,6 +259,13 @@ enum DemoPaymentStatus {
   SUCCEEDED
   FAILED
   REFUNDED
+}
+
+enum WorkerWithdrawalStatus {
+  PENDING
+  PROCESSING
+  COMPLETED
+  FAILED
 }
 
 model User {
@@ -270,6 +296,7 @@ model User {
   levelChangesMade      WorkerLevelHistory[]     @relation("LevelChanger")
   adminAuditLogs        AdminAuditLog[]          @relation("AuditAdmin")
   customerSubscriptions CustomerSubscription[]
+  subscriptionPayments  SubscriptionPayment[]
   customerBookings      Booking[]                @relation("BookingCustomer")
   bookingStatusChanges  BookingStatusHistory[]
   quotationsCreated     BookingQuotation[]       @relation("QuotationCreator")
@@ -286,6 +313,7 @@ model User {
   warranties            ServiceWarranty[]        @relation("WarrantyCustomer")
   warrantyClaims        WarrantyClaim[]          @relation("WarrantyClaimCustomer")
   warrantyClaimsResolved WarrantyClaim[]         @relation("WarrantyClaimResolver")
+  reviewedWithdrawals   WorkerWithdrawal[]       @relation("WithdrawalReviewer")
   b2bOrganizations      B2BOrganization[]        @relation("B2BOrgOwner")
   rookieEnrollmentsApproved RookieTrainingEnrollment[] @relation("EnrollmentApprover")
   rookieEnrollmentsDisabled RookieTrainingEnrollment[] @relation("EnrollmentDisabler")
@@ -297,6 +325,8 @@ model User {
   adsReviewed               Advertisement[]            @relation("AdReviewer")
   adSaves                   AdSave[]                   @relation("UserAdSaves")
   adViews                   AdView[]                   @relation("UserAdViews")
+  petProfiles               PetProfile[]               @relation("UserPetProfiles")
+  petHealthDocuments        PetHealthDocument[]        @relation("UserPetDocuments")
 
   @@index([role, accountStatus])
   @@map("users")
@@ -367,12 +397,14 @@ model WorkerProfile {
   leaves             WorkerLeave[]
   earningLedger      WorkerEarningLedger[]
   payoutAccount      WorkerPayoutAccount?
+  withdrawals        WorkerWithdrawal[]
   reviewsReceived    BookingReview[]          @relation("ReviewWorker")
   complaintsAgainst  SupportComplaint[]       @relation("ComplaintWorker")
   strikeLogs         WorkerStrikeLog[]        @relation("WorkerStrikes")
   warranties         ServiceWarranty[]        @relation("WarrantyWorker")
   b2bAssignments     B2BWorkOrderAssignment[] @relation("WorkerB2BAssignments")
   rookieEnrollments  RookieTrainingEnrollment[]
+  verifiedPetDocs    PetHealthDocument[]      @relation("WorkerVerifiedPetDocs")
 
   @@index([city, isApprovedWorker])
   @@index([dutyStatus, isReadyToGo, isApprovedWorker, isOccupied, presenceExpiresAt])
@@ -475,28 +507,37 @@ model ServiceCatalogItem {
 }
 
 model SubscriptionPlan {
-  id                    String           @id @default(uuid())
-  code                  SubscriptionTier @unique
-  name                  String
-  tagline               String?
-  monthlyPriceInr       Int
-  durationDays          Int              @default(30)
-  discountPct           Float            @default(0)
-  platformFeePct        Float            @default(5)
-  defaultAllowFast      Boolean          @default(true)
-  defaultAllowAdvance   Boolean          @default(true)
-  matchingPriority      Int              @default(0)
-  allowSeniorPreference Boolean          @default(false)
-  warrantyDays          Int              @default(7)
-  supportTier           String           @default("STANDARD")
-  perks                 Json?
-  isDemoPlan            Boolean          @default(true)
-  isActive              Boolean          @default(true)
-  createdAt             DateTime         @default(now())
-  updatedAt             DateTime         @updatedAt
+  id                       String           @id @default(uuid())
+  code                     SubscriptionTier @unique
+  name                     String
+  tagline                  String?
+  monthlyPriceInr          Int
+  sixMonthPriceInr         Int              @default(0)
+  yearlyPriceInr           Int              @default(0)
+  durationDays             Int              @default(30)
+  discountPct              Float            @default(0)
+  maxDiscountPerBookingInr Int              @default(0)
+  monthlyDiscountCapInr    Int              @default(0)
+  minOrderForDiscountInr   Int              @default(299)
+  platformFeePct           Float            @default(5)
+  platformFeeCapInr        Int              @default(0)
+  cashbackPct              Float            @default(1)
+  cashbackCapInr           Int              @default(50)
+  defaultAllowFast         Boolean          @default(true)
+  defaultAllowAdvance      Boolean          @default(true)
+  matchingPriority         Int              @default(0)
+  allowSeniorPreference    Boolean          @default(false)
+  warrantyDays             Int              @default(7)
+  supportTier              String           @default("STANDARD")
+  perks                    Json?
+  isDemoPlan               Boolean          @default(true)
+  isActive                 Boolean          @default(true)
+  createdAt                DateTime         @default(now())
+  updatedAt                DateTime         @updatedAt
 
   serviceEntitlements PlanServiceEntitlement[]
   subscriptions       CustomerSubscription[]
+  paymentLogs         SubscriptionPayment[]
 
   @@map("subscription_plans")
 }
@@ -526,23 +567,59 @@ model PlanServiceEntitlement {
 }
 
 model CustomerSubscription {
-  id           String             @id @default(uuid())
-  userId       String
-  planId       String
-  status       SubscriptionStatus @default(ACTIVE)
-  startedAt    DateTime           @default(now())
-  expiresAt    DateTime
-  cancelledAt  DateTime?
-  isDemo       Boolean            @default(true)
-  switchReason String?
-  createdAt    DateTime           @default(now())
-  updatedAt    DateTime           @updatedAt
+  id                String                   @id @default(uuid())
+  userId            String
+  planId            String
+  status            SubscriptionStatus       @default(ACTIVE)
+  billingCycle      SubscriptionBillingCycle @default(MONTHLY)
+  originalAmountInr Int                      @default(0)
+  discountAmountInr Int                      @default(0)
+  paidAmountInr     Int                      @default(0)
+  paymentMethod     String?
+  paymentStatus     String                   @default("PAID")
+  paymentRef        String?
+  couponCode        String?
+  startedAt         DateTime                 @default(now())
+  expiresAt         DateTime
+  cancelledAt       DateTime?
+  isDemo            Boolean                  @default(true)
+  switchReason      String?
+  createdAt         DateTime                 @default(now())
+  updatedAt         DateTime                 @updatedAt
 
-  user User             @relation(fields: [userId], references: [id], onDelete: Cascade)
-  plan SubscriptionPlan @relation(fields: [planId], references: [id], onDelete: Restrict)
+  user             User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan             SubscriptionPlan      @relation(fields: [planId], references: [id], onDelete: Restrict)
+  couponRedemption CouponRedemption?
+  paymentLogs      SubscriptionPayment[]
 
   @@index([userId, status, expiresAt])
   @@map("customer_subscriptions")
+}
+
+model SubscriptionPayment {
+  id                String                   @id @default(uuid())
+  userId            String
+  planId            String
+  subscriptionId    String?
+  billingCycle      SubscriptionBillingCycle
+  originalAmountInr Int
+  discountAmountInr Int                      @default(0)
+  paidAmountInr     Int
+  couponCode        String?
+  method            String
+  status            String
+  failureReason     String?
+  transactionRef    String                   @unique
+  isDemo            Boolean                  @default(true)
+  createdAt         DateTime                 @default(now())
+
+  user         User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  plan         SubscriptionPlan      @relation(fields: [planId], references: [id], onDelete: Restrict)
+  subscription CustomerSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: SetNull)
+
+  @@index([userId, createdAt])
+  @@index([planId, status])
+  @@map("subscription_payments")
 }
 
 model Booking {
@@ -555,6 +632,8 @@ model Booking {
   requiredSkillId         String
   bookingMode             BookingMode
   isEmergency             Boolean              @default(false)
+  isQuoteFirst            Boolean              @default(false)
+  advanceApprovedAt       DateTime?
   serviceTier             String               @default("standard")
   preferredPaymentMode    String               @default("ONLINE_DEMO")
   status                  BookingStatus
@@ -790,16 +869,21 @@ model BookingProof {
 }
 
 model BookingQuotation {
-  id             String          @id @default(uuid())
-  bookingId      String
-  version        Int
-  reason         String
-  items          Json
-  originalAmount Int
-  extraAmount    Int
-  revisedTotal   Int
-  evidenceUrls   Json?
-  status         QuotationStatus @default(PENDING)
+  id                     String          @id @default(uuid())
+  bookingId              String
+  version                Int
+  quoteType              QuotationType   @default(EXTRA_WORK)
+  reason                 String
+  notes                  String?
+  items                  Json
+  originalAmount         Int
+  previousTotal          Int             @default(0)
+  extraAmount            Int
+  revisedTotal           Int
+  suggestedAdvancePct    Int             @default(0)
+  suggestedAdvanceAmount Int             @default(0)
+  evidenceUrls           Json?
+  status                 QuotationStatus @default(PENDING)
   createdById    String
   decidedById    String?
   decisionNote   String?
@@ -881,6 +965,35 @@ model WorkerPayoutAccount {
   @@map("worker_payout_accounts")
 }
 
+model WorkerWithdrawal {
+  id                 String                 @id @default(uuid())
+  withdrawalCode     String                 @unique
+  workerProfileId    String
+  amount             Int
+  payoutType         String
+  destinationMasked  String
+  destinationDetails Json
+  status             WorkerWithdrawalStatus @default(PENDING)
+  simulateOutcome    String                 @default("PENDING")
+  utrNumber          String?
+  failureReason      String?
+  notes              String?
+  reviewedById       String?
+  reviewedAt         DateTime?
+  reviewNote         String?
+  processedAt        DateTime?
+  isDemo             Boolean                @default(true)
+  createdAt          DateTime               @default(now())
+  updatedAt          DateTime               @updatedAt
+
+  workerProfile WorkerProfile @relation(fields: [workerProfileId], references: [id], onDelete: Cascade)
+  reviewedBy    User?         @relation("WithdrawalReviewer", fields: [reviewedById], references: [id], onDelete: SetNull)
+
+  @@index([workerProfileId, createdAt])
+  @@index([status, createdAt])
+  @@map("worker_withdrawals")
+}
+
 model BookingReview {
   id                     String    @id @default(uuid())
   bookingId              String    @unique
@@ -912,10 +1025,13 @@ model BookingCancellation {
   cancelledById   String
   cancelledByRole String
   reason          String
-  cancellationFee Int      @default(0)
-  refundAmount    Int      @default(0)
-  refundStatus    String   @default("NONE")
-  createdAt       DateTime @default(now())
+  cancellationFee    Int       @default(0)
+  refundAmount       Int       @default(0)
+  refundStatus       String    @default("NONE")
+  refundReviewedById String?
+  refundReviewedAt   DateTime?
+  refundNote         String?
+  createdAt          DateTime  @default(now())
 
   booking     Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
   cancelledBy User    @relation(fields: [cancelledById], references: [id], onDelete: Restrict)
@@ -1659,6 +1775,9 @@ model Coupon {
   id              String             @id @default(uuid())
   code            String             @unique
   description     String
+  targetScope     CouponTargetScope  @default(SERVICE)
+  applicablePlans SubscriptionTier[] @default([])
+  isPublicBanner  Boolean            @default(false)
   discountType    CouponDiscountType @default(PERCENTAGE)
   discountValue   Int
   maxDiscountInr  Int                @default(0)
@@ -1666,8 +1785,8 @@ model Coupon {
   usageLimit      Int                @default(100)
   usedCount       Int                @default(0)
   perUserLimit    Int                @default(1)
-  validFrom       DateTime           @db.Date
-  validUntil      DateTime           @db.Date
+  validFrom       DateTime
+  validUntil      DateTime
   isActive        Boolean            @default(true)
   createdById     String?
   createdAt       DateTime           @default(now())
@@ -1677,22 +1796,25 @@ model Coupon {
   redemptions CouponRedemption[]
 
   @@index([code, isActive])
+  @@index([targetScope, isActive, validUntil])
   @@map("coupons")
 }
 
 model CouponRedemption {
   id                String   @id @default(uuid())
   couponId          String
-  bookingId         String   @unique
+  bookingId         String?  @unique
+  subscriptionId    String?  @unique
   customerId        String
   discountAmountInr Int
   originalAmountInr Int
   finalAmountInr    Int
   redeemedAt        DateTime @default(now())
 
-  coupon   Coupon  @relation(fields: [couponId], references: [id], onDelete: Cascade)
-  booking  Booking @relation(fields: [bookingId], references: [id], onDelete: Cascade)
-  customer User    @relation("CustomerCouponRedemptions", fields: [customerId], references: [id], onDelete: Cascade)
+  coupon       Coupon                @relation(fields: [couponId], references: [id], onDelete: Cascade)
+  booking      Booking?              @relation(fields: [bookingId], references: [id], onDelete: Cascade)
+  subscription CustomerSubscription? @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  customer     User                  @relation("CustomerCouponRedemptions", fields: [customerId], references: [id], onDelete: Cascade)
 
   @@index([couponId, customerId])
   @@map("coupon_redemptions")
@@ -1798,4 +1920,64 @@ model AdView {
   @@unique([adId, userId])
   @@index([adId])
   @@map("ad_views")
+}
+
+model PetProfile {
+  id                     String    @id @default(uuid())
+  ownerId                String
+  name                   String
+  petType                String    @default("Dog")
+  breed                  String?
+  age                    String?
+  weightKg               Float?
+  gender                 String?
+  photoUrl               String?
+  temperament            String?
+  allergies              String?
+  specialNeeds           String?
+  feedingNotes           String?
+  medicalConditions      String?
+  emergencyVetName       String?
+  emergencyVetPhone      String?
+  isVaccinated           Boolean   @default(false)
+  lastVaccinationDate    DateTime?
+  nextVaccinationDueDate DateTime?
+  isDefault              Boolean   @default(false)
+  createdAt              DateTime  @default(now())
+  updatedAt              DateTime  @updatedAt
+
+  owner     User                @relation("UserPetProfiles", fields: [ownerId], references: [id], onDelete: Cascade)
+  documents PetHealthDocument[]
+
+  @@index([ownerId, isDefault, createdAt])
+  @@map("pet_profiles")
+}
+
+model PetHealthDocument {
+  id                 String    @id @default(uuid())
+  ownerId            String
+  petProfileId       String?
+  title              String
+  docType            String    @default("VACCINATION")
+  fileUrl            String
+  fileName           String
+  mimeType           String
+  fileSizeBytes      Int       @default(0)
+  issuedDate         DateTime?
+  expiryDate         DateTime?
+  notes              String?
+  status             String    @default("UPLOADED")
+  verificationNote   String?
+  verifiedByWorkerId String?
+  verifiedAt         DateTime?
+  createdAt          DateTime  @default(now())
+  updatedAt          DateTime  @updatedAt
+
+  owner            User           @relation("UserPetDocuments", fields: [ownerId], references: [id], onDelete: Cascade)
+  petProfile       PetProfile?    @relation(fields: [petProfileId], references: [id], onDelete: Cascade)
+  verifiedByWorker WorkerProfile? @relation("WorkerVerifiedPetDocs", fields: [verifiedByWorkerId], references: [id], onDelete: SetNull)
+
+  @@index([ownerId, createdAt])
+  @@index([petProfileId, status])
+  @@map("pet_health_documents")
 }

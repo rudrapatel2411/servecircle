@@ -12,14 +12,17 @@ import {
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { getCommercialConfig } from './configService.js';
-import { enqueueNotificationOutbox, flushNotificationOutbox } from './outboxService.js';
+import { enqueueNotificationOutbox, scheduleOutboxFlush } from './outboxService.js';
 import {
   getOrCreateCustomerWallet,
+  invalidateCustomerWalletCache,
   settlePendingVisitingFeeDue,
   VISITING_FEE_CANCEL_SUBSTATUSES,
 } from './walletService.js';
 import { activateWarrantyAndCashback } from './warrantyService.js';
 import { redeemCouponInTx } from './couponService.js';
+import { invalidateWorkerEarningsCache } from './workerPayoutService.js';
+import { invalidateAnalyticsCache } from './analyticsService.js';
 
 function genPaymentRef(): string {
   return `DEMO-PAY-${crypto.randomBytes(4).toString('hex').toUpperCase()}`;
@@ -85,18 +88,28 @@ export async function processDemoPayment(params: {
         commercialCfg.defaultCommissionPct;
       const commissionBase = booking.baseAmount + booking.requirementsDelta + booking.extraWorkAmount;
       const commissionAmt = Math.round((commissionBase * commissionPct) / 100);
-      const workerNet = Math.max(0, commissionBase - commissionAmt);
+      const workerServiceNet = Math.max(0, commissionBase - commissionAmt);
+      const tipPassThrough = Math.max(0, booking.tipAmount || 0);
+      const workerNet = workerServiceNet + tipPassThrough;
 
       if (booking.assignedWorkerId) {
         await tx.workerEarningLedger.upsert({
           where: { bookingId: booking.id },
-          update: {},
+          update: {
+            grossAmount: booking.totalAmount,
+            platformCommissionPct: commissionPct,
+            platformCommissionAmount: commissionAmt,
+            passThroughAmount: tipPassThrough,
+            workerNetAmount: workerNet,
+            status: 'CREDITED',
+          },
           create: {
             bookingId: booking.id,
             workerProfileId: booking.assignedWorkerId,
             grossAmount: booking.totalAmount,
             platformCommissionPct: commissionPct,
             platformCommissionAmount: commissionAmt,
+            passThroughAmount: tipPassThrough,
             workerNetAmount: workerNet,
             paymentMethod: DemoPaymentMethod.ONLINE_DEMO,
             status: 'CREDITED',
@@ -107,7 +120,12 @@ export async function processDemoPayment(params: {
 
       const closed = await tx.booking.update({
         where: { id: booking.id },
-        data: { status: BookingStatus.CLOSED, paymentStatus: BookingPaymentStatus.PAID, closedAt: now },
+        data: {
+          status: BookingStatus.CLOSED,
+          subStatus: 'SETTLED',
+          paymentStatus: BookingPaymentStatus.PAID,
+          closedAt: now,
+        },
       });
       await activateWarrantyAndCashback(tx, booking.id);
 
@@ -296,24 +314,43 @@ export async function processDemoPayment(params: {
         ? DemoPaymentStatus.PENDING
         : DemoPaymentStatus.SUCCEEDED;
 
-    const payment = await tx.demoPayment.create({
-      data: {
-        bookingId: booking.id,
-        customerId: params.customerId,
-        purpose,
-        method: params.method,
-        amount: amountToCharge,
-        status: paymentStatusToSave,
-        isDemo: true,
-        referenceCode: genPaymentRef(),
-        metadata: {
-          note:
-            params.method === DemoPaymentMethod.CASH_DEMO
-              ? 'DEMO CASH - Worker collects cash on site and records collection'
-              : 'DEMO ONLINE - Simulated success (no real money charged)',
-        },
-      },
-    });
+    // Avoid stacking duplicate PENDING CASH_DEMO rows when customer taps Cash repeatedly
+    const existingPendingCash =
+      params.method === DemoPaymentMethod.CASH_DEMO
+        ? await tx.demoPayment.findFirst({
+            where: {
+              bookingId: booking.id,
+              purpose,
+              method: DemoPaymentMethod.CASH_DEMO,
+              status: DemoPaymentStatus.PENDING,
+            },
+            orderBy: { createdAt: 'desc' },
+          })
+        : null;
+
+    const payment = existingPendingCash
+      ? await tx.demoPayment.update({
+          where: { id: existingPendingCash.id },
+          data: { amount: amountToCharge },
+        })
+      : await tx.demoPayment.create({
+          data: {
+            bookingId: booking.id,
+            customerId: params.customerId,
+            purpose,
+            method: params.method,
+            amount: amountToCharge,
+            status: paymentStatusToSave,
+            isDemo: true,
+            referenceCode: genPaymentRef(),
+            metadata: {
+              note:
+                params.method === DemoPaymentMethod.CASH_DEMO
+                  ? 'DEMO CASH - Worker collects cash on site and records collection'
+                  : 'DEMO ONLINE - Simulated success (no real money charged)',
+            },
+          },
+        });
 
     if (purpose === DemoPaymentPurpose.ADVANCE_DEPOSIT) {
       const nextDepositPaid = booking.depositPaid + amountToCharge;
@@ -326,6 +363,7 @@ export async function processDemoPayment(params: {
         where: { id: booking.id },
         data: {
           status: BookingStatus.CONFIRMED,
+          subStatus: booking.isQuoteFirst ? 'advance_paid_ready' : undefined,
           depositPaid: nextDepositPaid,
           paymentStatus: nextPayStatus,
           workerContactUnlocked: true,
@@ -425,13 +463,29 @@ export async function processDemoPayment(params: {
     }
 
     // ONLINE_DEMO final settlement -> mark PAID, create WorkerEarningLedger, close booking
+    // Supersede any stale PENDING CASH_DEMO attempts for this booking
+    await tx.demoPayment.updateMany({
+      where: {
+        bookingId: booking.id,
+        purpose: DemoPaymentPurpose.FINAL_SETTLEMENT,
+        method: DemoPaymentMethod.CASH_DEMO,
+        status: DemoPaymentStatus.PENDING,
+      },
+      data: {
+        status: DemoPaymentStatus.FAILED,
+        failureReason: `Superseded by ${params.method.replace('_DEMO', '')} online settlement`,
+      },
+    });
+
     const commissionPct =
       ((booking.subscriptionSnapshot as Record<string, unknown>)?.commissionPctDemo as number) ??
       commercialCfg.defaultCommissionPct;
     const gross = booking.totalAmount;
     const commissionBase = booking.baseAmount + booking.requirementsDelta + booking.extraWorkAmount;
     const commissionAmt = Math.round((commissionBase * commissionPct) / 100);
-    const workerNet = Math.max(0, commissionBase - commissionAmt);
+    const workerServiceNet = Math.max(0, commissionBase - commissionAmt);
+    const tipPassThrough = Math.max(0, booking.tipAmount || 0);
+    const workerNet = workerServiceNet + tipPassThrough;
 
     const onlineCreditedMethods: DemoPaymentMethod[] = [
       DemoPaymentMethod.ONLINE_DEMO,
@@ -447,8 +501,11 @@ export async function processDemoPayment(params: {
           grossAmount: gross,
           platformCommissionPct: commissionPct,
           platformCommissionAmount: commissionAmt,
+          passThroughAmount: tipPassThrough,
           workerNetAmount: workerNet,
           paymentMethod: onlineCreditedMethods.includes(params.method) ? params.method : DemoPaymentMethod.ONLINE_DEMO,
+          cashCollectedByWorker: 0,
+          cashDueToPlatform: 0,
           status: 'CREDITED',
         },
         create: {
@@ -457,6 +514,7 @@ export async function processDemoPayment(params: {
           grossAmount: gross,
           platformCommissionPct: commissionPct,
           platformCommissionAmount: commissionAmt,
+          passThroughAmount: tipPassThrough,
           workerNetAmount: workerNet,
           paymentMethod: onlineCreditedMethods.includes(params.method) ? params.method : DemoPaymentMethod.ONLINE_DEMO,
           status: 'CREDITED',
@@ -469,6 +527,7 @@ export async function processDemoPayment(params: {
       where: { id: booking.id },
       data: {
         status: BookingStatus.CLOSED,
+        subStatus: 'SETTLED',
         paymentStatus: BookingPaymentStatus.PAID,
         depositPaid: booking.totalAmount,
         closedAt: now,
@@ -548,7 +607,12 @@ export async function processDemoPayment(params: {
     return { payment, booking: updatedBooking, message: 'Payment done! Service is now completed.' };
   });
 
-  await flushNotificationOutbox();
+  invalidateCustomerWalletCache(params.customerId);
+  invalidateAnalyticsCache();
+  if (result.booking?.assignedWorkerId) {
+    invalidateWorkerEarningsCache(result.booking.assignedWorkerId);
+  }
+  scheduleOutboxFlush();
   return result;
 }
 
@@ -576,17 +640,20 @@ export async function confirmCashDemoCollected(workerUserId: string, bookingId: 
       commercialCfg.defaultCommissionPct;
     const commissionBase = booking.baseAmount + booking.requirementsDelta + booking.extraWorkAmount;
     const commissionAmt = Math.round((commissionBase * commissionPct) / 100);
-    const workerNet = Math.max(0, commissionBase - commissionAmt);
+    const workerServiceNet = Math.max(0, commissionBase - commissionAmt);
+    const tipPassThrough = Math.max(0, booking.tipAmount || 0);
+    const workerNet = workerServiceNet + tipPassThrough;
+    // Exact cash reconciliation:
+    // Positive delta => worker holds cash exceeding their service net (net commission + platform fee - online deposit - platform-funded discount).
+    // Negative delta => platform owes worker the shortfall digitally (e.g., big coupon or advance online deposit).
+    const cashDueToPlatform = Math.max(0, cashDueFromCustomer - workerServiceNet);
 
-    await tx.demoPayment.updateMany({
+    const updatedCashRows = await tx.demoPayment.updateMany({
       where: { bookingId: booking.id, method: DemoPaymentMethod.CASH_DEMO, status: DemoPaymentStatus.PENDING },
       data: { status: DemoPaymentStatus.SUCCEEDED },
     });
 
-    const existingCashPay = await tx.demoPayment.findFirst({
-      where: { bookingId: booking.id, method: DemoPaymentMethod.CASH_DEMO, status: DemoPaymentStatus.SUCCEEDED },
-    });
-    if (!existingCashPay && cashDueFromCustomer > 0) {
+    if (updatedCashRows.count === 0 && cashDueFromCustomer > 0) {
       await tx.demoPayment.create({
         data: {
           bookingId: booking.id,
@@ -608,11 +675,12 @@ export async function confirmCashDemoCollected(workerUserId: string, bookingId: 
         grossAmount: booking.totalAmount,
         platformCommissionPct: commissionPct,
         platformCommissionAmount: commissionAmt,
+        passThroughAmount: tipPassThrough,
         workerNetAmount: workerNet,
         paymentMethod: DemoPaymentMethod.CASH_DEMO,
         cashCollectedByWorker: cashDueFromCustomer,
-        cashDueToPlatform: commissionAmt,
-        status: 'CASH_DUE_RECORDED',
+        cashDueToPlatform,
+        status: cashDueToPlatform > 0 ? 'CASH_DUE_RECORDED' : 'CREDITED',
       },
       create: {
         bookingId: booking.id,
@@ -620,11 +688,12 @@ export async function confirmCashDemoCollected(workerUserId: string, bookingId: 
         grossAmount: booking.totalAmount,
         platformCommissionPct: commissionPct,
         platformCommissionAmount: commissionAmt,
+        passThroughAmount: tipPassThrough,
         workerNetAmount: workerNet,
         paymentMethod: DemoPaymentMethod.CASH_DEMO,
         cashCollectedByWorker: cashDueFromCustomer,
-        cashDueToPlatform: commissionAmt,
-        status: 'CASH_DUE_RECORDED',
+        cashDueToPlatform,
+        status: cashDueToPlatform > 0 ? 'CASH_DUE_RECORDED' : 'CREDITED',
         isDemo: true,
       },
     });
@@ -633,6 +702,7 @@ export async function confirmCashDemoCollected(workerUserId: string, bookingId: 
       where: { id: booking.id },
       data: {
         status: BookingStatus.CLOSED,
+        subStatus: 'SETTLED',
         paymentStatus: BookingPaymentStatus.CASH_COLLECTED,
         depositPaid: booking.totalAmount,
         closedAt: now,
@@ -648,7 +718,7 @@ export async function confirmCashDemoCollected(workerUserId: string, bookingId: 
         toStatus: BookingStatus.CLOSED,
         actorId: workerUserId,
         actorRole: 'WORKER',
-        note: `Demo cash ₹${cashDueFromCustomer} recorded as collected; commission due ₹${commissionAmt}`,
+        note: `Demo cash ₹${cashDueFromCustomer} recorded as collected; net platform due ₹${cashDueToPlatform}`,
       },
     });
 
@@ -680,7 +750,7 @@ export async function confirmCashDemoCollected(workerUserId: string, bookingId: 
     );
 
     const workerCashTitle = 'Payment Done · Service Completed!';
-    const workerCashMsg = `Cash payment ₹${cashDueFromCustomer} confirmed for ${booking.service.name} (${booking.bookingCode}). Service is now Done!`;
+    const workerCashMsg = `Cash payment ₹${cashDueFromCustomer} confirmed for ${booking.service.name} (${booking.bookingCode}). Service is now Done! Net earning: ₹${workerNet}.`;
     await enqueueNotificationOutbox(
       {
         userId: workerUserId,
@@ -710,6 +780,11 @@ export async function confirmCashDemoCollected(workerUserId: string, bookingId: 
     return updated;
   });
 
-  await flushNotificationOutbox();
+  invalidateCustomerWalletCache(result.customerId);
+  invalidateAnalyticsCache();
+  if (result.assignedWorkerId) {
+    invalidateWorkerEarningsCache(result.assignedWorkerId);
+  }
+  scheduleOutboxFlush();
   return result;
 }

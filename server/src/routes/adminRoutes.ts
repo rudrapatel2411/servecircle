@@ -8,6 +8,7 @@ import {
   BookingPaymentStatus,
   BookingStatus,
   CouponDiscountType,
+  CouponTargetScope,
   DemoPaymentStatus,
   NotificationPriority,
   Prisma,
@@ -33,6 +34,21 @@ import {
   listAdminCoupons,
   updateAdminCoupon,
 } from '../services/couponService.js';
+import {
+  getAdminSubscriptionsOverview,
+  invalidateSubscriptionConfigCaches,
+  updateAdminSubscriptionPlan,
+} from '../services/subscriptionService.js';
+import { invalidateSubscriptionPlansCache } from './subscriptionRoutes.js';
+import { invalidateCatalogRouteCache } from './catalogRoutes.js';
+import { invalidateCatalogMapsCache } from '../lib/catalogLookup.js';
+import {
+  listAdminWithdrawals,
+  listManagerCancellations,
+  processCancellationRefund,
+  updateWithdrawalStatusAdmin,
+} from '../services/workerPayoutService.js';
+import { computePlatformRevenueAnalytics } from '../services/analyticsService.js';
 import { adminDispatchEmergencyWorker, getActivityLedger, getBookingDispatchBundle } from '../services/bookingService.js';
 import { haversineDistanceKm } from '../services/geoService.js';
 import { enqueueNotificationOutbox, flushNotificationOutbox } from '../services/outboxService.js';
@@ -526,6 +542,9 @@ adminRouter.patch(
       where: { id: serviceId },
       data,
     });
+    invalidateCatalogRouteCache();
+    invalidateCatalogMapsCache();
+    invalidateSubscriptionConfigCaches();
 
     await recordAdminAudit({
       adminId: req.auth!.userId,
@@ -575,6 +594,8 @@ adminRouter.put(
         notes: data.notes,
       },
     });
+    invalidateCatalogRouteCache();
+    invalidateSubscriptionConfigCaches();
 
     await recordAdminAudit({
       adminId: req.auth!.userId,
@@ -592,7 +613,7 @@ adminRouter.put(
 adminRouter.get(
   '/payments',
   asyncHandler(async (_req, res) => {
-    const [payments, ledgers] = await Promise.all([
+    const [payments, ledgers, withdrawals] = await Promise.all([
       prisma.demoPayment.findMany({
         include: {
           booking: { select: { bookingCode: true, status: true, service: { select: { name: true } } } },
@@ -609,8 +630,59 @@ adminRouter.get(
         orderBy: { createdAt: 'desc' },
         take: 100,
       }),
+      listAdminWithdrawals(),
     ]);
-    res.json({ isDemo: true, payments, ledgers });
+    res.json({ isDemo: true, payments, ledgers, withdrawals });
+  })
+);
+
+adminRouter.patch(
+  '/withdrawals/:id',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      status: z.enum(['COMPLETED', 'FAILED']),
+      utrNumber: z.string().trim().max(80).optional(),
+      failureReason: z.string().trim().max(300).optional(),
+    });
+    const data = schema.parse(req.body);
+    const withdrawal = await updateWithdrawalStatusAdmin({
+      withdrawalId: String(req.params.id),
+      adminId: req.auth!.userId,
+      reviewerRole: 'ADMIN',
+      status: data.status,
+      utrNumber: data.utrNumber,
+      failureReason: data.failureReason,
+    });
+    res.json({ isDemo: true, withdrawal });
+  })
+);
+
+adminRouter.get(
+  '/cancellations',
+  asyncHandler(async (_req, res) => {
+    const cancellations = await listManagerCancellations(null);
+    res.json({ cancellations });
+  })
+);
+
+adminRouter.patch(
+  '/cancellations/:bookingId/refund',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      action: z.enum(['APPROVE_REFUND', 'CLOSE_NO_REFUND']),
+      refundAmount: z.number().int().min(0).optional(),
+      note: z.string().trim().max(500).optional(),
+    });
+    const data = schema.parse(req.body);
+    const cancellation = await processCancellationRefund({
+      bookingId: String(req.params.bookingId),
+      reviewerId: req.auth!.userId,
+      reviewerRole: 'ADMIN',
+      action: data.action,
+      refundAmount: data.refundAmount,
+      note: data.note,
+    });
+    res.json({ cancellation });
   })
 );
 
@@ -743,62 +815,8 @@ adminRouter.patch(
 adminRouter.get(
   '/analytics',
   asyncHandler(async (_req, res) => {
-    const [
-      totalBookings,
-      completedBookings,
-      searchingBookings,
-      cancelledBookings,
-      noWorkerBookings,
-      onlineWorkers,
-      approvedWorkers,
-      openComplaints,
-      totalCustomers,
-      revenueAgg,
-      recentBookings,
-    ] = await Promise.all([
-      prisma.booking.count(),
-      prisma.booking.count({ where: { status: { in: [BookingStatus.COMPLETED, BookingStatus.CLOSED] } } }),
-      prisma.booking.count({ where: { status: BookingStatus.SEARCHING } }),
-      prisma.booking.count({ where: { status: BookingStatus.CANCELLED } }),
-      prisma.booking.count({ where: { status: BookingStatus.NO_WORKER_FOUND } }),
-      prisma.workerProfile.count({ where: { dutyStatus: 'online', isReadyToGo: true } }),
-      prisma.workerProfile.count({ where: { isApprovedWorker: true } }),
-      prisma.supportComplaint.count({ where: { status: { in: ['OPEN', 'IN_PROGRESS', 'ESCALATED'] } } }),
-      prisma.user.count({ where: { role: UserRole.CUSTOMER } }),
-      prisma.demoPayment.aggregate({
-        where: { status: DemoPaymentStatus.SUCCEEDED },
-        _sum: { amount: true },
-      }),
-      prisma.booking.findMany({
-        take: 10,
-        orderBy: { createdAt: 'desc' },
-        include: {
-          service: { select: { name: true } },
-          customer: { select: { fullName: true } },
-          assignedWorker: { include: { user: { select: { fullName: true } } } },
-        },
-      }),
-    ]);
-
-    const successRate =
-      totalBookings > 0 ? Math.round(((totalBookings - noWorkerBookings - cancelledBookings) / totalBookings) * 100) : 100;
-
-    res.json({
-      stats: {
-        totalBookings,
-        completedBookings,
-        searchingBookings,
-        cancelledBookings,
-        noWorkerBookings,
-        onlineWorkers,
-        approvedWorkers,
-        openComplaints,
-        totalCustomers,
-        demoRevenueInr: revenueAgg._sum.amount ?? 0,
-        successRate,
-      },
-      recentBookings,
-    });
+    const analytics = await computePlatformRevenueAnalytics({});
+    res.json(analytics);
   })
 );
 
@@ -924,20 +942,28 @@ adminRouter.get(
   })
 );
 
+const validityDateSchema = z.string().refine(
+  (v) => /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})?)?$/.test(v.trim()),
+  'Must be YYYY-MM-DD or ISO date-time'
+);
+
 adminRouter.post(
   '/coupons',
   asyncHandler(async (req, res) => {
     const schema = z.object({
       code: z.string().trim().min(3).max(32),
       description: z.string().trim().min(2).max(200),
+      targetScope: z.nativeEnum(CouponTargetScope).default(CouponTargetScope.SERVICE),
+      applicablePlans: z.array(z.nativeEnum(SubscriptionTier)).optional(),
+      isPublicBanner: z.boolean().optional(),
       discountType: z.nativeEnum(CouponDiscountType),
       discountValue: z.number().int().min(1).max(100000),
       maxDiscountInr: z.number().int().min(0).max(100000).optional(),
       minOrderInr: z.number().int().min(0).max(100000).optional(),
       usageLimit: z.number().int().min(1).max(1000000).optional(),
       perUserLimit: z.number().int().min(1).max(100).optional(),
-      validFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-      validUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      validFrom: validityDateSchema,
+      validUntil: validityDateSchema,
       isActive: z.boolean().optional(),
     });
     const data = schema.parse(req.body);
@@ -951,19 +977,59 @@ adminRouter.patch(
   asyncHandler(async (req, res) => {
     const schema = z.object({
       description: z.string().trim().min(2).max(200).optional(),
+      targetScope: z.nativeEnum(CouponTargetScope).optional(),
+      applicablePlans: z.array(z.nativeEnum(SubscriptionTier)).optional(),
+      isPublicBanner: z.boolean().optional(),
       discountType: z.nativeEnum(CouponDiscountType).optional(),
       discountValue: z.number().int().min(1).max(100000).optional(),
       maxDiscountInr: z.number().int().min(0).max(100000).optional(),
       minOrderInr: z.number().int().min(0).max(100000).optional(),
       usageLimit: z.number().int().min(1).max(1000000).optional(),
       perUserLimit: z.number().int().min(1).max(100).optional(),
-      validFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-      validUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      validFrom: validityDateSchema.optional(),
+      validUntil: validityDateSchema.optional(),
       isActive: z.boolean().optional(),
     });
     const data = schema.parse(req.body);
     const coupon = await updateAdminCoupon(req.auth!.userId, String(req.params.id), data);
     res.json({ coupon });
+  })
+);
+
+// ── Admin Subscriptions Revenue, Subscribers & Plan Pricing ────────────────
+adminRouter.get(
+  '/subscriptions/overview',
+  asyncHandler(async (_req, res) => {
+    const overview = await getAdminSubscriptionsOverview();
+    res.json(overview);
+  })
+);
+
+adminRouter.patch(
+  '/subscriptions/plans/:id',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      monthlyPriceInr: z.number().int().min(0).max(100000).optional(),
+      sixMonthPriceInr: z.number().int().min(0).max(500000).optional(),
+      yearlyPriceInr: z.number().int().min(0).max(1000000).optional(),
+      discountPct: z.number().min(0).max(30).optional(),
+      maxDiscountPerBookingInr: z.number().int().min(0).max(5000).optional(),
+      monthlyDiscountCapInr: z.number().int().min(0).max(50000).optional(),
+      minOrderForDiscountInr: z.number().int().min(0).max(10000).optional(),
+      platformFeePct: z.number().min(0).max(20).optional(),
+      platformFeeCapInr: z.number().int().min(0).max(1000).optional(),
+      cashbackPct: z.number().min(0).max(10).optional(),
+      cashbackCapInr: z.number().int().min(0).max(2000).optional(),
+      warrantyDays: z.number().int().min(7).max(90).optional(),
+    });
+    const data = schema.parse(req.body);
+    const plan = await updateAdminSubscriptionPlan(
+      req.auth!.userId,
+      String(req.params.id),
+      data
+    );
+    invalidateSubscriptionPlansCache();
+    res.json({ plan });
   })
 );
 

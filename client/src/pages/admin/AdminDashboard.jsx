@@ -80,11 +80,11 @@ const AdminDashboard = () => {
     },
     {
       icon: <HiOutlineExclamationTriangle />,
-      value: String(analytics?.openComplaints ?? 0),
-      label: t('admin.openComplaints', 'Open Incidents'),
-      trend: `₹${analytics?.totalDemoRevenue ?? 0} Revenue`,
-      color: '#A63B34',
-      bg: '#FEE2E2',
+      value: `₹${Number(analytics?.revenueBreakdown?.totalGrossRevenue ?? analytics?.totalDemoRevenue ?? 0).toLocaleString('en-IN')}`,
+      label: 'Total Platform Revenue',
+      trend: `Net ₹${Number(analytics?.revenueBreakdown?.netPlatformRevenue ?? 0).toLocaleString('en-IN')} · ${analytics?.kpis?.pendingWithdrawalsCount ?? 0} withdrawals pending`,
+      color: '#047857',
+      bg: '#ecfdf5',
     },
   ];
 

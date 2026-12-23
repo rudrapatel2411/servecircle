@@ -8,26 +8,29 @@ import {
   WalletTransactionType,
 } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
+import { TtlCache } from '../lib/ttlCache.js';
 import { AppError } from '../lib/errors.js';
+import { invalidateWorkerEarningsCache } from './workerPayoutService.js';
 
 type DbClient = Prisma.TransactionClient | typeof prisma;
+
+const walletSummaryCache = new TtlCache<unknown>(500);
+const WALLET_CACHE_TTL_MS = 15_000;
+
+export function invalidateCustomerWalletCache(userId?: string) {
+  if (userId) {
+    walletSummaryCache.del(userId);
+  } else {
+    walletSummaryCache.clear();
+  }
+}
 
 export const VISITING_FEE_CANCEL_SUBSTATUSES = ['cancelled_visiting_fee', 'cancelled_arrival_fee'] as const;
 
 export async function getOrCreateCustomerWallet(userId: string, db: DbClient = prisma) {
-  let wallet = await db.customerWallet.findUnique({
-    where: { userId },
-    include: {
-      transactions: {
-        orderBy: { createdAt: 'desc' },
-        take: 50,
-      },
-    },
-  });
-
-  if (!wallet) {
-    wallet = await db.customerWallet.create({
-      data: { userId, balance: 0, pendingDue: 0, servePoints: 0 },
+  const load = async () => {
+    let wallet = await db.customerWallet.findUnique({
+      where: { userId },
       include: {
         transactions: {
           orderBy: { createdAt: 'desc' },
@@ -35,8 +38,27 @@ export async function getOrCreateCustomerWallet(userId: string, db: DbClient = p
         },
       },
     });
+
+    if (!wallet) {
+      wallet = await db.customerWallet.create({
+        data: { userId, balance: 0, pendingDue: 0, servePoints: 0 },
+        include: {
+          transactions: {
+            orderBy: { createdAt: 'desc' },
+            take: 50,
+          },
+        },
+      });
+    }
+    return wallet;
+  };
+
+  if (db === prisma) {
+    return walletSummaryCache.getOrSet(userId, WALLET_CACHE_TTL_MS, load) as Promise<
+      Awaited<ReturnType<typeof load>>
+    >;
   }
-  return wallet;
+  return load();
 }
 
 export async function topupCustomerWallet(params: {
@@ -102,6 +124,7 @@ export async function topupCustomerWallet(params: {
       take: 50,
     });
 
+    invalidateCustomerWalletCache(params.userId);
     return { wallet: updated, dueSettled, transactions };
   });
 }
@@ -150,6 +173,7 @@ export async function redeemCustomerServePoints(params: {
       take: 50,
     });
 
+    invalidateCustomerWalletCache(params.userId);
     return { wallet: updated, transactions };
   });
 }
@@ -240,6 +264,7 @@ export async function settlePendingVisitingFeeDue(
       take: 50,
     });
 
+    invalidateCustomerWalletCache(params.userId);
     return { wallet: updated, settledAmount: dueAmt, transactions };
   };
 
@@ -358,7 +383,9 @@ export async function chargeCompulsoryVisitingFee(
         isDemo: true,
       },
     });
+    invalidateWorkerEarningsCache(params.booking.assignedWorkerId);
   }
+  invalidateCustomerWalletCache(params.booking.customerId);
 
   return {
     feeAmount,

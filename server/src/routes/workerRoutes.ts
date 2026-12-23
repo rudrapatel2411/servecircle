@@ -13,6 +13,7 @@ import {
   WorkerRequestStatus,
 } from '@prisma/client';
 import { prisma } from '../lib/prisma.js';
+import { TtlCache } from '../lib/ttlCache.js';
 import { AppError, asyncHandler } from '../lib/errors.js';
 import { env } from '../config/env.js';
 import { requireAuth, requireRole, requireWorkerCapability } from '../middleware/auth.js';
@@ -24,6 +25,10 @@ import { uploadImageToCloudinary } from '../services/cloudinaryService.js';
 import { recordWorkerHeartbeat, updateWorkerDutyStatus } from '../services/presenceService.js';
 import { computeStageDeadline } from '../services/bookingTimeoutService.js';
 import { getCommercialConfig } from '../services/configService.js';
+import {
+  buildPetSummaryForPendingRequest,
+  enrichBookingsWithLivePetDocs,
+} from '../services/petService.js';
 import {
   getWorkerB2BAssignments,
   updateWorkerB2BAssignmentStatus,
@@ -37,13 +42,21 @@ import {
   completeBookingExecution,
   deleteBookingProof,
   startBookingExecution,
+  startQuoteFirstBooking,
   submitExtraWorkQuotation,
   transitionWorkerArrivalStage,
   updateBookingWorkflowState,
   uploadBookingProof,
   verifyBookingOtp,
 } from '../services/executionService.js';
+import { isQuoteFirstBookingRecord } from '../services/quoteFirstConfig.js';
 import { confirmCashDemoCollected } from '../services/paymentService.js';
+import {
+  computeWorkerEarningsSummary,
+  listWorkerWithdrawals,
+  requestWorkerWithdrawal,
+  saveWorkerPayoutAccount,
+} from '../services/workerPayoutService.js';
 import {
   getWorkerTrainingCatalog,
   getWorkerTrainingState,
@@ -52,6 +65,20 @@ import {
 } from '../services/trainingService.js';
 
 export const workerRouter = Router();
+const workerProfileIdCache = new TtlCache<string>(500);
+
+async function getWorkerProfileIdFast(userId: string): Promise<string> {
+  return workerProfileIdCache.getOrSet(userId, 5 * 60_000, async () => {
+    const profile = await prisma.workerProfile.findUnique({
+      where: { userId },
+      select: { id: true },
+    });
+    if (!profile) {
+      throw new AppError(404, 'Worker profile not found', 'PROFILE_NOT_FOUND');
+    }
+    return profile.id;
+  });
+}
 
 workerRouter.use(requireAuth, requireRole(UserRole.WORKER));
 
@@ -198,8 +225,10 @@ async function buildWorkerIdCardPayload(userId: string) {
 workerRouter.get(
   '/dashboard',
   asyncHandler(async (req, res) => {
-    const profile = await getWorkerProfileOrThrow(req.auth!.userId);
-    const access = await computeWorkerAccess(req.auth!.userId);
+    const [profile, access] = await Promise.all([
+      getWorkerProfileOrThrow(req.auth!.userId),
+      computeWorkerAccess(req.auth!.userId),
+    ]);
 
     const [applications, appointments, results, approvedSkills, trainingProgress, notifications, rookieTraining] =
       await Promise.all([
@@ -862,7 +891,7 @@ workerRouter.get(
     const profile = await getWorkerProfileOrThrow(req.auth!.userId);
     const now = new Date();
 
-    const [pendingRequests, assignedBookings] = await Promise.all([
+    const [pendingRequests, assignedBookings, commercialCfg] = await Promise.all([
       prisma.workerBookingRequest.findMany({
         where: {
           workerProfileId: profile.id,
@@ -899,6 +928,7 @@ workerRouter.get(
         },
         orderBy: { createdAt: 'desc' },
       }),
+      getCommercialConfig(),
     ]);
 
     const sanitizedPending = pendingRequests
@@ -912,6 +942,10 @@ workerRouter.get(
       categoryName: r.booking.category.name,
       requiredSkillName: r.booking.requiredSkill.name,
       workDescription: r.booking.problemDescription,
+      petSummary: buildPetSummaryForPendingRequest(
+        r.booking.category.slug,
+        r.booking.serviceRequirements
+      ),
       approxLocation: maskCustomerArea(r.booking.city, r.booking.address, r.booking.landmark),
       city: r.booking.city,
       distanceKm: r.distanceKm,
@@ -922,27 +956,30 @@ workerRouter.get(
       status: r.status,
     }));
 
-    const commercialCfg = await getCommercialConfig();
-    const sanitizedAssigned = assignedBookings.map((b) => {
+    const enrichedAssigned = await enrichBookingsWithLivePetDocs(assignedBookings);
+    const sanitizedAssigned = enrichedAssigned.map((b) => {
       const wf = (b.workflowState as Record<string, unknown> | null) || {};
+      const isQF = isQuoteFirstBookingRecord(b);
+      const unlockContact = Boolean(b.customerContactUnlocked || isQF);
       return {
         ...b,
+        isQuoteFirst: isQF,
         stageDeadline: computeStageDeadline(b, commercialCfg),
         isEmergency:
           b.subStatus === 'emergency_admin_dispatch' ||
           b.subStatus === 'emergency_dispatched' ||
           Boolean(wf.isEmergency),
         emergencyScenario: typeof wf.emergencyScenario === 'string' ? wf.emergencyScenario : null,
-        address: b.customerContactUnlocked ? b.address : maskCustomerArea(b.city, b.address, b.landmark),
-        addressComponents: b.customerContactUnlocked ? b.addressComponents : null,
+        address: unlockContact ? b.address : maskCustomerArea(b.city, b.address, b.landmark),
+        addressComponents: unlockContact ? b.addressComponents : null,
         customer: {
           id: b.customer.id,
           fullName:
-            (b.customerContactUnlocked &&
+            (unlockContact &&
               typeof (b.addressComponents as any)?.contactName === 'string' &&
               (b.addressComponents as any).contactName.trim()) ||
             b.customer.fullName,
-          phone: b.customerContactUnlocked
+          phone: unlockContact
             ? ((typeof (b.addressComponents as any)?.contactPhone === 'string' &&
                 (b.addressComponents as any).contactPhone.trim()) ||
               b.customer.phone)
@@ -1133,12 +1170,15 @@ workerRouter.post(
   asyncHandler(async (req, res) => {
     const schema = z.object({
       reason: z.string().trim().min(3).max(500),
+      notes: z.string().trim().max(1000).optional(),
+      quoteType: z.enum(['INITIAL', 'REVISION', 'EXTRA_WORK']).optional(),
+      suggestedAdvancePct: z.number().int().min(10).max(80).optional(),
       items: z
         .array(
           z.object({
             label: z.string().trim().min(2).max(150),
             category: z.enum(['PART', 'LABOUR', 'OTHER']).default('PART'),
-            amount: z.number().int().min(1).max(200000),
+            amount: z.number().int().min(1).max(500000),
           })
         )
         .min(1),
@@ -1151,6 +1191,24 @@ workerRouter.post(
       ...data,
     });
     res.status(201).json({ quotation });
+  })
+);
+
+workerRouter.post(
+  '/bookings/:id/quote-start',
+  requireWorkerCapability('canAccessIndependentJobs'),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      notes: z.string().trim().max(500).optional(),
+      workflowState: z.record(z.string(), z.unknown()).optional(),
+    });
+    const data = schema.parse(req.body || {});
+    const booking = await startQuoteFirstBooking({
+      workerUserId: req.auth!.userId,
+      bookingId: String(req.params.id),
+      ...data,
+    });
+    res.json({ booking });
   })
 );
 
@@ -1322,45 +1380,10 @@ workerRouter.get(
   '/earnings',
   requireWorkerCapability('canAccessEarnings'),
   asyncHandler(async (req, res) => {
-    const profile = await getWorkerProfileOrThrow(req.auth!.userId);
-    const [entries, payoutAccount] = await Promise.all([
-      prisma.workerEarningLedger.findMany({
-        where: { workerProfileId: profile.id },
-        include: {
-          booking: {
-            select: {
-              bookingCode: true,
-              completedAt: true,
-              paymentStatus: true,
-              service: { select: { name: true } },
-            },
-          },
-        },
-        orderBy: { createdAt: 'desc' },
-      }),
-      prisma.workerPayoutAccount.findUnique({ where: { workerProfileId: profile.id } }),
-    ]);
-
-    const grossEarnings = entries.reduce((sum, e) => sum + e.grossAmount, 0);
-    const totalCommission = entries.reduce((sum, e) => sum + e.platformCommissionAmount, 0);
-    const totalTakeHome = entries.reduce((sum, e) => sum + e.workerNetAmount, 0);
-    const codCashInHand = entries.reduce((sum, e) => sum + e.cashCollectedByWorker, 0);
-    const codLiability = entries.reduce((sum, e) => sum + e.cashDueToPlatform, 0);
-    const onlineCredited = entries
-      .filter((e) => e.paymentMethod !== 'CASH_DEMO')
-      .reduce((sum, e) => sum + e.workerNetAmount, 0);
-
+    const profileId = await getWorkerProfileIdFast(req.auth!.userId);
+    const summary = await computeWorkerEarningsSummary(profileId);
     res.json({
-      isDemo: true,
-      totalEarnings: totalTakeHome,
-      grossEarnings,
-      totalCommission,
-      totalTakeHome,
-      codCashInHand,
-      codLiability,
-      availableBalance: Math.max(0, onlineCredited - codLiability),
-      entries,
-      payoutAccount,
+      ...summary,
       access: req.workerAccess,
     });
   })
@@ -1378,14 +1401,31 @@ workerRouter.put(
       accountHolderName: z.string().trim().max(100).optional(),
     });
     const data = schema.parse(req.body);
-    const profile = await getWorkerProfileOrThrow(req.auth!.userId);
-
-    const saved = await prisma.workerPayoutAccount.upsert({
-      where: { workerProfileId: profile.id },
-      update: data,
-      create: { workerProfileId: profile.id, ...data, isVerified: true },
-    });
+    const saved = await saveWorkerPayoutAccount(req.auth!.userId, data);
     res.json({ payoutAccount: saved, isDemo: true });
+  })
+);
+
+workerRouter.get(
+  '/withdrawals',
+  requireWorkerCapability('canAccessEarnings'),
+  asyncHandler(async (req, res) => {
+    const withdrawals = await listWorkerWithdrawals(req.auth!.userId);
+    res.json({ withdrawals, isDemo: true });
+  })
+);
+
+workerRouter.post(
+  '/withdrawals',
+  requireWorkerCapability('canAccessEarnings'),
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      amount: z.number().finite().positive().max(500000),
+      notes: z.string().trim().max(300).optional(),
+    });
+    const data = schema.parse(req.body);
+    const result = await requestWorkerWithdrawal(req.auth!.userId, data);
+    res.status(201).json(result);
   })
 );
 

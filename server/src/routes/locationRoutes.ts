@@ -1,11 +1,14 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { prisma } from '../lib/prisma.js';
+import { TtlCache } from '../lib/ttlCache.js';
 import { AppError, asyncHandler } from '../lib/errors.js';
 import { requireAuth } from '../middleware/auth.js';
 import { forwardGeocodeAddress, reverseGeocodeCoords } from '../services/geoService.js';
 
 export const locationRouter = Router();
+const savedAddrCache = new TtlCache<unknown[]>(400);
+const ADDR_CACHE_TTL_MS = 30_000;
 
 locationRouter.use(requireAuth);
 
@@ -80,10 +83,15 @@ locationRouter.get(
 locationRouter.get(
   '/addresses',
   asyncHandler(async (req, res) => {
-    const addresses = await prisma.customerSavedAddress.findMany({
-      where: { userId: req.auth!.userId },
-      orderBy: [{ isDefault: 'desc' }, { updatedAt: 'desc' }],
-    });
+    const addresses = await savedAddrCache.getOrSet(
+      req.auth!.userId,
+      ADDR_CACHE_TTL_MS,
+      () =>
+        prisma.customerSavedAddress.findMany({
+          where: { userId: req.auth!.userId },
+          orderBy: [{ isDefault: 'desc' }, { updatedAt: 'desc' }],
+        })
+    );
     res.json({ addresses });
   })
 );
@@ -112,6 +120,7 @@ locationRouter.post(
         isDefault: Boolean(data.isDefault),
       },
     });
+    savedAddrCache.del(req.auth!.userId);
     res.status(201).json({ address: saved });
   })
 );
@@ -125,6 +134,7 @@ locationRouter.delete(
     if (deleted.count === 0) {
       throw new AppError(404, 'Saved address not found', 'NOT_FOUND');
     }
+    savedAddrCache.del(req.auth!.userId);
     res.json({ ok: true });
   })
 );

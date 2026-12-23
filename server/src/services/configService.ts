@@ -110,7 +110,7 @@ export const DEFAULT_COMMERCIAL_CONFIG: CommercialConfig = {
   arrivalFeeWorkerSharePct: 85,
   defaultWarrantyDays: 7,
   damageCoverMaxInr: 10000,
-  servePointsCashbackPct: 5,
+  servePointsCashbackPct: 1,
   otpExpiryMin: 15,
   otpResendCooldownSec: 60,
   otpMaxAttempts: 5,

@@ -18,6 +18,7 @@ import { walletRouter } from './routes/walletRoutes.js';
 import { b2bRouter } from './routes/b2bRoutes.js';
 import { aiRouter } from './routes/aiRoutes.js';
 import { adRouter } from './routes/adRoutes.js';
+import { petRouter } from './routes/petRoutes.js';
 import { initRealtimeServer } from './services/realtime.js';
 
 export function createApp() {
@@ -65,6 +66,7 @@ export function createApp() {
   app.use('/api/b2b', b2bRouter);
   app.use('/api/ai', aiRouter);
   app.use('/api/ads', adRouter);
+  app.use('/api/pets', petRouter);
   app.use('/api/worker', workerRouter);
   app.use('/api/manager', managerRouter);
   app.use('/api/admin', adminRouter);

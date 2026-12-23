@@ -36,8 +36,14 @@ const AdminAnalytics = () => {
     activeWorkers: 0,
     b2bPartners: 0,
     totalRevenue: 0,
+    netPlatformRevenue: 0,
     completedBookings: 0,
+    pendingWithdrawals: 0,
+    pendingWithdrawalsCount: 0,
+    pendingRefundsCount: 0,
   };
+  const rev = data?.revenueBreakdown || {};
+  const byCategory = data?.byCategory || [];
   const monthlyData = data?.monthlyData || [];
   const topServices = data?.topServices || [];
   const maxRevenue = Math.max(1, ...monthlyData.map((d) => d.revenue || 0));
@@ -45,8 +51,8 @@ const AdminAnalytics = () => {
   const userGrowth = [
     { label: 'Total Customers', value: kpis.totalCustomers.toLocaleString('en-IN'), change: 'Live DB', icon: <HiOutlineUsers />, color: '#3b82f6' },
     { label: 'Approved Workers', value: kpis.activeWorkers.toLocaleString('en-IN'), change: 'Live DB', icon: <HiOutlineUsers />, color: '#3b7dc1' },
-    { label: 'B2B Partners', value: kpis.b2bPartners.toLocaleString('en-IN'), change: 'Live DB', icon: <HiOutlineUsers />, color: '#8b5cf6' },
-    { label: 'Total Revenue', value: `₹${Number(kpis.totalRevenue || 0).toLocaleString('en-IN')}`, change: `${kpis.completedBookings} done`, icon: <HiOutlineBanknotes />, color: '#f59e0b' },
+    { label: 'Total Gross Revenue', value: `₹${Number(kpis.totalRevenue || 0).toLocaleString('en-IN')}`, change: `${kpis.completedBookings} done`, icon: <HiOutlineBanknotes />, color: '#f59e0b' },
+    { label: 'Net Platform Earnings', value: `₹${Number(kpis.netPlatformRevenue || 0).toLocaleString('en-IN')}`, change: `${kpis.pendingWithdrawalsCount || 0} payouts due`, icon: <HiOutlineArrowTrendingUp />, color: '#059669' },
   ];
 
   const totalTrendBookings = monthlyData.reduce((acc, d) => acc + (d.bookings || 0), 0);
@@ -82,6 +88,73 @@ const AdminAnalytics = () => {
           </div>
         ))}
       </div>
+
+      {/* Detailed Financial & Payout Reconciliation */}
+      <div className="dash-section">
+        <h3 className="dash-section-title">
+          <HiOutlineBanknotes style={{ verticalAlign: 'middle' }} /> Complete Revenue &amp; Payout Breakdown (PostgreSQL Reconciled)
+        </h3>
+        <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '12px' }}>
+          {[
+            ['Booking GMV (Succeeded)', rev.bookingGmv],
+            ['Advance Deposits Collected', rev.advanceDepositsCollected],
+            ['Final Settlements', rev.finalSettlements],
+            ['Visiting Fees & Tips', Number(rev.visitingFees || 0) + Number(rev.tipsCollected || 0)],
+            ['Platform Commission (25%)', rev.platformCommission],
+            ['Customer Platform Fees', rev.customerPlatformFees],
+            ['Subscription Revenue', rev.subscriptionRevenue],
+            ['Ad Revenue', rev.adRevenue],
+            ['B2B Paid Invoices', rev.b2bRevenue],
+            ['B2B Unpaid Invoices', rev.b2bPendingRevenue],
+            ['Refunds Issued', rev.totalRefunds],
+            ['Worker Net Payouts Earned', rev.workerNetPayouts],
+            ['Pending Withdrawals (Held)', rev.withdrawalsPending],
+            ['Settled Withdrawals', rev.withdrawalsCompleted],
+            ['COD Cash Held by Workers', rev.codCashCollectedByWorkers],
+            ['COD Due to Platform', rev.codDueToPlatform],
+          ].map(([label, val]) => (
+            <div key={label} className="card" style={{ padding: '14px 16px' }}>
+              <div style={{ fontSize: '0.76rem', color: '#64748b', fontWeight: 700 }}>{label}</div>
+              <div style={{ fontSize: '1.15rem', fontWeight: 900, color: '#0f172a', marginTop: '4px' }}>
+                ₹{Number(val || 0).toLocaleString('en-IN')}
+              </div>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Category Revenue Table */}
+      {byCategory.length > 0 && (
+        <div className="dash-section">
+          <h3 className="dash-section-title">Category-Wise Revenue (Last 6 Months)</h3>
+          <div className="card" style={{ padding: 0, overflow: 'hidden' }}>
+            <div className="sc-table-scroll">
+              <table className="data-table">
+                <thead>
+                  <tr>
+                    <th>Category</th>
+                    <th>Bookings</th>
+                    <th>Completed</th>
+                    <th>Gross Revenue</th>
+                    <th>Platform Earnings</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {byCategory.map((c) => (
+                    <tr key={c.slug}>
+                      <td><strong>{c.name}</strong></td>
+                      <td>{c.count}</td>
+                      <td>{c.completed}</td>
+                      <td>₹{Number(c.revenue || 0).toLocaleString('en-IN')}</td>
+                      <td style={{ color: '#047857', fontWeight: 700 }}>₹{Number(c.commission || 0).toLocaleString('en-IN')}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Revenue Chart */}
       <div className="dash-section">

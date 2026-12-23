@@ -173,7 +173,49 @@ export default function ManagerDashboard() {
         ))}
       </div>
 
+      {/* Revenue & Approvals Breakdown */}
+      <div className="stats-container" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(210px, 1fr))', gap: '16px', marginBottom: '20px' }}>
+        <Link to="/manager/activity" className="stat-card" style={{ textDecoration: 'none', color: 'inherit', border: '1.5px solid #bbf7d0' }}>
+          <div className="stat-icon" style={{ background: '#ecfdf5', color: '#059669' }}><HiOutlineArrowRight /></div>
+          <div className="stat-details">
+            <span className="stat-value">₹{Number(data?.revenue?.totalGrossRevenue || 0).toLocaleString('en-IN')}</span>
+            <span className="stat-label">Total Revenue ({cityLabel})</span>
+          </div>
+        </Link>
+        <Link to="/manager/activity" className="stat-card" style={{ textDecoration: 'none', color: 'inherit', border: '1.5px solid #bfdbfe' }}>
+          <div className="stat-icon" style={{ background: '#eff6ff', color: '#1d4ed8' }}><HiOutlineArrowRight /></div>
+          <div className="stat-details">
+            <span className="stat-value">₹{Number(data?.revenue?.netPlatformRevenue || 0).toLocaleString('en-IN')}</span>
+            <span className="stat-label">Net Platform Earnings</span>
+          </div>
+        </Link>
+        <Link to="/manager/payouts" className="stat-card" style={{ textDecoration: 'none', color: 'inherit', border: (data?.kpis?.pendingWithdrawalsCount || 0) > 0 ? '2px solid #f59e0b' : undefined }}>
+          <div className="stat-icon" style={{ background: '#fffbeb', color: '#d97706' }}><HiOutlineCalendarDays /></div>
+          <div className="stat-details">
+            <span className="stat-value">{data?.kpis?.pendingWithdrawalsCount ?? 0}</span>
+            <span className="stat-label">Pending Withdrawals (₹{Number(data?.kpis?.pendingWithdrawals || 0).toLocaleString('en-IN')})</span>
+          </div>
+        </Link>
+        <Link to="/manager/payouts" className="stat-card" style={{ textDecoration: 'none', color: 'inherit', border: (data?.kpis?.pendingRefundsCount || 0) > 0 ? '2px solid #ef4444' : undefined }}>
+          <div className="stat-icon" style={{ background: '#fef2f2', color: '#dc2626' }}><HiOutlineClipboardDocumentCheck /></div>
+          <div className="stat-details">
+            <span className="stat-value">{data?.kpis?.pendingRefundsCount ?? 0}</span>
+            <span className="stat-label">Pending Refund Reviews</span>
+          </div>
+        </Link>
+      </div>
+
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
+        <div className="card" style={{ padding: '20px' }}>
+          <h3 style={{ margin: '0 0 8px' }}>Withdrawals &amp; Refunds</h3>
+          <p style={{ color: 'var(--sub)', fontSize: '0.9rem', marginBottom: '14px' }}>
+            Approve or reject worker payout requests and review advance refunds for cancelled bookings across Food, Travel, Events &amp; all services.
+          </p>
+          <Link to="/manager/payouts" className="btn btn-primary btn-sm" style={{ textDecoration: 'none' }}>
+            Open Payout Approvals <HiOutlineArrowRight />
+          </Link>
+        </div>
+
         <div className="card" style={{ padding: '20px' }}>
           <h3 style={{ margin: '0 0 8px' }}>Worker Assessments &amp; Onboarding</h3>
           <p style={{ color: 'var(--sub)', fontSize: '0.9rem', marginBottom: '14px' }}>

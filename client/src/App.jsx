@@ -46,6 +46,7 @@ const LiveTracking = lazy(() => import('./pages/customer/LiveTracking'));
 const PostServiceReview = lazy(() => import('./pages/customer/PostServiceReview'));
 const CustomerWallet = lazy(() => import('./pages/customer/CustomerWallet'));
 const CustomerSubscriptions = lazy(() => import('./pages/customer/CustomerSubscriptions'));
+const SubscriptionCheckout = lazy(() => import('./pages/customer/SubscriptionCheckout'));
 const CustomerReviews = lazy(() => import('./pages/customer/CustomerReviews'));
 const HomeFixrWarranty = lazy(() => import('./pages/customer/HomeFixrWarranty'));
 const VideoConsultation = lazy(() => import('./pages/customer/VideoConsultation'));
@@ -106,6 +107,7 @@ const ManagerB2BHub = lazy(() => import('./pages/manager/ManagerB2BHub'));
 const ManagerEmergency = lazy(() => import('./pages/manager/ManagerEmergency'));
 const ManagerNotifications = lazy(() => import('./pages/manager/ManagerNotifications'));
 const ManagerActivity = lazy(() => import('./pages/manager/ManagerActivity'));
+const ManagerPayouts = lazy(() => import('./pages/manager/ManagerPayouts'));
 
 /* B2B (Admin - Multi-Client View) */
 const B2BDashboard = lazy(() => import('./pages/b2b/B2BDashboard'));
@@ -217,6 +219,7 @@ function App() {
           <Route path="bookings" element={<BookingHistory />} />
           <Route path="wallet" element={<CustomerWallet />} />
           <Route path="subscriptions" element={<CustomerSubscriptions />} />
+          <Route path="subscriptions/checkout" element={<SubscriptionCheckout />} />
           <Route path="reviews" element={<CustomerReviews />} />
           <Route path="media" element={<MediaFeedPage />} />
           <Route path="homefixr" element={<HomeFixrWarranty />} />
@@ -286,6 +289,7 @@ function App() {
           <Route path="coupons" element={<AdminCoupons mode="manager" />} />
           <Route path="notifications" element={<ManagerNotifications />} />
           <Route path="activity" element={<ManagerActivity />} />
+          <Route path="payouts" element={<ManagerPayouts />} />
           <Route path="b2b" element={<ManagerB2BHub />} />
           <Route path="b2b/contracts" element={<ManagerB2BHub initialTab="contracts" />} />
           <Route path="b2b/locations" element={<ManagerB2BHub initialTab="locations" />} />

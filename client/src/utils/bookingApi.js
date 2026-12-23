@@ -1,4 +1,67 @@
-import { requestApi } from './authSession';
+import { getSession, requestApi } from './authSession';
+
+// ── Lightweight Client TTL + In-Flight Dedup Cache ────────────────────────
+const clientCache = new Map();
+const inFlightRequests = new Map();
+
+function readCache(key) {
+  const entry = clientCache.get(key);
+  if (!entry) return undefined;
+  if (entry.expiresAt <= Date.now()) {
+    clientCache.delete(key);
+    return undefined;
+  }
+  return entry.value;
+}
+
+function cachedFetch(key, ttlMs, loader) {
+  const hit = readCache(key);
+  if (hit !== undefined) return Promise.resolve(hit);
+  const pending = inFlightRequests.get(key);
+  if (pending) return pending;
+  const p = Promise.resolve()
+    .then(loader)
+    .then((val) => {
+      if (ttlMs > 0) {
+        clientCache.set(key, { value: val, expiresAt: Date.now() + ttlMs });
+      }
+      return val;
+    })
+    .finally(() => {
+      inFlightRequests.delete(key);
+    });
+  inFlightRequests.set(key, p);
+  return p;
+}
+
+function dedupeFetch(key, loader) {
+  const pending = inFlightRequests.get(key);
+  if (pending) return pending;
+  const p = Promise.resolve()
+    .then(loader)
+    .finally(() => {
+      inFlightRequests.delete(key);
+    });
+  inFlightRequests.set(key, p);
+  return p;
+}
+
+function userCacheTag() {
+  const s = getSession();
+  return s?.user?.id || 'anon';
+}
+
+export function invalidateBookingApiCaches(prefixes = []) {
+  if (!prefixes || prefixes.length === 0) {
+    clientCache.clear();
+    return;
+  }
+  for (const key of clientCache.keys()) {
+    if (prefixes.some((p) => key.startsWith(p))) {
+      clientCache.delete(key);
+    }
+  }
+}
 
 // ── Catalog & Subscriptions ───────────────────────────────────────────────
 
@@ -7,50 +70,91 @@ export async function fetchCatalogServices(params = {}) {
   if (params.category) qs.set('category', params.category);
   if (params.search) qs.set('search', params.search);
   const query = qs.toString();
-  const data = await requestApi(`/api/catalog/services${query ? `?${query}` : ''}`);
-  return data.services || [];
+  if (params.search) {
+    const data = await requestApi(`/api/catalog/services${query ? `?${query}` : ''}`);
+    return data.services || [];
+  }
+  return cachedFetch(`catalog:services:${query || 'all'}`, 5 * 60_000, async () => {
+    const data = await requestApi(`/api/catalog/services${query ? `?${query}` : ''}`);
+    return data.services || [];
+  });
 }
 
 export async function fetchCatalogServiceDetail(slugOrId) {
-  return requestApi(`/api/catalog/services/${encodeURIComponent(slugOrId)}`);
+  return cachedFetch(`catalog:detail:${userCacheTag()}:${slugOrId}`, 2 * 60_000, () =>
+    requestApi(`/api/catalog/services/${encodeURIComponent(slugOrId)}`)
+  );
 }
 
 export async function fetchSubscriptionPlans() {
-  const data = await requestApi('/api/catalog/plans');
-  return data.plans || [];
+  return cachedFetch('catalog:plans', 5 * 60_000, async () => {
+    const data = await requestApi('/api/catalog/plans');
+    return data.plans || [];
+  });
 }
 
 export async function fetchMySubscription() {
-  return requestApi('/api/subscriptions/me');
+  return cachedFetch(`sub:me:${userCacheTag()}`, 20_000, () =>
+    requestApi('/api/subscriptions/me')
+  );
 }
 
-export async function switchMySubscription(planCode, durationDays = 30) {
-  return requestApi('/api/subscriptions/switch', {
-    method: 'POST',
-    body: { planCode, durationDays },
-  });
+export async function fetchSubscriptionHistory() {
+  return requestApi('/api/subscriptions/history');
 }
 
-export async function expireDemoSubscription() {
-  return requestApi('/api/subscriptions/expire-demo', {
-    method: 'POST',
-  });
-}
-
-export async function evaluateBookingEligibility(payload) {
-  return requestApi('/api/subscriptions/evaluate', {
+export async function validateSubscriptionOffer(payload) {
+  return requestApi('/api/subscriptions/validate-offer', {
     method: 'POST',
     body: payload,
   });
+}
+
+export async function checkoutSubscription(payload) {
+  const res = await requestApi('/api/subscriptions/checkout', {
+    method: 'POST',
+    body: payload,
+  });
+  invalidateBookingApiCaches(['sub:', 'wallet:', 'catalog:detail:']);
+  return res;
+}
+
+export async function switchMySubscription(planCode, durationDays = 30) {
+  const res = await requestApi('/api/subscriptions/switch', {
+    method: 'POST',
+    body: { planCode, durationDays },
+  });
+  invalidateBookingApiCaches(['sub:', 'catalog:detail:']);
+  return res;
+}
+
+export async function expireDemoSubscription() {
+  const res = await requestApi('/api/subscriptions/expire-demo', {
+    method: 'POST',
+  });
+  invalidateBookingApiCaches(['sub:', 'catalog:detail:']);
+  return res;
+}
+
+export async function evaluateBookingEligibility(payload) {
+  const key = `eval:${userCacheTag()}:${payload.serviceSlugOrId}:${payload.serviceTier || 'standard'}:${payload.requirementsDelta || 0}:${payload.isEmergency ? 1 : 0}`;
+  return cachedFetch(key, 20_000, () =>
+    requestApi('/api/subscriptions/evaluate', {
+      method: 'POST',
+      body: payload,
+    })
+  );
 }
 
 // ── Customer Bookings & Execution ─────────────────────────────────────────
 
 export async function createCustomerBooking(payload) {
-  return requestApi('/api/bookings', {
+  const res = await requestApi('/api/bookings', {
     method: 'POST',
     body: payload,
   });
+  invalidateBookingApiCaches(['bookings:', 'sub:', 'eval:', 'wallet:']);
+  return res;
 }
 
 export async function fetchCustomerBookings(params = {}) {
@@ -58,20 +162,32 @@ export async function fetchCustomerBookings(params = {}) {
   if (params.limit) qs.set('limit', String(params.limit));
   if (params.summary) qs.set('summary', '1');
   const query = qs.toString();
-  const data = await requestApi(`/api/bookings${query ? `?${query}` : ''}`);
-  return data.bookings || [];
+  if (params.summary) {
+    return cachedFetch(`bookings:summary:${userCacheTag()}:${query}`, 15_000, async () => {
+      const data = await requestApi(`/api/bookings${query ? `?${query}` : ''}`);
+      return data.bookings || [];
+    });
+  }
+  return dedupeFetch(`bookings:list:${userCacheTag()}:${query}`, async () => {
+    const data = await requestApi(`/api/bookings${query ? `?${query}` : ''}`);
+    return data.bookings || [];
+  });
 }
 
 export async function fetchCustomerBookingById(bookingId) {
-  const data = await requestApi(`/api/bookings/${encodeURIComponent(bookingId)}`);
-  return data.booking;
+  return dedupeFetch(`bookings:one:${bookingId}`, async () => {
+    const data = await requestApi(`/api/bookings/${encodeURIComponent(bookingId)}`);
+    return data.booking;
+  });
 }
 
 export async function cancelCustomerBooking(bookingId, reason = 'Cancelled by customer') {
-  return requestApi(`/api/bookings/${encodeURIComponent(bookingId)}/cancel`, {
+  const res = await requestApi(`/api/bookings/${encodeURIComponent(bookingId)}/cancel`, {
     method: 'POST',
     body: { reason },
   });
+  invalidateBookingApiCaches(['bookings:', 'sub:', 'eval:', 'wallet:']);
+  return res;
 }
 
 export async function convertBookingToAdvance(bookingId, scheduledStartAt, preferredWorkerId) {
@@ -112,17 +228,21 @@ export async function validateBookingCoupon(bookingId, code) {
 }
 
 export async function processBookingDemoPayment(bookingId, payload) {
-  return requestApi(`/api/bookings/${encodeURIComponent(bookingId)}/demo-payment`, {
+  const res = await requestApi(`/api/bookings/${encodeURIComponent(bookingId)}/demo-payment`, {
     method: 'POST',
     body: payload,
   });
+  invalidateBookingApiCaches(['bookings:', 'wallet:']);
+  return res;
 }
 
 export async function submitBookingReview(bookingId, rating, comment = '', tipAmount = 0) {
-  return requestApi(`/api/bookings/${encodeURIComponent(bookingId)}/review`, {
+  const res = await requestApi(`/api/bookings/${encodeURIComponent(bookingId)}/review`, {
     method: 'POST',
     body: { rating, comment, tipAmount },
   });
+  invalidateBookingApiCaches(['wallet:', 'bookings:']);
+  return res;
 }
 
 export async function fetchBookingInvoice(bookingId) {
@@ -133,28 +253,36 @@ export async function fetchBookingInvoice(bookingId) {
 // ── Customer Wallet ───────────────────────────────────────────────────────
 
 export async function fetchMyWallet() {
-  return requestApi('/api/wallet');
+  return cachedFetch(`wallet:${userCacheTag()}`, 15_000, () =>
+    requestApi('/api/wallet')
+  );
 }
 
 export async function topupMyWallet(amount, method = 'UPI') {
-  return requestApi('/api/wallet/topup', {
+  const res = await requestApi('/api/wallet/topup', {
     method: 'POST',
     body: { amount, method },
   });
+  invalidateBookingApiCaches(['wallet:']);
+  return res;
 }
 
 export async function redeemWalletPoints(points) {
-  return requestApi('/api/wallet/redeem', {
+  const res = await requestApi('/api/wallet/redeem', {
     method: 'POST',
     body: { points },
   });
+  invalidateBookingApiCaches(['wallet:']);
+  return res;
 }
 
 export async function settleWalletDue(method = 'UPI_DEMO', bookingId = undefined) {
-  return requestApi('/api/wallet/settle-due', {
+  const res = await requestApi('/api/wallet/settle-due', {
     method: 'POST',
     body: { method, ...(bookingId ? { bookingId } : {}) },
   });
+  invalidateBookingApiCaches(['wallet:', 'bookings:']);
+  return res;
 }
 
 export async function fetchMyComplaints() {
@@ -178,8 +306,10 @@ export async function searchLocationAddress(q) {
 }
 
 export async function fetchSavedAddresses() {
-  const data = await requestApi('/api/location/addresses');
-  return data.addresses || [];
+  return cachedFetch(`addresses:${userCacheTag()}`, 60_000, async () => {
+    const data = await requestApi('/api/location/addresses');
+    return data.addresses || [];
+  });
 }
 
 export async function saveCustomerAddress(payload) {
@@ -187,13 +317,16 @@ export async function saveCustomerAddress(payload) {
     method: 'POST',
     body: payload,
   });
+  invalidateBookingApiCaches(['addresses:']);
   return data.address;
 }
 
 export async function deleteSavedAddress(id) {
-  return requestApi(`/api/location/addresses/${encodeURIComponent(id)}`, {
+  const res = await requestApi(`/api/location/addresses/${encodeURIComponent(id)}`, {
     method: 'DELETE',
   });
+  invalidateBookingApiCaches(['addresses:']);
+  return res;
 }
 
 export async function submitBookingComplaint(payload) {
@@ -279,8 +412,14 @@ export async function updateAdminConfig(key, value) {
 }
 
 export async function fetchAdminPayments() {
-  const data = await requestApi('/api/admin/payments');
-  return data.payments || [];
+  return requestApi('/api/admin/payments');
+}
+
+export async function updateAdminWithdrawalStatus(withdrawalId, payload) {
+  return requestApi(`/api/admin/withdrawals/${encodeURIComponent(withdrawalId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
 }
 
 export async function refundDemoPayment(paymentId, note = '') {
@@ -365,5 +504,56 @@ export async function adminWaiveWorkerStrikes(workerProfileId, note = 'Cleared b
   return requestApi(`/api/admin/workers/${encodeURIComponent(workerProfileId)}/waive-strikes`, {
     method: 'POST',
     body: { note },
+  });
+}
+
+// ── Real Ride / Safety SOS ────────────────────────────────────────────────
+export async function triggerRideSos(payload) {
+  return requestApi('/api/bookings/sos', {
+    method: 'POST',
+    body: payload,
+  });
+}
+
+// ── Manager Withdrawals, Cancellation Refunds & Revenue Analytics ─────────
+export async function fetchManagerAnalytics(city = '') {
+  const qs = city ? `?city=${encodeURIComponent(city)}` : '';
+  return requestApi(`/api/manager/analytics${qs}`);
+}
+
+export async function fetchManagerWithdrawals(city = '') {
+  const qs = city ? `?city=${encodeURIComponent(city)}` : '';
+  const data = await requestApi(`/api/manager/withdrawals${qs}`);
+  return data;
+}
+
+export async function reviewManagerWithdrawal(withdrawalId, payload) {
+  return requestApi(`/api/manager/withdrawals/${encodeURIComponent(withdrawalId)}`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function fetchManagerCancellations(city = '') {
+  const qs = city ? `?city=${encodeURIComponent(city)}` : '';
+  return requestApi(`/api/manager/cancellations${qs}`);
+}
+
+export async function processManagerCancellationRefund(bookingId, payload) {
+  return requestApi(`/api/manager/cancellations/${encodeURIComponent(bookingId)}/refund`, {
+    method: 'PATCH',
+    body: payload,
+  });
+}
+
+export async function fetchAdminCancellations() {
+  const data = await requestApi('/api/admin/cancellations');
+  return data.cancellations || [];
+}
+
+export async function processAdminCancellationRefund(bookingId, payload) {
+  return requestApi(`/api/admin/cancellations/${encodeURIComponent(bookingId)}/refund`, {
+    method: 'PATCH',
+    body: payload,
   });
 }

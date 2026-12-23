@@ -10,6 +10,7 @@ import {
   NotificationPriority,
   Prisma,
   QuotationStatus,
+  QuotationType,
   SkillApprovalStatus,
   UserRole,
   WalletTransactionType,
@@ -19,7 +20,7 @@ import { env } from '../config/env.js';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { getCommercialConfig, getMatchingConfig } from './configService.js';
-import { enqueueNotificationOutbox, flushNotificationOutbox } from './outboxService.js';
+import { enqueueNotificationOutbox, scheduleOutboxFlush } from './outboxService.js';
 import { uploadImageToCloudinary } from './cloudinaryService.js';
 import { invalidateWorkerAccessCache } from './permissionService.js';
 import { emitToRoom } from './realtime.js';
@@ -28,9 +29,16 @@ import { JUNIOR_TO_SENIOR_JOB_THRESHOLD } from './subscriptionService.js';
 import {
   chargeCompulsoryVisitingFee,
   getOrCreateCustomerWallet,
+  invalidateCustomerWalletCache,
   VISITING_FEE_CANCEL_SUBSTATUSES,
 } from './walletService.js';
 import { activateWarrantyAndCashback } from './warrantyService.js';
+import { invalidateWorkerEarningsCache } from './workerPayoutService.js';
+import {
+  computeQuoteFirstAdvanceAmount,
+  isQuoteFirstBookingRecord,
+} from './quoteFirstConfig.js';
+import { invalidateAnalyticsCache } from './analyticsService.js';
 
 function getOtpKey(): Buffer {
   return crypto.createHash('sha256').update(env.jwtSecret).digest();
@@ -56,17 +64,26 @@ export function decryptOtpForCustomer(encrypted: string): string {
   return plain.toString('utf8');
 }
 
-async function assertAssignedWorkerOwnsBooking(workerUserId: string, bookingId: string) {
-  const profile = await prisma.workerProfile.findUnique({
-    where: { userId: workerUserId },
-    include: { user: { select: { id: true, fullName: true } } },
-  });
+async function assertAssignedWorkerOwnsBooking(
+  workerUserId: string,
+  bookingId: string,
+  includeOtpRecord = false
+) {
+  const [profile, booking] = await Promise.all([
+    prisma.workerProfile.findUnique({
+      where: { userId: workerUserId },
+      include: { user: { select: { id: true, fullName: true } } },
+    }),
+    prisma.booking.findUnique({
+      where: { id: bookingId },
+      include: {
+        service: true,
+        category: true,
+        ...(includeOtpRecord ? { otpRecord: true } : {}),
+      },
+    }),
+  ]);
   if (!profile) throw new AppError(404, 'Worker profile not found', 'PROFILE_NOT_FOUND');
-
-  const booking = await prisma.booking.findUnique({
-    where: { id: bookingId },
-    include: { service: true, category: true },
-  });
   if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
   if (booking.assignedWorkerId !== profile.id) {
     throw new AppError(403, 'This booking is not assigned to you', 'FORBIDDEN');
@@ -127,14 +144,14 @@ export async function transitionWorkerArrivalStage(params: {
     });
   }
 
-  const broadcastStageLocation = async () => {
+  const broadcastStageLocation = () => {
     if (
       activeLat != null &&
       activeLng != null &&
       activePermission !== 'denied' &&
       activePermission !== 'unavailable'
     ) {
-      await broadcastWorkerLocationToActiveBookings(profile.id, {
+      void broadcastWorkerLocationToActiveBookings(profile.id, {
         status: 'LIVE',
         latitude: activeLat,
         longitude: activeLng,
@@ -144,6 +161,19 @@ export async function transitionWorkerArrivalStage(params: {
   };
 
   if (params.stage === 'EN_ROUTE') {
+    if (isQuoteFirstBookingRecord(booking)) {
+      const hasAdv =
+        booking.depositPaid > 0 &&
+        (booking.paymentStatus === BookingPaymentStatus.DEPOSIT_PAID ||
+          booking.paymentStatus === BookingPaymentStatus.PAID);
+      if (!hasAdv) {
+        throw new AppError(
+          409,
+          'Cannot start trip/service before customer approves quotation and pays advance deposit.',
+          'ADVANCE_PAYMENT_REQUIRED'
+        );
+      }
+    }
     if (
       !([BookingStatus.ACCEPTED, BookingStatus.CONFIRMED, BookingStatus.ASSIGNED] as BookingStatus[]).includes(
         booking.status
@@ -182,8 +212,8 @@ export async function transitionWorkerArrivalStage(params: {
       );
       return b;
     });
-    await flushNotificationOutbox();
-    await broadcastStageLocation();
+    scheduleOutboxFlush();
+    broadcastStageLocation();
     return updated;
   }
 
@@ -267,8 +297,8 @@ export async function transitionWorkerArrivalStage(params: {
     return b;
   });
 
-  await flushNotificationOutbox();
-  await broadcastStageLocation();
+  scheduleOutboxFlush();
+  broadcastStageLocation();
   return updated;
 }
 
@@ -278,13 +308,13 @@ export async function verifyBookingOtp(params: {
   otp: string;
   autoStart?: boolean;
 }) {
-  const { booking } = await assertAssignedWorkerOwnsBooking(params.workerUserId, params.bookingId);
+  const { booking } = await assertAssignedWorkerOwnsBooking(params.workerUserId, params.bookingId, true);
   if (booking.status !== BookingStatus.ARRIVED) {
     throw new AppError(409, 'Worker must be ARRIVED before verifying Service OTP', 'INVALID_STATE');
   }
 
   const now = new Date();
-  const record = await prisma.bookingOtpRecord.findUnique({ where: { bookingId: booking.id } });
+  const record = (booking as typeof booking & { otpRecord?: Awaited<ReturnType<typeof prisma.bookingOtpRecord.findUnique>> }).otpRecord ?? null;
   if (!record) {
     throw new AppError(404, 'OTP record not found for this booking', 'OTP_NOT_FOUND');
   }
@@ -373,7 +403,7 @@ export async function verifyBookingOtp(params: {
     return b;
   });
 
-  await flushNotificationOutbox();
+  scheduleOutboxFlush();
   return updated;
 }
 
@@ -492,7 +522,7 @@ export async function startBookingExecution(params: {
     return b;
   });
 
-  await flushNotificationOutbox();
+  scheduleOutboxFlush();
   return updated;
 }
 
@@ -628,24 +658,144 @@ export async function submitExtraWorkQuotation(params: {
   workerUserId: string;
   bookingId: string;
   reason: string;
+  notes?: string;
+  quoteType?: 'INITIAL' | 'REVISION' | 'EXTRA_WORK';
+  suggestedAdvancePct?: number;
   items: Array<{ label: string; category: 'PART' | 'LABOUR' | 'OTHER'; amount: number }>;
   evidenceUrls?: string[];
 }) {
   const { booking } = await assertAssignedWorkerOwnsBooking(params.workerUserId, params.bookingId);
-  if (!([BookingStatus.OTP_VERIFIED, BookingStatus.IN_PROGRESS] as BookingStatus[]).includes(booking.status)) {
-    throw new AppError(409, 'Extra-work quotations can only be submitted during active execution after OTP verification', 'INVALID_STATE');
-  }
+  const isQF = isQuoteFirstBookingRecord(booking);
+
   if (params.items.length === 0) {
     throw new AppError(400, 'At least one itemized charge is required', 'INVALID_ITEMS');
   }
 
-  const extraAmount = params.items.reduce((sum, item) => sum + Math.round(item.amount), 0);
-  if (extraAmount <= 0) {
-    throw new AppError(400, 'Extra work amount must be greater than zero', 'INVALID_AMOUNT');
+  const itemizedTotal = params.items.reduce((sum, item) => sum + Math.round(item.amount), 0);
+  if (itemizedTotal <= 0) {
+    throw new AppError(400, 'Quotation amount must be greater than zero', 'INVALID_AMOUNT');
   }
 
+  if (isQF) {
+    // Quote-First (Food, Travel, Events): editable anytime BEFORE service ends (COMPLETED/CLOSED/CANCELLED)!
+    if (
+      ([BookingStatus.COMPLETED, BookingStatus.CLOSED, BookingStatus.CANCELLED] as BookingStatus[]).includes(
+        booking.status
+      )
+    ) {
+      throw new AppError(
+        409,
+        `Quotation cannot be edited once service is ${booking.status}.`,
+        'INVALID_STATE'
+      );
+    }
+
+    const hasAdvancePaid =
+      booking.depositPaid > 0 || booking.paymentStatus === BookingPaymentStatus.DEPOSIT_PAID || booking.paymentStatus === BookingPaymentStatus.PAID;
+    const resolvedQuoteType: QuotationType =
+      !hasAdvancePaid &&
+      (booking.status === BookingStatus.PENDING_WORKER_ACCEPTANCE ||
+        booking.status === BookingStatus.AWAITING_PAYMENT)
+        ? QuotationType.INITIAL
+        : QuotationType.REVISION;
+
+    const quote = await prisma.$transaction(async (tx) => {
+      await tx.bookingQuotation.updateMany({
+        where: { bookingId: booking.id, status: QuotationStatus.PENDING },
+        data: { status: QuotationStatus.SUPERSEDED },
+      });
+
+      const prevCount = await tx.bookingQuotation.count({ where: { bookingId: booking.id } });
+      const previousTotal = booking.totalAmount;
+      // For Quote-First, line items represent the FULL itemized scope total!
+      const revisedTotal = itemizedTotal;
+      const extraAmount = revisedTotal - previousTotal;
+      const adv =
+        resolvedQuoteType === QuotationType.INITIAL
+          ? computeQuoteFirstAdvanceAmount(revisedTotal, params.suggestedAdvancePct ?? 30)
+          : { pct: 0, amount: 0 };
+
+      const created = await tx.bookingQuotation.create({
+        data: {
+          bookingId: booking.id,
+          version: prevCount + 1,
+          quoteType: resolvedQuoteType,
+          reason: params.reason,
+          notes: params.notes?.trim() || null,
+          items: params.items as unknown as Prisma.InputJsonValue,
+          originalAmount: booking.baseAmount + booking.requirementsDelta,
+          previousTotal,
+          extraAmount,
+          revisedTotal,
+          suggestedAdvancePct: adv.pct,
+          suggestedAdvanceAmount: adv.amount,
+          evidenceUrls: (params.evidenceUrls ?? []) as Prisma.InputJsonValue,
+          status: QuotationStatus.PENDING,
+          createdById: params.workerUserId,
+        },
+      });
+
+      if (resolvedQuoteType === QuotationType.INITIAL) {
+        await tx.booking.update({
+          where: { id: booking.id },
+          data: {
+            subStatus: 'quote_sent_awaiting_approval',
+            workerContactUnlocked: true,
+            customerContactUnlocked: true,
+          },
+        });
+      }
+
+      const title =
+        resolvedQuoteType === QuotationType.INITIAL
+          ? `Quotation v${created.version} Received: ₹${revisedTotal}`
+          : `Updated Quotation v${created.version}: ₹${revisedTotal}`;
+      const message =
+        resolvedQuoteType === QuotationType.INITIAL
+          ? `Your specialist sent an itemized quote for ${booking.service.name} (${booking.bookingCode}). Total: ₹${revisedTotal} (Advance ${adv.pct}% = ₹${adv.amount}). Review & approve to pay advance and start.`
+          : `Updated quotation for ${booking.service.name} (${booking.bookingCode}): ₹${previousTotal} → ₹${revisedTotal} (${extraAmount >= 0 ? '+' : ''}₹${extraAmount}). Reason: ${params.reason}.`;
+
+      await enqueueNotificationOutbox(
+        {
+          userId: booking.customerId,
+          bookingId: booking.id,
+          eventType: 'booking:quote_received',
+          room: `user:${booking.customerId}`,
+          priority: NotificationPriority.HIGH,
+          title,
+          message,
+          actionUrl: `/customer/live-tracking/${booking.id}`,
+          payload: {
+            bookingId: booking.id,
+            quotationId: created.id,
+            quoteType: resolvedQuoteType,
+            version: created.version,
+            previousTotal,
+            extraAmount,
+            revisedTotal,
+            suggestedAdvancePct: adv.pct,
+            suggestedAdvanceAmount: adv.amount,
+            reason: params.reason,
+          },
+          dedupeKey: `quote_received:${created.id}`,
+        },
+        tx
+      );
+
+      return created;
+    });
+
+    scheduleOutboxFlush();
+    return quote;
+  }
+
+  // Standard (non-quote-first) extra-work quotation flow (unchanged!)
+  if (!([BookingStatus.OTP_VERIFIED, BookingStatus.IN_PROGRESS] as BookingStatus[]).includes(booking.status)) {
+    throw new AppError(409, 'Extra-work quotations can only be submitted during active execution after OTP verification', 'INVALID_STATE');
+  }
+
+  const extraAmount = itemizedTotal;
   const quote = await prisma.$transaction(async (tx) => {
-    // Supersede any existing PENDING quote; approved quotes are immutable!
     await tx.bookingQuotation.updateMany({
       where: { bookingId: booking.id, status: QuotationStatus.PENDING },
       data: { status: QuotationStatus.SUPERSEDED },
@@ -659,9 +809,12 @@ export async function submitExtraWorkQuotation(params: {
       data: {
         bookingId: booking.id,
         version: prevCount + 1,
+        quoteType: QuotationType.EXTRA_WORK,
         reason: params.reason,
+        notes: params.notes?.trim() || null,
         items: params.items as unknown as Prisma.InputJsonValue,
         originalAmount,
+        previousTotal: booking.totalAmount,
         extraAmount,
         revisedTotal,
         evidenceUrls: (params.evidenceUrls ?? []) as Prisma.InputJsonValue,
@@ -679,10 +832,11 @@ export async function submitExtraWorkQuotation(params: {
         priority: NotificationPriority.HIGH,
         title: 'Extra Work Approval Requested',
         message: `Additional ₹${extraAmount} requested for ${booking.service.name} (${params.reason}). Revised total: ₹${revisedTotal}. Approve or reject in your booking.`,
-        actionUrl: '/customer/bookings',
+        actionUrl: `/customer/live-tracking/${booking.id}`,
         payload: {
           bookingId: booking.id,
           quotationId: created.id,
+          quoteType: QuotationType.EXTRA_WORK,
           version: created.version,
           extraAmount,
           revisedTotal,
@@ -696,7 +850,7 @@ export async function submitExtraWorkQuotation(params: {
     return created;
   });
 
-  await flushNotificationOutbox();
+  scheduleOutboxFlush();
   return quote;
 }
 
@@ -714,7 +868,7 @@ export async function decideExtraWorkQuotation(params: {
     await tx.$queryRaw`SELECT "id" FROM "bookings" WHERE "id" = ${params.bookingId} FOR UPDATE`;
     const booking = await tx.booking.findUnique({
       where: { id: params.bookingId },
-      include: { assignedWorker: true, service: true },
+      include: { assignedWorker: true, service: true, category: true },
     });
     if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
     if (booking.customerId !== params.customerId) throw new AppError(403, 'Forbidden', 'FORBIDDEN');
@@ -736,6 +890,199 @@ export async function decideExtraWorkQuotation(params: {
         decidedAt: now,
       },
     });
+
+    const isQF = isQuoteFirstBookingRecord(booking);
+
+    // QUOTE-FIRST BRANCH (Food & Kitchen, Travel & Commute, Events Hub)
+    if (isQF && (quote.quoteType === QuotationType.INITIAL || quote.quoteType === QuotationType.REVISION)) {
+      if (params.decision === 'APPROVED') {
+        if (quote.quoteType === QuotationType.INITIAL) {
+          const advAmount =
+            quote.suggestedAdvanceAmount > 0
+              ? quote.suggestedAdvanceAmount
+              : computeQuoteFirstAdvanceAmount(quote.revisedTotal, quote.suggestedAdvancePct || 30).amount;
+          const nextBase = Math.max(0, quote.revisedTotal - booking.platformFee + booking.discountAmount);
+          await tx.booking.update({
+            where: { id: booking.id },
+            data: {
+              status: BookingStatus.AWAITING_PAYMENT,
+              subStatus: 'quote_accepted_awaiting_advance',
+              advanceApprovedAt: now,
+              baseAmount: nextBase,
+              requirementsDelta: 0,
+              extraWorkAmount: 0,
+              totalAmount: quote.revisedTotal,
+              depositRequired: advAmount,
+              workerContactUnlocked: true,
+              customerContactUnlocked: true,
+            },
+          });
+
+          await tx.bookingStatusHistory.create({
+            data: {
+              bookingId: booking.id,
+              fromStatus: booking.status,
+              toStatus: BookingStatus.AWAITING_PAYMENT,
+              actorId: params.customerId,
+              actorRole: 'CUSTOMER',
+              note: `Quotation v${quote.version} approved (₹${quote.revisedTotal}); awaiting advance deposit ₹${advAmount}`,
+            },
+          });
+
+          if (booking.assignedWorker) {
+            await enqueueNotificationOutbox(
+              {
+                userId: booking.assignedWorker.userId,
+                bookingId: booking.id,
+                eventType: 'booking:quote_decided',
+                room: `worker:${booking.assignedWorker.id}`,
+                priority: NotificationPriority.HIGH,
+                title: `Quotation v${quote.version} Approved! Awaiting Advance`,
+                message: `Customer approved ₹${quote.revisedTotal} for ${booking.bookingCode}. Waiting for advance payment (₹${advAmount}) before you can start.`,
+                payload: { bookingId: booking.id, quotationId: quote.id, decision: 'APPROVED', quoteType: 'INITIAL', depositRequired: advAmount },
+                dedupeKey: `quote_decided:${quote.id}`,
+              },
+              tx
+            );
+          }
+          return {
+            quotation: updatedQuote,
+            bookingCancelled: false,
+            awaitingAdvance: true,
+            depositRequired: advAmount,
+            visitingFeeAmount: 0,
+            walletPaid: 0,
+            pendingDue: 0,
+          };
+        }
+
+        // REVISION APPROVED -> update totalAmount cleanly while preserving depositPaid!
+        const nextTotal = Math.max(booking.depositPaid, quote.revisedTotal);
+        const deltaFromBase = nextTotal - (booking.baseAmount + booking.requirementsDelta + booking.platformFee - booking.discountAmount);
+        await tx.booking.update({
+          where: { id: booking.id },
+          data: {
+            extraWorkAmount: Math.max(0, deltaFromBase),
+            totalAmount: nextTotal,
+          },
+        });
+        await tx.bookingStatusHistory.create({
+          data: {
+            bookingId: booking.id,
+            fromStatus: booking.status,
+            toStatus: booking.status,
+            actorId: params.customerId,
+            actorRole: 'CUSTOMER',
+            note: `Revised quotation v${quote.version} approved: ₹${booking.totalAmount} → ₹${nextTotal}`,
+          },
+        });
+        if (booking.assignedWorker) {
+          await enqueueNotificationOutbox(
+            {
+              userId: booking.assignedWorker.userId,
+              bookingId: booking.id,
+              eventType: 'booking:quote_decided',
+              room: `worker:${booking.assignedWorker.id}`,
+              priority: NotificationPriority.HIGH,
+              title: `Revised Quote v${quote.version} Approved`,
+              message: `Customer approved revised total ₹${nextTotal} for ${booking.bookingCode}.`,
+              payload: { bookingId: booking.id, quotationId: quote.id, decision: 'APPROVED', quoteType: 'REVISION', revisedTotal: nextTotal },
+              dedupeKey: `quote_decided:${quote.id}`,
+            },
+            tx
+          );
+        }
+        return {
+          quotation: updatedQuote,
+          bookingCancelled: false,
+          visitingFeeAmount: 0,
+          walletPaid: 0,
+          pendingDue: 0,
+        };
+      }
+
+      // REJECTED on Quote-First:
+      // - If INITIAL (before advance paid): keep booking open for re-quote OR free cancel (no ₹199 fee!)
+      // - If REVISION (addendum): reject only the revision — keep original agreed scope & advance active!
+      if (quote.quoteType === QuotationType.INITIAL) {
+        await tx.booking.update({
+          where: { id: booking.id },
+          data: {
+            status: BookingStatus.PENDING_WORKER_ACCEPTANCE,
+            subStatus: 'quote_revision_requested',
+          },
+        });
+        await tx.bookingStatusHistory.create({
+          data: {
+            bookingId: booking.id,
+            fromStatus: booking.status,
+            toStatus: BookingStatus.PENDING_WORKER_ACCEPTANCE,
+            actorId: params.customerId,
+            actorRole: 'CUSTOMER',
+            note: `Customer requested changes on initial quote v${quote.version}: ${params.note || 'No note'}`,
+          },
+        });
+        if (booking.assignedWorker) {
+          await enqueueNotificationOutbox(
+            {
+              userId: booking.assignedWorker.userId,
+              bookingId: booking.id,
+              eventType: 'booking:quote_decided',
+              room: `worker:${booking.assignedWorker.id}`,
+              priority: NotificationPriority.HIGH,
+              title: `Quote Change Requested (${booking.bookingCode})`,
+              message: `Customer declined quote v${quote.version}${params.note ? `: "${params.note}"` : ''}. Please call or send a revised quotation (₹0 penalty).`,
+              payload: { bookingId: booking.id, quotationId: quote.id, decision: 'REJECTED', quoteType: 'INITIAL' },
+              dedupeKey: `quote_decided:${quote.id}`,
+            },
+            tx
+          );
+        }
+        return {
+          quotation: updatedQuote,
+          bookingCancelled: false,
+          revisionRequested: true,
+          visitingFeeAmount: 0,
+          walletPaid: 0,
+          pendingDue: 0,
+        };
+      }
+
+      // REVISION declined -> keep previously agreed total & active booking intact!
+      await tx.bookingStatusHistory.create({
+        data: {
+          bookingId: booking.id,
+          fromStatus: booking.status,
+          toStatus: booking.status,
+          actorId: params.customerId,
+          actorRole: 'CUSTOMER',
+          note: `Revised quotation v${quote.version} declined — keeping agreed ₹${booking.totalAmount} scope intact`,
+        },
+      });
+      if (booking.assignedWorker) {
+        await enqueueNotificationOutbox(
+          {
+            userId: booking.assignedWorker.userId,
+            bookingId: booking.id,
+            eventType: 'booking:quote_decided',
+            room: `worker:${booking.assignedWorker.id}`,
+            priority: NotificationPriority.HIGH,
+            title: `Revision v${quote.version} Declined`,
+            message: `Customer declined revised quote for ${booking.bookingCode}${params.note ? `: "${params.note}"` : ''}. Original agreed total ₹${booking.totalAmount} stays active.`,
+            payload: { bookingId: booking.id, quotationId: quote.id, decision: 'REJECTED', quoteType: 'REVISION' },
+            dedupeKey: `quote_decided:${quote.id}`,
+          },
+          tx
+        );
+      }
+      return {
+        quotation: updatedQuote,
+        bookingCancelled: false,
+        visitingFeeAmount: 0,
+        walletPaid: 0,
+        pendingDue: 0,
+      };
+    }
 
     if (params.decision === 'APPROVED') {
       await tx.booking.update({
@@ -889,8 +1236,105 @@ export async function decideExtraWorkQuotation(params: {
     };
   });
 
-  await flushNotificationOutbox();
+  scheduleOutboxFlush();
+  invalidateAnalyticsCache();
   return decided;
+}
+
+/**
+ * Starts execution for Quote-First verticals (Food & Kitchen, Travel & Commute, Events Hub).
+ * HARD GUARD: Cannot start until initial quotation is approved AND advance payment is completed!
+ * Does NOT require continuous GPS tracking (suitable for highways, catering kitchens, event venues).
+ */
+export async function startQuoteFirstBooking(params: {
+  workerUserId: string;
+  bookingId: string;
+  notes?: string;
+  workflowState?: Record<string, unknown>;
+}) {
+  const { profile, booking } = await assertAssignedWorkerOwnsBooking(params.workerUserId, params.bookingId);
+  if (!isQuoteFirstBookingRecord(booking)) {
+    throw new AppError(400, 'Use standard OTP arrival flow for non-quote-first bookings.', 'NOT_QUOTE_FIRST');
+  }
+  if (
+    booking.status === BookingStatus.IN_PROGRESS
+  ) {
+    return booking;
+  }
+
+  const hasAdvancePaid =
+    booking.depositPaid > 0 &&
+    (booking.paymentStatus === BookingPaymentStatus.DEPOSIT_PAID ||
+      booking.paymentStatus === BookingPaymentStatus.PAID);
+
+  if (!hasAdvancePaid || booking.status === BookingStatus.PENDING_WORKER_ACCEPTANCE || booking.status === BookingStatus.AWAITING_PAYMENT) {
+    throw new AppError(
+      409,
+      'Cannot start service before customer approves the quotation and pays the advance deposit.',
+      'ADVANCE_PAYMENT_REQUIRED'
+    );
+  }
+
+  if (
+    !(
+      [BookingStatus.CONFIRMED, BookingStatus.ACCEPTED, BookingStatus.ASSIGNED, BookingStatus.EN_ROUTE, BookingStatus.ARRIVED, BookingStatus.OTP_VERIFIED] as BookingStatus[]
+    ).includes(booking.status)
+  ) {
+    throw new AppError(409, `Cannot start booking from status ${booking.status}`, 'INVALID_STATE');
+  }
+
+  const now = new Date();
+  const updated = await prisma.$transaction(async (tx) => {
+    const mergedState = {
+      ...((booking.workflowState as Record<string, unknown>) || {}),
+      ...(params.workflowState || {}),
+      ...(params.notes ? { startNotes: params.notes } : {}),
+    };
+
+    const b = await tx.booking.update({
+      where: { id: booking.id },
+      data: {
+        status: BookingStatus.IN_PROGRESS,
+        subStatus: 'in_progress',
+        startedAt: now,
+        workerContactUnlocked: true,
+        customerContactUnlocked: true,
+        workflowState: mergedState as Prisma.InputJsonValue,
+      },
+    });
+
+    await tx.bookingStatusHistory.create({
+      data: {
+        bookingId: booking.id,
+        fromStatus: booking.status,
+        toStatus: BookingStatus.IN_PROGRESS,
+        actorId: params.workerUserId,
+        actorRole: 'WORKER',
+        note: params.notes || `${profile.user.fullName} started service (advance verified; GPS lock waived)`,
+      },
+    });
+
+    await enqueueNotificationOutbox(
+      {
+        userId: booking.customerId,
+        bookingId: booking.id,
+        eventType: 'booking:status_updated',
+        room: `user:${booking.customerId}`,
+        priority: NotificationPriority.HIGH,
+        title: `Service Started: ${booking.service.name}`,
+        message: `${profile.user.fullName} started your ${booking.service.name} (${booking.bookingCode}). You can still receive updated quotes if scope changes before completion.`,
+        actionUrl: `/customer/live-tracking/${booking.id}`,
+        payload: { bookingId: booking.id, status: BookingStatus.IN_PROGRESS },
+        dedupeKey: `qf_started:${booking.id}`,
+      },
+      tx
+    );
+    return b;
+  });
+
+  scheduleOutboxFlush();
+  invalidateAnalyticsCache();
+  return updated;
 }
 
 export async function completeBookingExecution(params: {
@@ -1034,7 +1478,9 @@ export async function completeBookingExecution(params: {
         commercialCfg.defaultCommissionPct;
       const commissionBase = booking.baseAmount + booking.requirementsDelta + booking.extraWorkAmount;
       const commissionAmt = Math.round((commissionBase * commissionPct) / 100);
-      const workerNet = Math.max(0, commissionBase - commissionAmt);
+      const workerServiceNet = Math.max(0, commissionBase - commissionAmt);
+      const tipPassThrough = Math.max(0, booking.tipAmount || 0);
+      const workerNet = workerServiceNet + tipPassThrough;
 
       await tx.workerEarningLedger.upsert({
         where: { bookingId: booking.id },
@@ -1042,6 +1488,7 @@ export async function completeBookingExecution(params: {
           grossAmount: booking.totalAmount,
           platformCommissionPct: commissionPct,
           platformCommissionAmount: commissionAmt,
+          passThroughAmount: tipPassThrough,
           workerNetAmount: workerNet,
           paymentMethod: DemoPaymentMethod.ONLINE_DEMO,
           status: 'CREDITED',
@@ -1052,6 +1499,7 @@ export async function completeBookingExecution(params: {
           grossAmount: booking.totalAmount,
           platformCommissionPct: commissionPct,
           platformCommissionAmount: commissionAmt,
+          passThroughAmount: tipPassThrough,
           workerNetAmount: workerNet,
           paymentMethod: DemoPaymentMethod.ONLINE_DEMO,
           status: 'CREDITED',
@@ -1237,7 +1685,9 @@ export async function completeBookingExecution(params: {
     return updatedBooking;
   });
 
-  await flushNotificationOutbox();
+  invalidateWorkerEarningsCache(profile.id);
+  invalidateCustomerWalletCache(booking.customerId);
+  scheduleOutboxFlush();
   return completed;
 }
 
@@ -1318,7 +1768,9 @@ export async function submitBookingReview(params: {
             workerNetAmount: ledger.workerNetAmount + cleanTip,
           },
         });
+        invalidateWorkerEarningsCache(booking.assignedWorkerId!);
       }
+      invalidateCustomerWalletCache(params.customerId);
     }
 
     const review = await tx.bookingReview.create({

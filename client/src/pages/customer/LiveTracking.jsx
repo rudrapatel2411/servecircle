@@ -25,12 +25,15 @@ import {
   validateBookingCoupon,
 } from '../../utils/bookingApi';
 import {
+  getRealtimeSocket,
   playAlertSound,
   subscribeRealtimeEvent,
   triggerAlertVibration,
 } from '../../utils/realtimeClient';
 import LocationMapPicker from '../../components/LocationMapPicker';
 import StageCountdownPill from '../../components/StageCountdownPill';
+import PetDetailsAndDocsCard from '../../components/PetDetailsAndDocsCard';
+import QuoteFirstPanel from '../../components/QuoteFirstPanel';
 import { computeTrackedWorkerPosition } from '../../utils/trackingProgress';
 import { AlertBanner, BookingTimeline, ConfirmDialog, RatingStars, SkeletonDetail, StatusPill } from '../../components/ui';
 import '../Dashboard.css';
@@ -78,6 +81,8 @@ export default function LiveTracking() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const redirectedToRatingRef = useRef(false);
   const sawUnpaidRef = useRef(false);
+  const loadInFlightRef = useRef(false);
+  const loadQueuedRef = useRef(false);
   const [convertDate, setConvertDate] = useState(() => {
     const d = new Date(Date.now() + 24 * 60 * 60 * 1000);
     d.setMinutes(0, 0, 0);
@@ -91,6 +96,11 @@ export default function LiveTracking() {
   };
 
   const loadBooking = async () => {
+    if (loadInFlightRef.current) {
+      loadQueuedRef.current = true;
+      return;
+    }
+    loadInFlightRef.current = true;
     try {
       let target = null;
       if (bookingId) {
@@ -140,7 +150,12 @@ export default function LiveTracking() {
     } catch (err) {
       setError(err.message || 'Could not load live tracking details');
     } finally {
+      loadInFlightRef.current = false;
       setLoading(false);
+      if (loadQueuedRef.current) {
+        loadQueuedRef.current = false;
+        void loadBooking();
+      }
     }
   };
 
@@ -206,9 +221,11 @@ export default function LiveTracking() {
       }
     });
 
+    // Socket.IO handles instant live pushes; keep light 20s backup poll (or 8s if disconnected)
+    let pollCounter = 0;
     const interval = setInterval(() => {
       if (
-        [
+        ![
           'SEARCHING',
           'PENDING_WORKER_ACCEPTANCE',
           'AWAITING_PAYMENT',
@@ -219,9 +236,15 @@ export default function LiveTracking() {
           'IN_PROGRESS',
         ].includes(booking.status)
       ) {
-        loadBooking();
+        return;
       }
-    }, 8000);
+      const sockConnected = Boolean(getRealtimeSocket()?.connected);
+      pollCounter += 1;
+      if (sockConnected && pollCounter % 2 !== 0) {
+        return; // 20s effective interval when live socket is active
+      }
+      loadBooking();
+    }, 10000);
 
     return () => {
       u1(); u2(); u3(); u4(); u5(); u6();
@@ -465,6 +488,10 @@ export default function LiveTracking() {
   const isVisitingFeeDue =
     ['cancelled_visiting_fee', 'cancelled_arrival_fee'].includes(booking.subStatus) &&
     booking.paymentStatus === 'UNPAID';
+  const isQuoteFirst = Boolean(
+    booking.isQuoteFirst ||
+      ['food-kitchen', 'travel-commute', 'events-hub'].includes(booking.category?.slug)
+  );
   const pendingQuote = (booking.quotations || []).find((q) => q.status === 'PENDING');
   const balanceDue = Math.max(0, (booking.totalAmount || 0) - (booking.depositPaid || 0));
 
@@ -571,7 +598,20 @@ export default function LiveTracking() {
         </div>
       )}
 
-      {/* Map + ETA Banner */}
+      {/* Quote-First Panel (Food & Kitchen, Travel & Commute, Events Hub) */}
+      {isQuoteFirst && (
+        <div style={{ marginBottom: '16px' }}>
+          <QuoteFirstPanel
+            booking={booking}
+            viewer="customer"
+            onUpdated={loadBooking}
+            onNotify={showToast}
+          />
+        </div>
+      )}
+
+      {/* Map + ETA Banner (for GPS-tracked services; Travel/Food/Events rely on Quote-First + Phone coordination) */}
+      {!isQuoteFirst && (
       <div className="gl gl-static" style={{ padding: '18px', marginBottom: '16px', borderRadius: '26px' }}>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
           <div style={{ fontWeight: 800, fontSize: '0.96rem', display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -625,9 +665,10 @@ export default function LiveTracking() {
           <strong>Service Address:</strong> {booking.address}
         </div>
       </div>
+      )}
 
-      {/* Doorstep Entry Start OTP Card */}
-      {booking.status !== 'CANCELLED' && !isCompleted && (
+      {/* Doorstep Entry Start OTP Card (skipped for Quote-First verticals where Advance Paid unlocks start) */}
+      {!isQuoteFirst && booking.status !== 'CANCELLED' && !isCompleted && (
         <div
           className={`gl gl-static ${isArrived ? 'al inf' : isInProgress ? 'al ok' : ''}`}
           style={{ padding: '18px 20px', marginBottom: '16px', borderRadius: '24px', display: 'block' }}
@@ -709,8 +750,8 @@ export default function LiveTracking() {
         </div>
       )}
 
-      {/* Pending Extra-Work Quotation */}
-      {pendingQuote && (
+      {/* Pending Extra-Work Quotation (Standard non-quote-first bookings) */}
+      {!isQuoteFirst && pendingQuote && (
         <div className="gl gl-static al wn" style={{ padding: '20px', marginBottom: '16px', borderRadius: '24px', display: 'block' }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: '8px', fontWeight: 800, color: '#9A5B13', fontSize: '1rem', marginBottom: '8px' }}>
             <HiOutlineExclamationTriangle /> Extra-Work Quotation Approval (v{pendingQuote.version})
@@ -760,6 +801,13 @@ export default function LiveTracking() {
           >
             Pay Visiting Fee →
           </Link>
+        </div>
+      )}
+
+      {/* Pet Profile, Attached Certificates, Live Care Logs & Vitals */}
+      {(booking.category?.slug === 'pet-services' || booking.serviceRequirements?.petName) && (
+        <div style={{ marginBottom: '16px' }}>
+          <PetDetailsAndDocsCard booking={booking} viewer="customer" />
         </div>
       )}
 

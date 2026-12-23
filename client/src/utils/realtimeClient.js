@@ -187,6 +187,8 @@ const KNOWN_EVENTS = [
   'booking:quote_decided',
   'booking:payment_updated',
   'booking:worker_location',
+  'worker:withdrawal_updated',
+  'worker:withdrawal_requested',
   'notification:new',
 ];
 

@@ -26,6 +26,7 @@ import {
   refundDemoPayment,
   updateAdminConfig,
   updateAdminServiceConfig,
+  updateAdminWithdrawalStatus,
   upsertAdminPlanEntitlement,
 } from '../../utils/bookingApi';
 import { playAlertSound, subscribeRealtimeEvent, triggerAlertVibration } from '../../utils/realtimeClient';
@@ -69,8 +70,9 @@ const AdminBookings = ({ mode = 'admin' }) => {
   const [configs, setConfigs] = useState([]);
   const [configDrafts, setConfigDrafts] = useState({});
 
-  // Tab 4: Demo Payments & Review Moderation
+  // Tab 4: Demo Payments, Withdrawals & Review Moderation
   const [payments, setPayments] = useState([]);
+  const [withdrawals, setWithdrawals] = useState([]);
   const [reviews, setReviews] = useState([]);
 
   const showNotice = (msg) => {
@@ -188,7 +190,12 @@ const AdminBookings = ({ mode = 'admin' }) => {
   };
 
   const handleLoadPaymentsReviews = () => {
-    fetchAdminPayments().then(setPayments).catch(() => {});
+    fetchAdminPayments()
+      .then((res) => {
+        setPayments(Array.isArray(res) ? res : res?.payments || []);
+        setWithdrawals(Array.isArray(res) ? [] : res?.withdrawals || []);
+      })
+      .catch(() => {});
     fetchAdminReviews().then(setReviews).catch(() => {});
   };
 
@@ -984,6 +991,86 @@ const AdminBookings = ({ mode = 'admin' }) => {
                   <tr>
                     <td colSpan={6} style={{ textAlign: 'center', color: 'var(--ink-3)', padding: '20px' }}>
                       No payment transactions logged yet.
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+            </div>
+          </div>
+
+          <div className="card" style={{ padding: '20px' }}>
+            <h3 style={{ marginTop: 0 }}>Worker Demo Withdrawals</h3>
+            <div className="sc-table-scroll">
+            <table className="data-table sc-table-cards">
+              <thead>
+                <tr>
+                  <th>Ref / UTR</th>
+                  <th>Worker</th>
+                  <th>Destination</th>
+                  <th>Amount</th>
+                  <th>Status</th>
+                  <th>Action</th>
+                </tr>
+              </thead>
+              <tbody>
+                {withdrawals.map((w) => (
+                  <tr key={w.id}>
+                    <td data-label="Ref / UTR">
+                      <strong>{w.withdrawalCode}</strong>
+                      {w.utrNumber && (
+                        <div style={{ fontSize: '0.72rem', color: 'var(--ink-3)', fontFamily: 'monospace' }}>
+                          {w.utrNumber}
+                        </div>
+                      )}
+                    </td>
+                    <td data-label="Worker">
+                      {w.workerProfile?.user?.fullName || 'Worker'} ({w.workerProfile?.workerCode || ''})
+                    </td>
+                    <td data-label="Destination">{w.destinationMasked}</td>
+                    <td data-label="Amount"><strong>₹{w.amount}</strong></td>
+                    <td data-label="Status">
+                      <span className={`pl pill ${w.status === 'COMPLETED' ? 's-ok' : w.status === 'FAILED' ? 's-er' : 's-wn'}`}>
+                        {w.status}
+                      </span>
+                    </td>
+                    <td data-label="Action">
+                      {(w.status === 'PENDING' || w.status === 'PROCESSING') && (
+                        <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
+                          <button
+                            type="button"
+                            className="btn btn-primary btn-sm"
+                            onClick={async () => {
+                              await updateAdminWithdrawalStatus(w.id, { status: 'COMPLETED' });
+                              showNotice(`Settled demo withdrawal ${w.withdrawalCode}`);
+                              handleLoadPaymentsReviews();
+                            }}
+                          >
+                            Settle
+                          </button>
+                          <button
+                            type="button"
+                            className="btn btn-outline btn-sm"
+                            onClick={async () => {
+                              await updateAdminWithdrawalStatus(w.id, {
+                                status: 'FAILED',
+                                failureReason: 'Rejected during admin demo settlement review',
+                              });
+                              showNotice(`Marked ${w.withdrawalCode} failed (balance restored).`);
+                              handleLoadPaymentsReviews();
+                            }}
+                          >
+                            Fail
+                          </button>
+                        </div>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+                {withdrawals.length === 0 && (
+                  <tr>
+                    <td colSpan={6} style={{ textAlign: 'center', color: 'var(--ink-3)', padding: '20px' }}>
+                      No worker demo withdrawal requests yet.
                     </td>
                   </tr>
                 )}

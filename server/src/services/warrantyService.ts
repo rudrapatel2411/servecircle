@@ -3,8 +3,8 @@ import { NotificationPriority, Prisma, UserRole, WalletTransactionType } from '@
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { getCommercialConfig } from './configService.js';
-import { enqueueNotificationOutbox, flushNotificationOutbox } from './outboxService.js';
-import { getOrCreateCustomerWallet, VISITING_FEE_CANCEL_SUBSTATUSES } from './walletService.js';
+import { enqueueNotificationOutbox, scheduleOutboxFlush } from './outboxService.js';
+import { getOrCreateCustomerWallet, invalidateCustomerWalletCache, VISITING_FEE_CANCEL_SUBSTATUSES } from './walletService.js';
 
 function generateClaimCode(): string {
   const yr = new Date().getFullYear();
@@ -41,13 +41,25 @@ export async function activateWarrantyAndCashback(
   }
 
   const commercialCfg = await getCommercialConfig(tx);
-  const snapWarrantyDays = Number((booking.subscriptionSnapshot as Record<string, unknown>)?.warrantyDays || 0);
-  const warrantyDays = Math.max(7, Math.min(15, snapWarrantyDays || commercialCfg.defaultWarrantyDays || 7));
+  const snap = (booking.subscriptionSnapshot as Record<string, unknown>) || {};
+  const snapWarrantyDays = Number(snap.warrantyDays || 0);
+  // Honor plan-level workmanship warranty (7d FREE / 15d PLUS / 30d PRO / 45d ULTRA, max 90d)
+  const warrantyDays = Math.max(7, Math.min(90, snapWarrantyDays || commercialCfg.defaultWarrantyDays || 7));
   const damageCoverLimitInr = commercialCfg.damageCoverMaxInr ?? 10000;
-  const cashbackPct = commercialCfg.servePointsCashbackPct ?? 5;
+  const cashbackPct =
+    typeof snap.cashbackPct === 'number'
+      ? snap.cashbackPct
+      : commercialCfg.servePointsCashbackPct ?? 1;
+  const cashbackCapInr =
+    typeof snap.cashbackCapInr === 'number' ? snap.cashbackCapInr : 0;
 
-  const eligibleAmount = Math.max(0, booking.baseAmount + booking.requirementsDelta + booking.extraWorkAmount);
-  const pointsAwarded = Math.max(0, Math.round((eligibleAmount * cashbackPct) / 100));
+  // Calculate ServePoints on post-discount net service bill (prevents loss on discounted jobs)
+  const eligibleAmount = Math.max(
+    0,
+    booking.baseAmount + booking.requirementsDelta + booking.extraWorkAmount - booking.discountAmount
+  );
+  const rawPoints = Math.max(0, Math.round((eligibleAmount * cashbackPct) / 100));
+  const pointsAwarded = cashbackCapInr > 0 ? Math.min(rawPoints, cashbackCapInr) : rawPoints;
 
   const now = new Date();
   const expiresAt = new Date(now.getTime() + warrantyDays * 86400000);
@@ -75,6 +87,7 @@ export async function activateWarrantyAndCashback(
       where: { id: wallet.id },
       data: { servePoints: wallet.servePoints + pointsAwarded },
     });
+    invalidateCustomerWalletCache(booking.customerId);
 
     await tx.walletTransaction.create({
       data: {
@@ -216,7 +229,7 @@ export async function createWarrantyClaim(params: {
     return created;
   });
 
-  await flushNotificationOutbox();
+  scheduleOutboxFlush();
   return claim;
 }
 
@@ -280,7 +293,7 @@ export async function resolveWarrantyClaim(params: {
     return res;
   });
 
-  await flushNotificationOutbox();
+  scheduleOutboxFlush();
   return updated;
 }
 

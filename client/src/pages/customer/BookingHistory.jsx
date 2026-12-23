@@ -29,6 +29,7 @@ import LocationMapPicker from '../../components/LocationMapPicker';
 import { computeTrackedWorkerPosition } from '../../utils/trackingProgress';
 import Pagination from '../../components/Pagination';
 import { AlertBanner, StatusPill } from '../../components/ui';
+import PetDetailsAndDocsCard from '../../components/PetDetailsAndDocsCard';
 import '../Dashboard.css';
 import './CustomerPages.css';
 
@@ -534,6 +535,11 @@ const BookingHistory = () => {
                           Proceed to Pay ₹{remainingDue} →
                         </Link>
                       </div>
+                    )}
+
+                    {/* Pet Profile, Certificates, Care Updates & Vitals */}
+                    {(b.category?.slug === 'pet-services' || b.serviceRequirements?.petName) && (
+                      <PetDetailsAndDocsCard booking={b} viewer="customer" compact />
                     )}
 
                     {/* Before / After Photos */}

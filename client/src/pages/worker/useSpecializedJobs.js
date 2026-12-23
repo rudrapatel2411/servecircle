@@ -83,6 +83,7 @@ export function useSpecializedJobs({
   category,
   categoryAliases = [],
   defaultJobs = [],
+  liveOnly = false,
   normalizeIncomingBooking = (b) => b,
 }) {
   const { token, user } = useWorkerAuth();
@@ -91,18 +92,20 @@ export function useSpecializedJobs({
     .replace(/[^a-z0-9]+/g, '_')}_${user?.id || 'guest'}`;
 
   const aliasesKey = (categoryAliases || []).join('|');
-  const defaultJobsRef = useRef(defaultJobs);
-  defaultJobsRef.current = defaultJobs;
+  const defaultJobsRef = useRef(liveOnly ? [] : defaultJobs);
+  defaultJobsRef.current = liveOnly ? [] : defaultJobs;
   const normalizeRef = useRef(normalizeIncomingBooking);
   normalizeRef.current = normalizeIncomingBooking;
 
   const hydrateDefaults = useCallback(() => {
+    if (liveOnly) return [];
     const saved = loadStoredPreviewMap(storageKey);
     return (defaultJobsRef.current || []).map((def) => (saved[def.id] ? { ...def, ...saved[def.id] } : def));
-  }, [storageKey]);
+  }, [storageKey, liveOnly]);
 
   const [jobs, setJobs] = useState(hydrateDefaults);
-  const [selectedJobId, setSelectedJobId] = useState(() => defaultJobs[0]?.id || null);
+  const [selectedJobId, setSelectedJobId] = useState(() => (liveOnly ? null : defaultJobs[0]?.id || null));
+  const [loading, setLoading] = useState(Boolean(liveOnly && token));
   const [toastMsg, setToastMsg] = useState('');
   const [busyJobId, setBusyJobId] = useState(null);
 
@@ -179,7 +182,14 @@ export function useSpecializedJobs({
             id: b.id,
             bookingCode: b.bookingCode,
             backendStatus: b.status,
+            subStatus: b.subStatus,
             paymentStatus: b.paymentStatus,
+            isQuoteFirst: Boolean(b.isQuoteFirst),
+            depositRequired: b.depositRequired || 0,
+            depositPaid: b.depositPaid || 0,
+            totalAmount: b.totalAmount || 0,
+            quotations: b.quotations || [],
+            serviceRequirements: b.serviceRequirements || {},
             status: toSpecUiStatus(b.status, b.paymentStatus),
             currentStage: wfSpec.currentStage || defaultStageFromBackend(b.status),
             isLiveBackend: true,
@@ -188,8 +198,9 @@ export function useSpecializedJobs({
           };
         });
 
+      const assignedIds = new Set(liveAssigned.map((j) => j.id));
       const livePending = (bundle.pendingRequests || [])
-        .filter((r) => matchesCategory(r.categoryName))
+        .filter((r) => matchesCategory(r.categoryName) && !assignedIds.has(r.bookingId))
         .map((r) => {
           const adapted = adaptPrismaBooking({
             id: r.bookingId,
@@ -216,7 +227,12 @@ export function useSpecializedJobs({
         });
 
       const combined = [...livePending, ...liveAssigned];
-      if (combined.length > 0) {
+      if (liveOnly) {
+        setJobs(combined);
+        setSelectedJobId((prev) =>
+          prev && combined.some((j) => j.id === prev) ? prev : combined[0]?.id || null
+        );
+      } else if (combined.length > 0) {
         setJobs([...combined, ...previewJobs]);
         setSelectedJobId((prev) =>
           prev && [...combined, ...previewJobs].some((j) => j.id === prev) ? prev : combined[0].id
@@ -225,9 +241,11 @@ export function useSpecializedJobs({
         setJobs(previewJobs);
       }
     } catch {
-      setJobs(previewJobs);
+      setJobs(liveOnly ? [] : previewJobs);
+    } finally {
+      setLoading(false);
     }
-  }, [token, hydrateDefaults, matchesCategory]);
+  }, [token, hydrateDefaults, matchesCategory, liveOnly]);
 
   useEffect(() => {
     syncJobs();
@@ -239,6 +257,8 @@ export function useSpecializedJobs({
       'booking:advance_request',
       'booking:request_removed',
       'booking:status_updated',
+      'booking:quote_received',
+      'booking:quote_decided',
       'booking:payment_updated',
     ].map((evt) => subscribeRealtimeEvent(evt, refresh));
     return () => {
@@ -537,7 +557,9 @@ export function useSpecializedJobs({
     selectedJobId,
     setSelectedJobId,
     currentJob,
+    loading,
     busyJobId,
+    refreshJobs: syncJobs,
     mutateJob,
     handleJobAction,
     advanceStage,

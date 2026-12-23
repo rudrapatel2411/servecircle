@@ -563,6 +563,7 @@ export async function findEligibleAdvanceWorkers(
     ratingAvg: number;
     completedBookingsCount: number;
     distanceKm: number | null;
+    isSenior: boolean;
   }> = [];
 
   for (const w of candidates) {
@@ -597,10 +598,12 @@ export async function findEligibleAdvanceWorkers(
       ratingAvg: w.ratingAvg,
       completedBookingsCount: w.completedBookingsCount,
       distanceKm,
+      isSenior: w.approvedSkills.some((s) => s.currentLevel === WorkerLevel.SENIOR),
     });
   }
 
   eligible.sort((a, b) => {
+    if (a.isSenior !== b.isSenior) return a.isSenior ? -1 : 1;
     if (b.ratingAvg !== a.ratingAvg) return b.ratingAvg - a.ratingAvg;
     if (a.distanceKm !== null && b.distanceKm !== null) return a.distanceKm - b.distanceKm;
     return b.completedBookingsCount - a.completedBookingsCount;

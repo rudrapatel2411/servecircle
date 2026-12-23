@@ -11,10 +11,11 @@ import { prisma } from '../lib/prisma.js';
 import { getCommercialConfig, getMatchingConfig, type MatchingConfig } from './configService.js';
 import { processBookingWorkflowTimeouts } from './bookingTimeoutService.js';
 import { maskCustomerArea } from './geoService.js';
-import { enqueueNotificationOutbox, flushNotificationOutbox } from './outboxService.js';
+import { enqueueNotificationOutbox, flushNotificationOutbox, scheduleOutboxFlush } from './outboxService.js';
 import { evaluateWorkerFastEligibility, queryBoundingBoxSeniorWorkers } from './presenceService.js';
 import { getAllowedWorkerLevelsFromSnapshot } from './subscriptionService.js';
 import { emitToRoom } from './realtime.js';
+import { buildPetSummaryForPendingRequest } from './petService.js';
 
 type DbClient = Prisma.TransactionClient | typeof prisma;
 
@@ -221,6 +222,10 @@ export async function dispatchMatchingStage(sessionId: string): Promise<{
         serviceName: booking.service.name,
         categoryName: booking.category.name,
         workDescription: booking.problemDescription,
+        petSummary: buildPetSummaryForPendingRequest(
+          booking.category.slug,
+          booking.serviceRequirements
+        ),
         approxLocation,
         distanceKm,
         estimatedEarning,
@@ -270,7 +275,7 @@ export async function dispatchMatchingStage(sessionId: string): Promise<{
     return { dispatchedCount, expiredNoWorker: false };
   }, { maxWait: 10000, timeout: 25000 });
 
-  await flushNotificationOutbox();
+  scheduleOutboxFlush();
   return outcome;
 }
 

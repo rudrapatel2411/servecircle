@@ -20,6 +20,8 @@ import { useWorkerAuth } from './useWorkerAuth';
 import WorkerJobRouteMap from '../../components/WorkerJobRouteMap';
 import StageCountdownPill from '../../components/StageCountdownPill';
 import ServiceProofPhotoCapture from '../../components/ServiceProofPhotoCapture';
+import PetDetailsAndDocsCard from '../../components/PetDetailsAndDocsCard';
+import { verifyPetDocumentOnBooking } from '../../utils/petApi';
 import { ConfirmDialog } from '../../components/ui';
 import {
   collectCodPayment,
@@ -111,18 +113,49 @@ const WorkerJobs = () => {
   const [otpInputs, setOtpInputs] = useState({});
   const [quoteForms, setQuoteForms] = useState({});
   const [expandedQuoteIds, setExpandedQuoteIds] = useState({});
+  const [petVerifyBusyId, setPetVerifyBusyId] = useState(null);
+
+  const handleVerifyPetDoc = async (bookingId, docId, status, note) => {
+    setPetVerifyBusyId(docId);
+    try {
+      await verifyPetDocumentOnBooking(bookingId, docId, { status, note }, token);
+      showToast(status === 'VERIFIED_BY_WORKER' ? 'Pet certificate marked verified.' : 'Flagged certificate sent to pet parent.');
+      await loadJobs();
+    } catch (err) {
+      showToast(err.message || 'Could not update certificate status');
+    } finally {
+      setPetVerifyBusyId(null);
+    }
+  };
   const [completionNotes, setCompletionNotes] = useState({});
   const [liveWorkerCoords, setLiveWorkerCoords] = useState(null);
   const [gpsRefreshing, setGpsRefreshing] = useState(false);
   const [confirmArrivalCancelJob, setConfirmArrivalCancelJob] = useState(null);
+  const loadInFlightRef = useRef(false);
+  const loadQueuedRef = useRef(false);
 
   const showToast = (msg) => {
     setToast(msg);
     setTimeout(() => setToast(''), 5000);
   };
 
+  const patchJobInState = (updatedBooking) => {
+    if (!updatedBooking?.id) return;
+    setBundle((prev) => ({
+      ...prev,
+      jobs: (prev.jobs || []).map((j) =>
+        j.id === updatedBooking.id ? { ...j, ...updatedBooking } : j
+      ),
+    }));
+  };
+
   const loadJobs = async () => {
     if (!token) return null;
+    if (loadInFlightRef.current) {
+      loadQueuedRef.current = true;
+      return null;
+    }
+    loadInFlightRef.current = true;
     try {
       const [res, b2bRes] = await Promise.all([
         fetchWorkerJobsBundle(token),
@@ -156,7 +189,12 @@ const WorkerJobs = () => {
       showToast(err.message || 'Could not load worker jobs');
       return null;
     } finally {
+      loadInFlightRef.current = false;
       setLoading(false);
+      if (loadQueuedRef.current) {
+        loadQueuedRef.current = false;
+        void loadJobs();
+      }
     }
   };
 
@@ -252,9 +290,12 @@ const WorkerJobs = () => {
     setBusyId(id);
     try {
       const res = await fn();
-      await loadJobs();
-      window.dispatchEvent(new CustomEvent('servecircle:worker-job-updated'));
+      if (res?.booking) {
+        patchJobInState(res.booking);
+      }
       if (msg) showToast(typeof msg === 'function' ? msg(res) : msg);
+      // Sync authoritative server state once (no double refetch loop!)
+      void loadJobs();
       return res;
     } catch (err) {
       showToast(err.message || 'Operation failed');
@@ -267,37 +308,29 @@ const WorkerJobs = () => {
   const advanceTravelStage = async (jobId, stage, msg) => {
     setBusyId(jobId);
     try {
-      let coords = liveWorkerCoords;
-      const isFreshCached = coords?.ts && Date.now() - coords.ts < 60000;
-      if (!isFreshCached) {
-        try {
-          const fresh = await Promise.race([
-            getSmartBrowserLocation(),
-            new Promise((_, reject) => setTimeout(() => reject(new Error('GPS fast timeout')), 2000)),
-          ]);
-          coords = {
-            latitude: fresh.latitude,
-            longitude: fresh.longitude,
-            accuracyMeters: fresh.accuracyMeters,
-            ts: Date.now(),
-          };
-          setLiveWorkerCoords(coords);
-        } catch {
-          // Fallback to last known coords immediately so Ready to Go / Mark Arrived never lags
-        }
+      // Never block stage transition waiting 2s for browser GPS; send latest cached fix immediately
+      const coords =
+        liveWorkerCoords &&
+        Number.isFinite(liveWorkerCoords.latitude) &&
+        Number.isFinite(liveWorkerCoords.longitude)
+          ? liveWorkerCoords
+          : null;
+      if (!coords) {
+        void refreshWorkerGps({ silent: true });
       }
-      const gpsPayload =
-        coords && Number.isFinite(coords.latitude) && Number.isFinite(coords.longitude)
-          ? {
-              latitude: coords.latitude,
-              longitude: coords.longitude,
-              ...(typeof coords.accuracyMeters === 'number' ? { accuracyMeters: coords.accuracyMeters } : {}),
-            }
-          : {};
-      await updateWorkerJobStatus(token, jobId, stage, gpsPayload);
-      await loadJobs();
-      window.dispatchEvent(new CustomEvent('servecircle:worker-job-updated'));
+      const gpsPayload = coords
+        ? {
+            latitude: coords.latitude,
+            longitude: coords.longitude,
+            ...(typeof coords.accuracyMeters === 'number' ? { accuracyMeters: coords.accuracyMeters } : {}),
+          }
+        : {};
+      const res = await updateWorkerJobStatus(token, jobId, stage, gpsPayload);
+      if (res?.booking) {
+        patchJobInState(res.booking);
+      }
       if (msg) showToast(msg);
+      void loadJobs();
     } catch (err) {
       showToast(err.message || 'Operation failed');
     } finally {
@@ -541,6 +574,27 @@ const WorkerJobs = () => {
                   {req.scheduledStartAt && <span><HiOutlineCalendarDays /> {new Date(req.scheduledStartAt).toLocaleString('en-IN')}</span>}
                   <span><HiOutlineClock /> Expires: {new Date(req.expiresAt).toLocaleTimeString('en-IN')}</span>
                   <span>Work: {req.workDescription}</span>
+                  {req.petSummary && (
+                    <div
+                      style={{
+                        marginTop: '4px',
+                        padding: '6px 9px',
+                        borderRadius: '10px',
+                        background: '#fdf2f8',
+                        border: '1px solid #fbcfe8',
+                        color: '#831843',
+                        fontSize: '0.78rem',
+                        fontWeight: 700,
+                      }}
+                    >
+                      Pet: {req.petSummary.petName}
+                      {req.petSummary.petType ? ` · ${req.petSummary.petType}` : ''}
+                      {req.petSummary.petBreed ? ` (${req.petSummary.petBreed})` : ''}
+                      {req.petSummary.petWeightKg != null ? ` · ${req.petSummary.petWeightKg} kg` : ''}
+                      {req.petSummary.allergies ? ` · Allergy: ${req.petSummary.allergies}` : ''}
+                      {req.petSummary.documentCount > 0 ? ` · ${req.petSummary.documentCount} cert(s) attached` : ''}
+                    </div>
+                  )}
                 </div>
                 <div style={{ display: 'flex', gap: '8px' }}>
                   <button
@@ -662,10 +716,10 @@ const WorkerJobs = () => {
                           Tier: <strong>{String(job.serviceTier).toUpperCase()}</strong>
                         </span>
                       )}
-                      {job.serviceRequirements && Object.keys(job.serviceRequirements).length > 0 && (
+                      {job.serviceRequirements && Object.keys(job.serviceRequirements).filter((k) => !['petDocuments', 'documentIds', 'petFlowDetails', 'petPhotoUrl', 'petProfileId'].includes(k)).length > 0 && !(job.category?.slug === 'pet-services' || job.serviceRequirements?.petName) && (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '4px' }}>
                           {Object.entries(job.serviceRequirements)
-                            .filter(([, v]) => v !== '' && v !== null && v !== undefined)
+                            .filter(([, v]) => v !== '' && v !== null && v !== undefined && typeof v !== 'object')
                             .map(([k, v]) => (
                               <span key={k} className="pill s-info" style={{ fontSize: '0.7rem', padding: '2px 8px' }}>
                                 {k.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ')}: {String(v)}
@@ -675,6 +729,18 @@ const WorkerJobs = () => {
                       )}
                     </div>
                   </div>
+
+                  {/* Full Pet Details, Safety Alerts, Package Summary & Certificates (for Pet Services jobs) */}
+                  {(job.category?.slug === 'pet-services' || job.serviceRequirements?.petName) && (
+                    <PetDetailsAndDocsCard
+                      booking={job}
+                      viewer="worker"
+                      verifyBusyId={petVerifyBusyId}
+                      onVerifyDocument={(docId, status, note) =>
+                        handleVerifyPetDoc(job.id, docId, status, note)
+                      }
+                    />
+                  )}
 
                   {['ACCEPTED', 'CONFIRMED', 'ASSIGNED', 'EN_ROUTE', 'ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS'].includes(job.status) && (
                     <WorkerJobRouteMap
@@ -1079,10 +1145,8 @@ const WorkerJobs = () => {
                               () => collectCodPayment(token, job.id),
                               'Payment Done! Service is now completed.'
                             );
-                            if (res?.booking && !promptedRatingIdsRef.current.has(job.id)) {
-                              promptedRatingIdsRef.current.add(job.id);
-                              setRatingModalDraft({ rating: 5, note: '' });
-                              setRatingPromptJob({ ...job, ...res.booking });
+                            if (res?.booking) {
+                              setActiveTab('completed');
                             }
                           }}
                         >

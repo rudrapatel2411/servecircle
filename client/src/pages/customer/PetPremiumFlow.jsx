@@ -1,5 +1,13 @@
-import { useState, useMemo } from 'react';
+import { useState, useMemo, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
+import {
+  fetchPetDocuments,
+  fetchPetProfiles,
+  formatBytes,
+  preparePetFileForUpload,
+  savePendingPetFlow,
+  uploadPetDocument,
+} from '../../utils/petApi';
 import {
   HiOutlineArrowLeft,
   HiOutlineCheckCircle,
@@ -27,11 +35,70 @@ const PetPremiumFlow = () => {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { t } = useTranslation();
-  const flowType = searchParams.get('type') || 'boarding'; // boarding, training, photography, subscription
+  const rawFlowType = searchParams.get('type') || 'boarding';
+  const flowType = rawFlowType === 'subscription' ? 'boarding' : rawFlowType; // Custom Box removed
 
-  const petNameParam = searchParams.get('petName') || 'Max';
-  const petTypeParam = searchParams.get('petType') || 'Dog';
-  const petBreedParam = searchParams.get('petBreed') || 'Golden Retriever';
+  const petIdParam = searchParams.get('petId') || '';
+  const [activePet, setActivePet] = useState(null);
+  const [vaultDocs, setVaultDocs] = useState([]);
+  const [selectedDocIds, setSelectedDocIds] = useState([]);
+  const [uploadingCert, setUploadingCert] = useState(false);
+
+  const petNameParam = activePet?.name || searchParams.get('petName') || 'Your Pet';
+  const petTypeParam = activePet?.petType || searchParams.get('petType') || 'Dog';
+  const petBreedParam = activePet?.breed || searchParams.get('petBreed') || '';
+
+  useEffect(() => {
+    if (rawFlowType === 'subscription') {
+      navigate('/customer/pet-services', { replace: true });
+      return;
+    }
+    let mounted = true;
+    (async () => {
+      try {
+        const profs = await fetchPetProfiles().catch(() => []);
+        if (!mounted) return;
+        const chosen =
+          (petIdParam && profs.find((p) => p.id === petIdParam)) ||
+          profs[0] ||
+          null;
+        setActivePet(chosen);
+        const docs = await fetchPetDocuments(chosen?.id || undefined).catch(() => []);
+        if (!mounted) return;
+        setVaultDocs(docs);
+        setSelectedDocIds(docs.map((d) => d.id));
+      } catch {
+        // leave empty cleanly
+      }
+    })();
+    return () => {
+      mounted = false;
+    };
+  }, [rawFlowType, petIdParam, navigate]);
+
+  const handleInlineCertUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setUploadingCert(true);
+    setErrorMsg('');
+    try {
+      const prepared = await preparePetFileForUpload(file);
+      const doc = await uploadPetDocument({
+        petProfileId: activePet?.id || null,
+        title: file.name.replace(/\.[^.]+$/, '').slice(0, 60),
+        docType: 'VACCINATION',
+        fileDataUrl: prepared.fileDataUrl,
+        fileName: prepared.fileName,
+      });
+      setVaultDocs((prev) => [doc, ...prev]);
+      setSelectedDocIds((prev) => Array.from(new Set([doc.id, ...prev])));
+    } catch (err) {
+      setErrorMsg(err.message || 'Could not upload certificate.');
+    } finally {
+      setUploadingCert(false);
+    }
+  };
 
   const [step, setStep] = useState(1);
   const [loading, setLoading] = useState(false);
@@ -50,9 +117,9 @@ const PetPremiumFlow = () => {
     return d.toISOString().split('T')[0];
   });
   const [boardingDiet, setBoardingDiet] = useState('provided'); // provided, fresh-cooked, premium-kibble
-  const [boardingNotes, setBoardingNotes] = useState('Max loves belly rubs and is slightly scared of sudden loud thunder sounds.');
-  const [boardingAddons, setBoardingAddons] = useState(['pet-taxi', 'bubble-bath']);
-  const [boardingAddress, setBoardingAddress] = useState('Flat 402, Green Meadows, Sector 14');
+  const [boardingNotes, setBoardingNotes] = useState('');
+  const [boardingAddons, setBoardingAddons] = useState([]);
+  const [boardingAddress, setBoardingAddress] = useState('');
 
   const BOARDING_TIERS = [
     {
@@ -103,9 +170,9 @@ const PetPremiumFlow = () => {
   const [trainingPackage, setTrainingPackage] = useState('bootcamp'); // trial, bootcamp, transform
   const [trainingDays, setTrainingDays] = useState('Weekends (Saturday & Sunday)');
   const [trainingSlot, setTrainingSlot] = useState('Morning Mindful Slot (07:30 AM - 09:30 AM)');
-  const [trainingAddress, setTrainingAddress] = useState('Flat 402, Green Meadows, Sector 14');
-  const [trainingNotes, setTrainingNotes] = useState('Jumps up excitedly when guests arrive at the main door.');
-  const [trainingAddons, setTrainingAddons] = useState(['treats-pack']);
+  const [trainingAddress, setTrainingAddress] = useState('');
+  const [trainingNotes, setTrainingNotes] = useState('');
+  const [trainingAddons, setTrainingAddons] = useState([]);
 
   const TRAINING_PROGRAMS = [
     {
@@ -178,9 +245,9 @@ const PetPremiumFlow = () => {
     return d.toISOString().split('T')[0];
   });
   const [photoSlot, setPhotoSlot] = useState('Sunset Golden Hour (04:30 PM - 06:30 PM)');
-  const [photoLocationAddress, setPhotoLocationAddress] = useState('Riverfront Promenade / Home Lawn');
-  const [photoPetTemperament, setPhotoPetTemperament] = useState('High Energy / Playful');
-  const [photoAddons, setPhotoAddons] = useState(['groom-fluff']);
+  const [photoLocationAddress, setPhotoLocationAddress] = useState('');
+  const [photoPetTemperament, setPhotoPetTemperament] = useState('Calm / Friendly');
+  const [photoAddons, setPhotoAddons] = useState([]);
 
   const PHOTO_SETTINGS = [
     {
@@ -453,21 +520,9 @@ const PetPremiumFlow = () => {
       setStep(2);
       window.scrollTo({ top: 0, behavior: 'smooth' });
     } else {
-      // Step 2 validation
-      if (flowType === 'boarding' && !boardingAddress.trim()) {
-        setErrorMsg('Please provide your home address for pick-up/drop.');
-        return;
-      }
-      if (flowType === 'training' && !trainingAddress.trim()) {
-        setErrorMsg('Please provide your training session home address.');
-        return;
-      }
-      if (flowType === 'photography' && (!photoDate || !photoLocationAddress.trim())) {
-        setErrorMsg('Please provide a shoot date and preferred location address.');
-        return;
-      }
-      if (flowType === 'subscription' && !subAddress.trim()) {
-        setErrorMsg('Please provide your monthly box delivery address.');
+      // Exact GPS service address is confirmed on the booking checkout page
+      if (flowType === 'photography' && !photoDate) {
+        setErrorMsg('Please select a preferred shoot date.');
         return;
       }
       handleFinalize();
@@ -486,36 +541,92 @@ const PetPremiumFlow = () => {
 
   const handleFinalize = () => {
     setLoading(true);
-    setTimeout(() => {
-      let serviceTitle = '';
-      let notes = '';
+    let mappedServiceId = 'pet-sitting';
+    let serviceTitle = '';
+    let notes = '';
+    let petFlowDetails = {};
 
-      if (flowType === 'boarding') {
-        serviceTitle = `Pet Boarding: ${BOARDING_TIERS.find(t => t.id === boardingTier)?.name} (${petNameParam})`;
-        notes = `Stay: ${checkInDate} to ${checkOutDate} (${boardingNights} nights). Diet: ${boardingDiet}. Address: ${boardingAddress}. Notes: ${boardingNotes}`;
-      } else if (flowType === 'training') {
-        serviceTitle = `Pet Training: ${TRAINING_PACKAGES.find(p => p.id === trainingPackage)?.name} (${petNameParam})`;
-        notes = `Program: ${trainingProgram}. Schedule: ${trainingDays}, ${trainingSlot}. Address: ${trainingAddress}. Details: ${trainingNotes}`;
-      } else if (flowType === 'photography') {
-        serviceTitle = `Pet Photoshoot: ${PHOTO_SETTINGS.find(s => s.id === photoSetting)?.name} (${petNameParam})`;
-        notes = `Collection: ${PHOTO_PACKAGES.find(p => p.id === photoPackage)?.name}. Date: ${photoDate} (${photoSlot}). Venue: ${photoLocationAddress}. Temperament: ${photoPetTemperament}`;
-      } else if (flowType === 'subscription') {
-        serviceTitle = `Monthly Pet Box: ${SUB_TIERS.find(s => s.id === subTier)?.name} (${petNameParam})`;
-        notes = `Recipe: ${subDietRecipe}. Stage: ${subPetAgeGroup}. Dispatch: ${subDeliveryDay}. Address: ${subAddress}`;
-      }
+    if (flowType === 'boarding') {
+      mappedServiceId = 'pet-sitting';
+      const tierObj = BOARDING_TIERS.find((t) => t.id === boardingTier);
+      const addonNames = boardingAddons
+        .map((id) => BOARDING_ADDONS_LIST.find((a) => a.id === id)?.name)
+        .filter(Boolean);
+      serviceTitle = `Pet Boarding: ${tierObj?.name || 'Homestay'} (${petNameParam})`;
+      petFlowDetails = {
+        tier: tierObj?.name || boardingTier,
+        checkInDate,
+        checkOutDate,
+        nights: boardingNights,
+        dietPlan: boardingDiet,
+        addons: addonNames,
+        ...(boardingAddress.trim() ? { pickupNote: boardingAddress.trim() } : {}),
+        ...(boardingNotes.trim() ? { careNotes: boardingNotes.trim() } : {}),
+      };
+      notes = `Stay: ${checkInDate} to ${checkOutDate} (${boardingNights} nights). Diet: ${boardingDiet}.${addonNames.length ? ` Add-ons: ${addonNames.join(', ')}.` : ''}${boardingNotes.trim() ? ` Notes: ${boardingNotes.trim()}` : ''}`;
+    } else if (flowType === 'training') {
+      mappedServiceId = 'pet-walking';
+      const progObj = TRAINING_PROGRAMS.find((p) => p.id === trainingProgram);
+      const pkgObj = TRAINING_PACKAGES.find((p) => p.id === trainingPackage);
+      const addonNames = trainingAddons
+        .map((id) => TRAINING_ADDONS_LIST.find((a) => a.id === id)?.name)
+        .filter(Boolean);
+      serviceTitle = `Pet Training: ${pkgObj?.name || 'Training'} (${petNameParam})`;
+      petFlowDetails = {
+        program: progObj?.name || trainingProgram,
+        package: pkgObj?.name || trainingPackage,
+        sessions: pkgObj?.sessions || '',
+        daysPreference: trainingDays,
+        timeSlot: trainingSlot,
+        addons: addonNames,
+        ...(trainingNotes.trim() ? { behaviorNotes: trainingNotes.trim() } : {}),
+      };
+      notes = `Program: ${progObj?.name || trainingProgram}. ${pkgObj?.name || ''}. Schedule: ${trainingDays}, ${trainingSlot}.${addonNames.length ? ` Add-ons: ${addonNames.join(', ')}.` : ''}${trainingNotes.trim() ? ` Details: ${trainingNotes.trim()}` : ''}`;
+    } else if (flowType === 'photography') {
+      mappedServiceId = 'pet-sitting';
+      const settingObj = PHOTO_SETTINGS.find((s) => s.id === photoSetting);
+      const pkgObj = PHOTO_PACKAGES.find((p) => p.id === photoPackage);
+      const addonNames = photoAddons
+        .map((id) => PHOTO_ADDONS_LIST.find((a) => a.id === id)?.name)
+        .filter(Boolean);
+      serviceTitle = `Pet Photoshoot: ${settingObj?.name || 'Portrait'} (${petNameParam})`;
+      petFlowDetails = {
+        setting: settingObj?.name || photoSetting,
+        collection: pkgObj?.name || photoPackage,
+        shootDate: photoDate,
+        timeSlot: photoSlot,
+        temperament: photoPetTemperament,
+        addons: addonNames,
+        ...(photoLocationAddress.trim() ? { preferredVenue: photoLocationAddress.trim() } : {}),
+      };
+      notes = `Collection: ${pkgObj?.name || photoPackage}. Date: ${photoDate} (${photoSlot}). Temperament: ${photoPetTemperament}.${photoLocationAddress.trim() ? ` Venue: ${photoLocationAddress.trim()}.` : ''}${addonNames.length ? ` Add-ons: ${addonNames.join(', ')}.` : ''}`;
+    }
 
-      const queryParams = new URLSearchParams({
-        service: serviceTitle,
-        category: 'pet-services',
-        price: calculation.total.toString(),
-        notes: notes,
-        petName: petNameParam,
-        petBreed: petBreedParam,
-        type: flowType
-      });
+    savePendingPetFlow({
+      flowType,
+      serviceId: mappedServiceId,
+      flowLabel: serviceTitle,
+      calculatedSubtotal: calculation.total,
+      petProfileId: activePet?.id || petIdParam || null,
+      petName: petNameParam,
+      petType: petTypeParam,
+      petBreed: petBreedParam,
+      documentIds: selectedDocIds,
+      petFlowDetails,
+      problemSummary: notes,
+    });
 
-      navigate(`/customer/book?${queryParams.toString()}`);
-    }, 700);
+    const queryParams = new URLSearchParams({
+      serviceId: mappedServiceId,
+      category: 'pet-services',
+      type: flowType,
+      price: calculation.total.toString(),
+      petName: petNameParam,
+      petType: petTypeParam,
+    });
+    if (petBreedParam) queryParams.set('petBreed', petBreedParam);
+    if (activePet?.id || petIdParam) queryParams.set('petId', activePet?.id || petIdParam);
+    navigate(`/customer/book?${queryParams.toString()}`);
   };
 
   const toggleAddon = (list, setList, id) => {
@@ -1201,13 +1312,13 @@ const PetPremiumFlow = () => {
                 <div style={{ display: 'grid', gridTemplateColumns: '1fr', gap: '16px' }}>
                   <div>
                     <label style={{ display: 'block', fontSize: '0.84rem', fontWeight: 700, color: '#475569', marginBottom: '6px' }}>
-                      🏠 Home Address for Pick-up / Drop
+                      🏠 Pick-up Area Note (Optional — exact GPS confirmed on next screen)
                     </label>
                     <input
                       type="text"
                       value={boardingAddress}
                       onChange={e => setBoardingAddress(e.target.value)}
-                      placeholder="e.g. Flat 402, Green Meadows, Sector 14"
+                      placeholder="Optional gate/society instruction"
                       style={{ width: '100%', padding: '10px 14px', borderRadius: '12px', border: '1px solid #cbd5e1', fontWeight: 700 }}
                     />
                   </div>
@@ -1326,6 +1437,71 @@ const PetPremiumFlow = () => {
                       style={{ width: '100%', padding: '10px 14px', borderRadius: '12px', border: '1px solid #cbd5e1', fontWeight: 700 }}
                     />
                   </div>
+                </div>
+              )}
+            </div>
+
+            {/* 2.1B CERTIFICATES TO SHARE WITH ASSIGNED WORKER */}
+            <div style={{ background: 'white', borderRadius: '20px', padding: '20px 24px', border: '1px solid #fbcfe8', boxShadow: '0 2px 8px rgba(0,0,0,0.03)' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '10px' }}>
+                <div>
+                  <h3 style={{ fontSize: '1.05rem', fontWeight: 800, color: '#831843', margin: 0 }}>
+                    Certificates to Share with Your Specialist ({selectedDocIds.length})
+                  </h3>
+                  <p style={{ margin: '2px 0 0', fontSize: '0.78rem', color: '#64748b' }}>
+                    Selected vaccination/prescription records are attached directly to your booking for the worker.
+                  </p>
+                </div>
+                <label className="sb gl sm sz-s" style={{ cursor: uploadingCert ? 'wait' : 'pointer' }}>
+                  {uploadingCert ? 'Uploading...' : '+ Upload PDF / Photo'}
+                  <input
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp,application/pdf"
+                    disabled={uploadingCert}
+                    onChange={handleInlineCertUpload}
+                    style={{ display: 'none' }}
+                  />
+                </label>
+              </div>
+              {vaultDocs.length === 0 ? (
+                <div style={{ fontSize: '0.8rem', color: '#64748b', background: '#f8fafc', padding: '10px 12px', borderRadius: '10px', border: '1px dashed #cbd5e1' }}>
+                  No certificates in your Health Vault yet. Upload one above or proceed to attach later from Pet Hub.
+                </div>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                  {vaultDocs.map((doc) => {
+                    const checked = selectedDocIds.includes(doc.id);
+                    return (
+                      <label
+                        key={doc.id}
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '8px',
+                          padding: '8px 10px',
+                          borderRadius: '10px',
+                          border: `1px solid ${checked ? '#f9a8d4' : '#e2e8f0'}`,
+                          background: checked ? '#fdf2f8' : '#fff',
+                          fontSize: '0.82rem',
+                          cursor: 'pointer',
+                        }}
+                      >
+                        <input
+                          type="checkbox"
+                          checked={checked}
+                          onChange={() =>
+                            setSelectedDocIds((prev) =>
+                              prev.includes(doc.id) ? prev.filter((id) => id !== doc.id) : [...prev, doc.id]
+                            )
+                          }
+                        />
+                        <span style={{ flex: 1 }}>
+                          <strong>{doc.title}</strong>
+                          {doc.fileSizeBytes ? ` · ${formatBytes(doc.fileSizeBytes)}` : ''}
+                        </span>
+                      </label>
+                    );
+                  })}
                 </div>
               )}
             </div>

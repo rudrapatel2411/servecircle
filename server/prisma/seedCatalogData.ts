@@ -323,6 +323,7 @@ const WORKFLOW_ARCHETYPES = {
 };
 
 function resolveWorkflowKey(slug: string, catSlug: string): string {
+  if (['food-kitchen', 'travel-commute', 'events-hub'].includes(catSlug)) return 'quote_first';
   if (['ac-repair', 'chimney-service', 'air-purifier-service'].includes(slug)) return 'ac_repair';
   if (catSlug === 'cleaning-hygiene' || ['holi-color-clean', 'diwali-prep', 'rwa-bulk-clean'].includes(slug)) return 'cleaning';
   if (catSlug === 'vehicle-services') return 'vehicle_services';
@@ -383,16 +384,24 @@ export async function seedBookingAndSubscriptionSystem(prisma: PrismaClient) {
     });
   }
 
-  // 2. Seed 4 Demo Subscription Plans: FREE, PLUS, PRO, ULTRA
+  // 2. Seed 4 Profitable Indian-Market Subscription Plans: FREE, PLUS, PRO, ULTRA
   const plansData = [
     {
       code: SubscriptionTier.FREE,
       name: 'Free',
-      tagline: 'Pay-per-service essentials with standard matching (Demo)',
+      tagline: 'Pay-per-service essentials with standard matching',
       monthlyPriceInr: 0,
+      sixMonthPriceInr: 0,
+      yearlyPriceInr: 0,
       durationDays: 3650,
       discountPct: 0,
-      platformFeePct: 6,
+      maxDiscountPerBookingInr: 0,
+      monthlyDiscountCapInr: 0,
+      minOrderForDiscountInr: 299,
+      platformFeePct: 5,
+      platformFeeCapInr: 99,
+      cashbackPct: 1,
+      cashbackCapInr: 50,
       defaultAllowFast: true,
       defaultAllowAdvance: true,
       matchingPriority: 0,
@@ -404,17 +413,26 @@ export async function seedBookingAndSubscriptionSystem(prisma: PrismaClient) {
         'Access standard catalog services',
         'FAST on-demand for eligible quick services',
         'ADVANCE scheduling for all scheduled services',
-        '7-day basic workmanship assurance (Demo default)',
+        '5% platform fee (capped at ₹99) + 1% ServePoints',
+        '7-day basic workmanship warranty',
       ],
     },
     {
       code: SubscriptionTier.PLUS,
       name: 'Plus',
-      tagline: 'Lower platform fee, service savings & elevated queue priority (Demo)',
-      monthlyPriceInr: 199,
+      tagline: 'Smart everyday savings for regular Indian households',
+      monthlyPriceInr: 149,
+      sixMonthPriceInr: 749,
+      yearlyPriceInr: 1299,
       durationDays: 30,
-      discountPct: 8,
-      platformFeePct: 4,
+      discountPct: 6,
+      maxDiscountPerBookingInr: 150,
+      monthlyDiscountCapInr: 600,
+      minOrderForDiscountInr: 299,
+      platformFeePct: 2,
+      platformFeeCapInr: 49,
+      cashbackPct: 2,
+      cashbackCapInr: 100,
       defaultAllowFast: true,
       defaultAllowAdvance: true,
       matchingPriority: 10,
@@ -423,20 +441,29 @@ export async function seedBookingAndSubscriptionSystem(prisma: PrismaClient) {
       supportTier: 'PRIORITY_CHAT',
       isDemoPlan: true,
       perks: [
-        '8% demo service discount on eligible bookings',
-        'Reduced 4% platform convenience fee (Demo default)',
-        'Priority matching rank (+10)',
-        'Access premium fleet services + 15-day warranty',
+        '6% service discount (up to ₹150/booking, ₹600/mo)',
+        'Low 2% platform fee (capped at ₹49)',
+        '2% ServePoints cashback (up to ₹100/booking)',
+        'Priority matching rank (+10) & premium fleet access',
+        '15-day workmanship warranty & priority chat',
       ],
     },
     {
       code: SubscriptionTier.PRO,
       name: 'Pro',
-      tagline: 'Higher savings, Senior preference option & 30-day warranty (Demo)',
-      monthlyPriceInr: 499,
+      tagline: 'Zero platform fee, Senior preference & 30-day warranty',
+      monthlyPriceInr: 349,
+      sixMonthPriceInr: 1749,
+      yearlyPriceInr: 2999,
       durationDays: 30,
-      discountPct: 15,
-      platformFeePct: 2,
+      discountPct: 10,
+      maxDiscountPerBookingInr: 300,
+      monthlyDiscountCapInr: 1500,
+      minOrderForDiscountInr: 299,
+      platformFeePct: 0,
+      platformFeeCapInr: 0,
+      cashbackPct: 3,
+      cashbackCapInr: 150,
       defaultAllowFast: true,
       defaultAllowAdvance: true,
       matchingPriority: 20,
@@ -445,32 +472,42 @@ export async function seedBookingAndSubscriptionSystem(prisma: PrismaClient) {
       supportTier: 'PRIORITY_CALL',
       isDemoPlan: true,
       perks: [
-        '15% demo discount + reduced 2% platform fee',
-        'Priority matching rank (+20)',
-        'Senior Technician preference option',
-        '30-day comprehensive warranty & priority call support',
+        '10% service discount (up to ₹300/booking, ₹1,500/mo)',
+        '₹0 platform convenience fee on all bookings',
+        '3% ServePoints cashback (up to ₹150/booking)',
+        'Priority matching rank (+20) & Senior technician only',
+        '30-day workmanship warranty & priority call support',
       ],
     },
     {
       code: SubscriptionTier.ULTRA,
       name: 'Ultra',
-      tagline: 'Top priority, zero platform fee & FAST unlock on select ADVANCE services (Demo)',
-      monthlyPriceInr: 999,
+      tagline: 'Top priority, zero fee, ad-free & FAST unlock on heavy services',
+      monthlyPriceInr: 699,
+      sixMonthPriceInr: 3499,
+      yearlyPriceInr: 5999,
       durationDays: 30,
-      discountPct: 22,
+      discountPct: 12,
+      maxDiscountPerBookingInr: 500,
+      monthlyDiscountCapInr: 3000,
+      minOrderForDiscountInr: 299,
       platformFeePct: 0,
+      platformFeeCapInr: 0,
+      cashbackPct: 4,
+      cashbackCapInr: 250,
       defaultAllowFast: true,
       defaultAllowAdvance: true,
       matchingPriority: 35,
       allowSeniorPreference: true,
-      warrantyDays: 90,
+      warrantyDays: 45,
       supportTier: 'DEDICATED_CONCIERGE',
       isDemoPlan: true,
       perks: [
-        '22% demo discount + ₹0 platform fee',
-        'FAST booking unlocked for selected ADVANCE-oriented services',
-        'Top matching priority (+35) & Senior preference',
-        '90-day warranty & dedicated concierge support',
+        '12% service discount (up to ₹500/booking, ₹3,000/mo)',
+        '₹0 platform fee + 4% ServePoints (up to ₹250/booking)',
+        'FAST booking unlocked on select ADVANCE services',
+        'Top matching priority (+35), Senior only & Ad-free app',
+        '45-day workmanship warranty & dedicated concierge',
       ],
     },
   ];
@@ -483,9 +520,17 @@ export async function seedBookingAndSubscriptionSystem(prisma: PrismaClient) {
         name: plan.name,
         tagline: plan.tagline,
         monthlyPriceInr: plan.monthlyPriceInr,
+        sixMonthPriceInr: plan.sixMonthPriceInr,
+        yearlyPriceInr: plan.yearlyPriceInr,
         durationDays: plan.durationDays,
         discountPct: plan.discountPct,
+        maxDiscountPerBookingInr: plan.maxDiscountPerBookingInr,
+        monthlyDiscountCapInr: plan.monthlyDiscountCapInr,
+        minOrderForDiscountInr: plan.minOrderForDiscountInr,
         platformFeePct: plan.platformFeePct,
+        platformFeeCapInr: plan.platformFeeCapInr,
+        cashbackPct: plan.cashbackPct,
+        cashbackCapInr: plan.cashbackCapInr,
         matchingPriority: plan.matchingPriority,
         allowSeniorPreference: plan.allowSeniorPreference,
         warrantyDays: plan.warrantyDays,
@@ -569,16 +614,18 @@ export async function seedBookingAndSubscriptionSystem(prisma: PrismaClient) {
       throw new Error(`Catalog mapping missing for service=${item.serviceId} (cat=${dbCatSlug}, skill=${dbSkillSlug})`);
     }
 
-    const isUltraUnlockedAdvance = ULTRA_FAST_UNLOCKED_SLUGS.has(item.serviceId);
-    const isStrictAdvance = STRICT_ADVANCE_ONLY_SLUGS.has(item.serviceId);
+    const isQuoteFirstCat = ['food-kitchen', 'travel-commute', 'events-hub'].includes(dbCatSlug);
+    const isUltraUnlockedAdvance = !isQuoteFirstCat && ULTRA_FAST_UNLOCKED_SLUGS.has(item.serviceId);
+    const isStrictAdvance = isQuoteFirstCat || STRICT_ADVANCE_ONLY_SLUGS.has(item.serviceId);
     const isAdvanceOriented = isUltraUnlockedAdvance || isStrictAdvance;
-    const isFastOnly = FAST_ONLY_SLUGS.has(item.serviceId);
+    const isFastOnly = !isQuoteFirstCat && FAST_ONLY_SLUGS.has(item.serviceId);
 
     const defaultBookingMode = isAdvanceOriented ? BookingMode.ADVANCE : BookingMode.FAST;
     const allowFast = isAdvanceOriented ? false : true;
     const allowAdvance = isFastOnly ? false : true;
     const workflowKey = resolveWorkflowKey(item.serviceId, dbCatSlug);
-    const workflowConfig = WORKFLOW_ARCHETYPES[workflowKey as keyof typeof WORKFLOW_ARCHETYPES] || WORKFLOW_ARCHETYPES.common;
+    const workflowConfig =
+      (WORKFLOW_ARCHETYPES as Record<string, unknown>)[workflowKey] || WORKFLOW_ARCHETYPES.common;
 
     const savedService = await prisma.serviceCatalogItem.upsert({
       where: { slug: item.serviceId },

@@ -8,6 +8,8 @@ import {
   AssessmentOutcome,
   AttendanceStatus,
   CouponDiscountType,
+  CouponTargetScope,
+  SubscriptionTier,
   DailyAttendanceStatus,
   NotificationPriority,
   Prisma,
@@ -61,6 +63,13 @@ import {
   updateEnrollmentSchedule,
   updateSkillTrainingConfig,
 } from '../services/trainingService.js';
+import {
+  listAdminWithdrawals,
+  listManagerCancellations,
+  processCancellationRefund,
+  updateWithdrawalStatusAdmin,
+} from '../services/workerPayoutService.js';
+import { computePlatformRevenueAnalytics } from '../services/analyticsService.js';
 
 export const managerRouter = Router();
 
@@ -168,10 +177,14 @@ managerRouter.get(
       };
     });
 
+    const analytics = await computePlatformRevenueAnalytics({ cityFilter: activeCityFilter });
+
     res.json({
       assignedCity,
       activeCityFilter,
       stats,
+      revenue: analytics.revenueBreakdown,
+      kpis: analytics.kpis,
     });
   })
 );
@@ -1529,6 +1542,80 @@ managerRouter.delete(
   })
 );
 
+// ── Revenue Analytics (City-Scoped or ALL) ────────────────────────────────
+managerRouter.get(
+  '/analytics',
+  asyncHandler(async (req, res) => {
+    const { activeCityFilter } = getManagerCityScope(req);
+    const analytics = await computePlatformRevenueAnalytics({ cityFilter: activeCityFilter });
+    res.json(analytics);
+  })
+);
+
+// ── Worker Withdrawal Requests (Manager Approval Queue) ───────────────────
+managerRouter.get(
+  '/withdrawals',
+  asyncHandler(async (req, res) => {
+    const { activeCityFilter } = getManagerCityScope(req);
+    const scopeAll = String(req.query.city || '').toUpperCase() === 'ALL';
+    const withdrawals = await listAdminWithdrawals(scopeAll ? null : activeCityFilter);
+    res.json({ withdrawals, activeCityFilter: scopeAll ? 'ALL' : activeCityFilter || 'ALL' });
+  })
+);
+
+managerRouter.patch(
+  '/withdrawals/:id',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      status: z.enum(['COMPLETED', 'FAILED']),
+      utrNumber: z.string().trim().max(80).optional(),
+      failureReason: z.string().trim().max(300).optional(),
+    });
+    const data = schema.parse(req.body);
+    const withdrawal = await updateWithdrawalStatusAdmin({
+      withdrawalId: String(req.params.id),
+      adminId: req.auth!.userId,
+      reviewerRole: 'MANAGER',
+      status: data.status,
+      utrNumber: data.utrNumber,
+      failureReason: data.failureReason,
+    });
+    res.json({ isDemo: true, withdrawal });
+  })
+);
+
+// ── Cancelled Bookings & Advance Refund Approvals ─────────────────────────
+managerRouter.get(
+  '/cancellations',
+  asyncHandler(async (req, res) => {
+    const { activeCityFilter } = getManagerCityScope(req);
+    const scopeAll = String(req.query.city || '').toUpperCase() === 'ALL';
+    const cancellations = await listManagerCancellations(scopeAll ? null : activeCityFilter);
+    res.json({ cancellations, activeCityFilter: scopeAll ? 'ALL' : activeCityFilter || 'ALL' });
+  })
+);
+
+managerRouter.patch(
+  '/cancellations/:bookingId/refund',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      action: z.enum(['APPROVE_REFUND', 'CLOSE_NO_REFUND']),
+      refundAmount: z.number().int().min(0).optional(),
+      note: z.string().trim().max(500).optional(),
+    });
+    const data = schema.parse(req.body);
+    const cancellation = await processCancellationRefund({
+      bookingId: String(req.params.bookingId),
+      reviewerId: req.auth!.userId,
+      reviewerRole: 'MANAGER',
+      action: data.action,
+      refundAmount: data.refundAmount,
+      note: data.note,
+    });
+    res.json({ cancellation });
+  })
+);
+
 
 // ── Support Complaints (Shared with Admin, City-Scoped for Manager) ─────────
 managerRouter.get(
@@ -1594,20 +1681,28 @@ managerRouter.get(
   })
 );
 
+const validityDateSchema = z.string().refine(
+  (v) => /^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d{1,3})?)?(Z|[+-]\d{2}:\d{2})?)?$/.test(v.trim()),
+  'Must be YYYY-MM-DD or ISO date-time'
+);
+
 managerRouter.post(
   '/coupons',
   asyncHandler(async (req, res) => {
     const schema = z.object({
       code: z.string().trim().min(3).max(32),
       description: z.string().trim().min(2).max(200),
+      targetScope: z.nativeEnum(CouponTargetScope).default(CouponTargetScope.SERVICE),
+      applicablePlans: z.array(z.nativeEnum(SubscriptionTier)).optional(),
+      isPublicBanner: z.boolean().optional(),
       discountType: z.nativeEnum(CouponDiscountType),
       discountValue: z.number().int().min(1).max(100000),
       maxDiscountInr: z.number().int().min(0).max(100000).optional(),
       minOrderInr: z.number().int().min(0).max(100000).optional(),
       usageLimit: z.number().int().min(1).max(1000000).optional(),
       perUserLimit: z.number().int().min(1).max(100).optional(),
-      validFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
-      validUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+      validFrom: validityDateSchema,
+      validUntil: validityDateSchema,
       isActive: z.boolean().optional(),
     });
     const data = schema.parse(req.body);
@@ -1621,14 +1716,17 @@ managerRouter.patch(
   asyncHandler(async (req, res) => {
     const schema = z.object({
       description: z.string().trim().min(2).max(200).optional(),
+      targetScope: z.nativeEnum(CouponTargetScope).optional(),
+      applicablePlans: z.array(z.nativeEnum(SubscriptionTier)).optional(),
+      isPublicBanner: z.boolean().optional(),
       discountType: z.nativeEnum(CouponDiscountType).optional(),
       discountValue: z.number().int().min(1).max(100000).optional(),
       maxDiscountInr: z.number().int().min(0).max(100000).optional(),
       minOrderInr: z.number().int().min(0).max(100000).optional(),
       usageLimit: z.number().int().min(1).max(1000000).optional(),
       perUserLimit: z.number().int().min(1).max(100).optional(),
-      validFrom: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
-      validUntil: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+      validFrom: validityDateSchema.optional(),
+      validUntil: validityDateSchema.optional(),
       isActive: z.boolean().optional(),
     });
     const data = schema.parse(req.body);
@@ -1642,6 +1740,80 @@ managerRouter.delete(
   asyncHandler(async (req, res) => {
     const result = await deleteAdminCoupon(req.auth!.userId, String(req.params.id));
     res.json(result);
+  })
+);
+
+// ── Revenue Analytics (City-Scoped or ALL) ────────────────────────────────
+managerRouter.get(
+  '/analytics',
+  asyncHandler(async (req, res) => {
+    const { activeCityFilter } = getManagerCityScope(req);
+    const analytics = await computePlatformRevenueAnalytics({ cityFilter: activeCityFilter });
+    res.json(analytics);
+  })
+);
+
+// ── Worker Withdrawal Requests (Manager Approval Queue) ───────────────────
+managerRouter.get(
+  '/withdrawals',
+  asyncHandler(async (req, res) => {
+    const { activeCityFilter } = getManagerCityScope(req);
+    const scopeAll = String(req.query.city || '').toUpperCase() === 'ALL';
+    const withdrawals = await listAdminWithdrawals(scopeAll ? null : activeCityFilter);
+    res.json({ withdrawals, activeCityFilter: scopeAll ? 'ALL' : activeCityFilter || 'ALL' });
+  })
+);
+
+managerRouter.patch(
+  '/withdrawals/:id',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      status: z.enum(['COMPLETED', 'FAILED']),
+      utrNumber: z.string().trim().max(80).optional(),
+      failureReason: z.string().trim().max(300).optional(),
+    });
+    const data = schema.parse(req.body);
+    const withdrawal = await updateWithdrawalStatusAdmin({
+      withdrawalId: String(req.params.id),
+      adminId: req.auth!.userId,
+      reviewerRole: 'MANAGER',
+      status: data.status,
+      utrNumber: data.utrNumber,
+      failureReason: data.failureReason,
+    });
+    res.json({ isDemo: true, withdrawal });
+  })
+);
+
+// ── Cancelled Bookings & Advance Refund Approvals ─────────────────────────
+managerRouter.get(
+  '/cancellations',
+  asyncHandler(async (req, res) => {
+    const { activeCityFilter } = getManagerCityScope(req);
+    const scopeAll = String(req.query.city || '').toUpperCase() === 'ALL';
+    const cancellations = await listManagerCancellations(scopeAll ? null : activeCityFilter);
+    res.json({ cancellations, activeCityFilter: scopeAll ? 'ALL' : activeCityFilter || 'ALL' });
+  })
+);
+
+managerRouter.patch(
+  '/cancellations/:bookingId/refund',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      action: z.enum(['APPROVE_REFUND', 'CLOSE_NO_REFUND']),
+      refundAmount: z.number().int().min(0).optional(),
+      note: z.string().trim().max(500).optional(),
+    });
+    const data = schema.parse(req.body);
+    const cancellation = await processCancellationRefund({
+      bookingId: String(req.params.bookingId),
+      reviewerId: req.auth!.userId,
+      reviewerRole: 'MANAGER',
+      action: data.action,
+      refundAmount: data.refundAmount,
+      note: data.note,
+    });
+    res.json({ cancellation });
   })
 );
 
@@ -1885,5 +2057,79 @@ managerRouter.get(
       })
     );
     res.json(result);
+  })
+);
+
+// ── Revenue Analytics (City-Scoped or ALL) ────────────────────────────────
+managerRouter.get(
+  '/analytics',
+  asyncHandler(async (req, res) => {
+    const { activeCityFilter } = getManagerCityScope(req);
+    const analytics = await computePlatformRevenueAnalytics({ cityFilter: activeCityFilter });
+    res.json(analytics);
+  })
+);
+
+// ── Worker Withdrawal Requests (Manager Approval Queue) ───────────────────
+managerRouter.get(
+  '/withdrawals',
+  asyncHandler(async (req, res) => {
+    const { activeCityFilter } = getManagerCityScope(req);
+    const scopeAll = String(req.query.city || '').toUpperCase() === 'ALL';
+    const withdrawals = await listAdminWithdrawals(scopeAll ? null : activeCityFilter);
+    res.json({ withdrawals, activeCityFilter: scopeAll ? 'ALL' : activeCityFilter || 'ALL' });
+  })
+);
+
+managerRouter.patch(
+  '/withdrawals/:id',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      status: z.enum(['COMPLETED', 'FAILED']),
+      utrNumber: z.string().trim().max(80).optional(),
+      failureReason: z.string().trim().max(300).optional(),
+    });
+    const data = schema.parse(req.body);
+    const withdrawal = await updateWithdrawalStatusAdmin({
+      withdrawalId: String(req.params.id),
+      adminId: req.auth!.userId,
+      reviewerRole: 'MANAGER',
+      status: data.status,
+      utrNumber: data.utrNumber,
+      failureReason: data.failureReason,
+    });
+    res.json({ isDemo: true, withdrawal });
+  })
+);
+
+// ── Cancelled Bookings & Advance Refund Approvals ─────────────────────────
+managerRouter.get(
+  '/cancellations',
+  asyncHandler(async (req, res) => {
+    const { activeCityFilter } = getManagerCityScope(req);
+    const scopeAll = String(req.query.city || '').toUpperCase() === 'ALL';
+    const cancellations = await listManagerCancellations(scopeAll ? null : activeCityFilter);
+    res.json({ cancellations, activeCityFilter: scopeAll ? 'ALL' : activeCityFilter || 'ALL' });
+  })
+);
+
+managerRouter.patch(
+  '/cancellations/:bookingId/refund',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      action: z.enum(['APPROVE_REFUND', 'CLOSE_NO_REFUND']),
+      refundAmount: z.number().int().min(0).optional(),
+      note: z.string().trim().max(500).optional(),
+    });
+    const data = schema.parse(req.body);
+    const cancellation = await processCancellationRefund({
+      bookingId: String(req.params.bookingId),
+      reviewerId: req.auth!.userId,
+      reviewerRole: 'MANAGER',
+      action: data.action,
+      refundAmount: data.refundAmount,
+      note: data.note,
+    });
+    res.json({ cancellation });
   })
 );

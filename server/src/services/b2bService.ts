@@ -11,6 +11,7 @@ import {
   type B2BUrgency,
 } from './b2bCatalog.js';
 import { getCommercialConfig } from './configService.js';
+import { invalidateWorkerEarningsCache } from './workerPayoutService.js';
 
 function genCode(prefix: string): string {
   const rand = Math.floor(100000 + Math.random() * 900000);
@@ -825,10 +826,17 @@ export async function updateAdminB2BWorkOrderStatus(
   });
 
   if (input.status === 'COMPLETED') {
+    const affectedAssignments = await prisma.b2BWorkOrderAssignment.findMany({
+      where: { workOrderId, status: { not: 'DECLINED' } },
+      select: { workerProfileId: true },
+    });
     await prisma.b2BWorkOrderAssignment.updateMany({
       where: { workOrderId, status: { not: 'DECLINED' } },
       data: { status: 'COMPLETED' },
     });
+    for (const a of affectedAssignments) {
+      invalidateWorkerEarningsCache(a.workerProfileId);
+    }
     await ensureWorkOrderInvoice(workOrderId);
   }
 
@@ -956,6 +964,7 @@ export async function updateWorkerB2BAssignmentStatus(
       data: { status: 'IN_PROGRESS', startedAt: wo.startedAt || new Date() },
     });
   } else if (input.status === 'COMPLETED') {
+    invalidateWorkerEarningsCache(profile.id);
     await prisma.b2BWorkOrder.update({
       where: { id: wo.id },
       data: { status: 'COMPLETED', completedAt: new Date() },

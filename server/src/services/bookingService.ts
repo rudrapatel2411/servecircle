@@ -20,10 +20,21 @@ import { AppError } from '../lib/errors.js';
 import { getCommercialConfig, getMatchingConfig, type MatchingConfig } from './configService.js';
 import { buildArrivalDistanceNote, forwardGeocodeAddress, haversineDistanceKm } from './geoService.js';
 import { createFastMatchingSession, dispatchMatchingStage } from './matchingService.js';
-import { enqueueNotificationOutbox, flushNotificationOutbox } from './outboxService.js';
+import { enqueueNotificationOutbox, scheduleOutboxFlush } from './outboxService.js';
 import { evaluateWorkerFastEligibility, findEligibleAdvanceWorkers, broadcastWorkerLocationToActiveBookings } from './presenceService.js';
-import { evaluateServiceEligibility, getAllowedWorkerLevelsFromSnapshot } from './subscriptionService.js';
-import { chargeCompulsoryVisitingFee } from './walletService.js';
+import {
+  evaluateServiceEligibility,
+  getAllowedWorkerLevelsFromSnapshot,
+  invalidateCustomerSubscriptionCache,
+} from './subscriptionService.js';
+import { chargeCompulsoryVisitingFee, invalidateCustomerWalletCache } from './walletService.js';
+import { enrichPetBookingRequirements } from './petService.js';
+import {
+  computeFairCancellationRefund,
+  isQuoteFirstBookingRecord,
+  isQuoteFirstService,
+} from './quoteFirstConfig.js';
+import { invalidateAnalyticsCache } from './analyticsService.js';
 
 function generateBookingCode(): string {
   const yr = new Date().getFullYear();
@@ -57,7 +68,11 @@ export interface CreateBookingInput {
   matchingOverrides?: Partial<MatchingConfig>;
 }
 
-export async function createBooking(customerId: string, input: CreateBookingInput) {
+export async function createBooking(
+  customerId: string,
+  input: CreateBookingInput,
+  options?: { asyncDispatch?: boolean }
+) {
   if (input.idempotencyKey) {
     const existing = await prisma.booking.findUnique({
       where: { idempotencyKey: input.idempotencyKey },
@@ -79,26 +94,46 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
   const isEmergency = Boolean(input.isEmergency);
   const effectiveMode = isEmergency ? BookingMode.FAST : input.bookingMode;
 
-  if (!isEmergency) {
-    const [wallet, unpaidCompleted] = await Promise.all([
-      prisma.customerWallet.findUnique({ where: { userId: customerId } }),
-      prisma.booking.findMany({
-        where: {
-          customerId,
-          status: BookingStatus.COMPLETED,
-          paymentStatus: {
-            in: [
-              BookingPaymentStatus.UNPAID,
-              BookingPaymentStatus.DEPOSIT_PAID,
-              BookingPaymentStatus.CASH_PENDING,
-            ],
+  const duesPromise = !isEmergency
+    ? Promise.all([
+        prisma.customerWallet.findUnique({ where: { userId: customerId } }),
+        prisma.booking.findMany({
+          where: {
+            customerId,
+            status: BookingStatus.COMPLETED,
+            paymentStatus: {
+              in: [
+                BookingPaymentStatus.UNPAID,
+                BookingPaymentStatus.DEPOSIT_PAID,
+                BookingPaymentStatus.CASH_PENDING,
+              ],
+            },
           },
-        },
-        select: { bookingCode: true, totalAmount: true, depositPaid: true },
-        take: 10,
-      }),
-    ]);
+          select: { bookingCode: true, totalAmount: true, depositPaid: true },
+          take: 10,
+        }),
+      ])
+    : Promise.resolve([null, []] as const);
 
+  // Run dues check, eligibility evaluation, customer lookup, and pet enrichment in parallel!
+  const [[wallet, unpaidCompleted], evaluation, customerUser] = await Promise.all([
+    duesPromise,
+    evaluateServiceEligibility({
+      userId: customerId,
+      serviceSlugOrId: input.serviceSlugOrId,
+      serviceTier: input.serviceTier,
+      requirementsDelta: input.requirementsDelta,
+      requestedMode: effectiveMode,
+      preferredWorkerLevel: input.preferredWorkerLevel,
+      isEmergency,
+    }),
+    prisma.user.findUnique({
+      where: { id: customerId },
+      select: { id: true, fullName: true, phone: true },
+    }),
+  ]);
+
+  if (!isEmergency) {
     const visitingDue = wallet?.pendingDue ?? 0;
     const unpaidCompletedTotal = unpaidCompleted.reduce(
       (sum, b) => sum + Math.max(0, b.totalAmount - b.depositPaid),
@@ -120,17 +155,6 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
       );
     }
   }
-
-  // Revalidate active subscription, service eligibility, mode permission & pricing on backend
-  const evaluation = await evaluateServiceEligibility({
-    userId: customerId,
-    serviceSlugOrId: input.serviceSlugOrId,
-    serviceTier: input.serviceTier,
-    requirementsDelta: input.requirementsDelta,
-    requestedMode: effectiveMode,
-    preferredWorkerLevel: input.preferredWorkerLevel,
-    isEmergency,
-  });
 
   if (!evaluation.entitlement.canAccessService) {
     throw new AppError(
@@ -174,6 +198,15 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
     );
   }
 
+  const isQuoteFirst =
+    !isEmergency &&
+    isQuoteFirstService({
+      serviceSlug: evaluation.service.slug,
+      categorySlug: evaluation.service.categorySlug,
+      workflowKey: evaluation.service.workflowKey,
+    });
+  const effectiveBookingMode = isQuoteFirst ? BookingMode.ADVANCE : effectiveMode;
+
   let scheduledStart: Date | null = null;
   let scheduledEnd: Date | null = null;
   let advanceTargetWorker: {
@@ -183,13 +216,23 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
     distanceKm: number | null;
   } | null = null;
 
-  if (!isEmergency && effectiveMode === BookingMode.ADVANCE) {
+  if (!isEmergency && effectiveBookingMode === BookingMode.ADVANCE) {
     if (!input.scheduledStartAt) {
-      throw new AppError(400, 'Future date and time are required for ADVANCE bookings', 'MISSING_SCHEDULE_TIME');
+      if (isQuoteFirst) {
+        // Default Quote-First bookings to tomorrow at 10:00 AM IST if user didn't pick a specific hour
+        scheduledStart = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      } else {
+        throw new AppError(400, 'Future date and time are required for ADVANCE bookings', 'MISSING_SCHEDULE_TIME');
+      }
+    } else {
+      scheduledStart = new Date(input.scheduledStartAt);
     }
-    scheduledStart = new Date(input.scheduledStartAt);
     if (Number.isNaN(scheduledStart.getTime()) || scheduledStart.getTime() <= Date.now() + 5 * 60 * 1000) {
-      throw new AppError(400, 'ADVANCE appointment must be scheduled in the future', 'INVALID_SCHEDULE_TIME');
+      if (isQuoteFirst) {
+        scheduledStart = new Date(Date.now() + 2 * 60 * 60 * 1000);
+      } else {
+        throw new AppError(400, 'ADVANCE appointment must be scheduled in the future', 'INVALID_SCHEDULE_TIME');
+      }
     }
     scheduledEnd = new Date(
       scheduledStart.getTime() + evaluation.service.estimatedDurationMin * 60 * 1000
@@ -199,7 +242,7 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
       evaluation.snapshot,
       input.preferredWorkerLevel
     );
-    const eligibleAdvance = await findEligibleAdvanceWorkers({
+    let eligibleAdvance = await findEligibleAdvanceWorkers({
       requiredSkillId: evaluation.service.requiredSkillId,
       allowedLevels,
       city: input.city,
@@ -210,18 +253,56 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
       targetLng: longitude,
     });
 
-    if (eligibleAdvance.length === 0) {
+    // For Quote-First verticals (Food/Travel/Events), also check any active specialist for that category/skill in ANY city if local city has none,
+    // so customers across Gujarat/India don't hit a dead end when requesting a custom quote.
+    if (eligibleAdvance.length === 0 && isQuoteFirst) {
+      const fallbackSkillWorkers = await prisma.workerProfile.findMany({
+        where: {
+          isApprovedWorker: true,
+          user: { accountStatus: AccountStatus.ACTIVE },
+          approvedSkills: {
+            some: {
+              OR: [
+                { skillId: evaluation.service.requiredSkillId },
+                { skill: { categoryId: evaluation.service.categoryId } },
+              ],
+              approvalStatus: SkillApprovalStatus.ACTIVE,
+            },
+          },
+        },
+        include: { user: { select: { id: true, fullName: true } } },
+        orderBy: [{ ratingAvg: 'desc' }, { completedBookingsCount: 'desc' }],
+        take: 1,
+      });
+      if (fallbackSkillWorkers.length > 0) {
+        const fw = fallbackSkillWorkers[0];
+        eligibleAdvance = [
+          {
+            workerProfileId: fw.id,
+            userId: fw.userId,
+            fullName: fw.user.fullName,
+            city: fw.city,
+            ratingAvg: fw.ratingAvg,
+            completedBookingsCount: fw.completedBookingsCount,
+            distanceKm: null,
+            isSenior: true,
+          },
+        ];
+      }
+    }
+
+    if (eligibleAdvance.length === 0 && !isQuoteFirst) {
       throw new AppError(
         409,
         `No verified ${evaluation.service.requiredSkillName} specialist (${allowedLevels.join(' / ')}) is available for that time slot in ${input.city}. Please pick another slot.`,
         'NO_ADVANCE_SLOT_WORKER'
       );
     }
-    advanceTargetWorker = eligibleAdvance[0];
+    advanceTargetWorker = eligibleAdvance[0] || null;
   }
 
   const initialStatus =
-    effectiveMode === BookingMode.FAST
+    effectiveBookingMode === BookingMode.FAST
       ? BookingStatus.SEARCHING
       : BookingStatus.PENDING_WORKER_ACCEPTANCE;
 
@@ -257,10 +338,6 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
     });
   }
 
-  const customerUser = await prisma.user.findUnique({
-    where: { id: customerId },
-    select: { id: true, fullName: true, phone: true },
-  });
   const resolvedContactName =
     input.contactName?.trim() ||
     (typeof input.addressComponents?.contactName === 'string' ? input.addressComponents.contactName.trim() : '') ||
@@ -280,6 +357,12 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
   if (!/^[0-9+\-]{10,15}$/.test(resolvedContactPhone)) {
     throw new AppError(400, 'Valid 10-digit customer phone number is required to place an order.', 'CONTACT_PHONE_REQUIRED');
   }
+
+  const resolvedServiceRequirements = await enrichPetBookingRequirements(
+    customerId,
+    input.serviceRequirements,
+    evaluation.service.categorySlug
+  );
 
   const created = await prisma.$transaction(async (tx) => {
     if (customerUser && !customerUser.phone && resolvedContactPhone) {
@@ -308,11 +391,16 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
         serviceId: evaluation.service.id,
         categoryId: evaluation.service.categoryId,
         requiredSkillId: evaluation.service.requiredSkillId,
-        bookingMode: effectiveMode,
+        bookingMode: effectiveBookingMode,
+        isQuoteFirst,
         serviceTier: evaluation.pricing.serviceTier,
-        preferredPaymentMode: input.preferredPaymentMode || 'ONLINE_DEMO',
+        preferredPaymentMode: input.preferredPaymentMode || 'UPI_DEMO',
         status: initialStatus,
-        ...(isEmergency ? { subStatus: 'emergency_admin_dispatch' } : {}),
+        ...(isEmergency
+          ? { subStatus: 'emergency_admin_dispatch' }
+          : isQuoteFirst
+          ? { subStatus: advanceTargetWorker ? 'quote_requested' : 'quote_requested_unassigned' }
+          : {}),
         paymentStatus: BookingPaymentStatus.UNPAID,
         city: input.city,
         address: input.address,
@@ -322,9 +410,10 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
         latitude,
         longitude,
         problemDescription: input.problemDescription,
-        serviceRequirements: (input.serviceRequirements ?? {}) as Prisma.InputJsonValue,
+        serviceRequirements: resolvedServiceRequirements as Prisma.InputJsonValue,
         workflowState: {
           workflowKey: evaluation.service.workflowKey,
+          isQuoteFirst,
           completedSteps: [],
           ...(isEmergency
             ? {
@@ -338,21 +427,38 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
         scheduledEndAt: scheduledEnd,
         preferredWorkerLevel: input.preferredWorkerLevel ?? null,
         preferredWorkerId: advanceTargetWorker?.workerProfileId ?? input.preferredWorkerId ?? null,
+        ...(isQuoteFirst && advanceTargetWorker
+          ? {
+              assignedWorkerId: advanceTargetWorker.workerProfileId,
+              assignedAt: new Date(),
+              workerContactUnlocked: true,
+              customerContactUnlocked: true,
+            }
+          : {
+              workerContactUnlocked: false,
+              customerContactUnlocked: false,
+            }),
         subscriptionSnapshot: evaluation.snapshot,
         baseAmount: evaluation.pricing.baseAmount,
         requirementsDelta: evaluation.pricing.requirementsDelta,
         discountAmount: evaluation.pricing.discountAmount,
         platformFee: evaluation.pricing.platformFee,
         totalAmount: evaluation.pricing.totalAmount,
-        depositRequired:
-          effectiveMode === BookingMode.ADVANCE ? evaluation.pricing.advanceDepositRequired : 0,
-        workerContactUnlocked: false,
-        customerContactUnlocked: false,
+        depositRequired: isQuoteFirst
+          ? 0
+          : effectiveBookingMode === BookingMode.ADVANCE
+          ? evaluation.pricing.advanceDepositRequired
+          : 0,
       },
       include: {
         service: true,
         category: true,
         requiredSkill: true,
+        assignedWorker: {
+          include: {
+            user: { select: { id: true, fullName: true, phone: true } },
+          },
+        },
       },
     });
 
@@ -438,67 +544,112 @@ export async function createBooking(customerId: string, input: CreateBookingInpu
       return { booking, matchingSessionId: null };
     }
 
-    if (effectiveMode === BookingMode.FAST) {
+    if (effectiveBookingMode === BookingMode.FAST) {
       const session = await createFastMatchingSession(booking.id, tx, input.matchingOverrides);
-      return { booking, matchingSessionId: session.id };
+      return { booking, matchingSession: session, matchingSessionId: session.id };
     }
 
-    // ADVANCE mode: send request to chosen eligible worker (contact stays locked until payment confirmation!)
-    const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
-    const commissionPct = evaluation.pricing.commissionPctDemo;
-    const estEarning = Math.max(
-      1,
-      Math.round((booking.baseAmount + booking.requirementsDelta) * (1 - commissionPct / 100))
-    );
+    // ADVANCE / QUOTE_FIRST mode: send request to chosen eligible worker
+    if (advanceTargetWorker) {
+      const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
+      const commissionPct = evaluation.pricing.commissionPctDemo;
+      const estEarning = Math.max(
+        1,
+        Math.round((booking.baseAmount + booking.requirementsDelta) * (1 - commissionPct / 100))
+      );
 
-    const req = await tx.workerBookingRequest.create({
-      data: {
-        bookingId: booking.id,
-        workerProfileId: advanceTargetWorker!.workerProfileId,
-        bookingMode: BookingMode.ADVANCE,
-        stageNumber: 1,
-        radiusKm: 0,
-        distanceKm: advanceTargetWorker!.distanceKm,
-        estimatedEarning: estEarning,
-        status: WorkerRequestStatus.PENDING,
-        expiresAt,
-      },
-    });
-
-    await enqueueNotificationOutbox(
-      {
-        userId: advanceTargetWorker!.userId,
-        bookingId: booking.id,
-        eventType: 'booking:advance_request',
-        room: `worker:${advanceTargetWorker!.workerProfileId}`,
-        priority: NotificationPriority.HIGH,
-        title: `New Scheduled ADVANCE Request: ${booking.service.name}`,
-        message: `${booking.city} · ${scheduledStart?.toLocaleString('en-IN')} · Est. ₹${estEarning}`,
-        category: booking.category.name,
-        actionUrl: '/worker/schedule',
-        expiresAt,
-        payload: {
-          requestId: req.id,
+      const req = await tx.workerBookingRequest.create({
+        data: {
           bookingId: booking.id,
-          bookingCode: booking.bookingCode,
+          workerProfileId: advanceTargetWorker.workerProfileId,
           bookingMode: BookingMode.ADVANCE,
-          serviceName: booking.service.name,
-          scheduledStartAt: scheduledStart?.toISOString(),
-          scheduledEndAt: scheduledEnd?.toISOString(),
+          stageNumber: 1,
+          radiusKm: 0,
+          distanceKm: advanceTargetWorker.distanceKm,
           estimatedEarning: estEarning,
+          status: WorkerRequestStatus.PENDING,
+          expiresAt,
         },
-        dedupeKey: `advance_req:${booking.id}:${advanceTargetWorker!.workerProfileId}`,
-      },
-      tx
-    );
+      });
+
+      await enqueueNotificationOutbox(
+        {
+          userId: advanceTargetWorker.userId,
+          bookingId: booking.id,
+          eventType: 'booking:advance_request',
+          room: `worker:${advanceTargetWorker.workerProfileId}`,
+          priority: NotificationPriority.HIGH,
+          title: isQuoteFirst
+            ? `New Quote Request: ${booking.service.name}`
+            : `New Scheduled ADVANCE Request: ${booking.service.name}`,
+          message: isQuoteFirst
+            ? `${booking.city} · Call customer (${resolvedContactPhone}) & send itemized quotation + advance %`
+            : `${booking.city} · ${scheduledStart?.toLocaleString('en-IN')} · Est. ₹${estEarning}`,
+          category: booking.category.name,
+          actionUrl:
+            evaluation.service.categorySlug === 'food-kitchen'
+              ? '/worker/food-kitchen'
+              : evaluation.service.categorySlug === 'travel-commute'
+              ? '/worker/travel-commute'
+              : evaluation.service.categorySlug === 'events-hub'
+              ? '/worker/events'
+              : '/worker/schedule',
+          expiresAt,
+          payload: {
+            requestId: req.id,
+            bookingId: booking.id,
+            bookingCode: booking.bookingCode,
+            bookingMode: BookingMode.ADVANCE,
+            isQuoteFirst,
+            categorySlug: evaluation.service.categorySlug,
+            serviceName: booking.service.name,
+            scheduledStartAt: scheduledStart?.toISOString(),
+            scheduledEndAt: scheduledEnd?.toISOString(),
+            estimatedEarning: estEarning,
+          },
+          dedupeKey: `advance_req:${booking.id}:${advanceTargetWorker.workerProfileId}`,
+        },
+        tx
+      );
+    }
+
+    if (isQuoteFirst) {
+      // Also notify manager:ops & admin:ops so Admin/Manager sees every Food/Travel/Event request immediately
+      await emitQuoteFirstStaffAlert(tx, booking, evaluation.service.name, advanceTargetWorker ? 'QUOTE_REQUESTED' : 'UNASSIGNED_QUOTE_REQUEST');
+    }
 
     return { booking, matchingSessionId: null };
   });
 
+  invalidateCustomerSubscriptionCache(customerId);
+  invalidateAnalyticsCache();
+
+  if (options?.asyncDispatch) {
+    if (created.matchingSessionId) {
+      const sid = created.matchingSessionId;
+      setImmediate(() => {
+        dispatchMatchingStage(sid).catch((err) => {
+          console.warn('[BookingCreate] Async stage 1 dispatch error (scheduler will retry):', err instanceof Error ? err.message : err);
+        });
+      });
+    } else {
+      scheduleOutboxFlush();
+    }
+    return {
+      booking: {
+        ...created.booking,
+        matchingSession: (created as { matchingSession?: unknown }).matchingSession ?? null,
+        workerRequests: [],
+        statusHistory: [],
+      },
+      deduplicated: false,
+    };
+  }
+
   if (created.matchingSessionId) {
     await dispatchMatchingStage(created.matchingSessionId);
   } else {
-    await flushNotificationOutbox();
+    scheduleOutboxFlush();
   }
 
   const fullBooking = await prisma.booking.findUnique({
@@ -793,7 +944,7 @@ export async function acceptFastBookingRequest(workerUserId: string, bookingId: 
     return updatedBooking;
   });
 
-  await flushNotificationOutbox();
+  scheduleOutboxFlush();
   if (
     result.assignedWorker &&
     result.assignedWorker.latitude != null &&
@@ -801,7 +952,7 @@ export async function acceptFastBookingRequest(workerUserId: string, bookingId: 
     result.assignedWorker.locationPermissionState !== 'denied' &&
     result.assignedWorker.locationPermissionState !== 'unavailable'
   ) {
-    await broadcastWorkerLocationToActiveBookings(result.assignedWorker.id, {
+    void broadcastWorkerLocationToActiveBookings(result.assignedWorker.id, {
       status: 'LIVE',
       latitude: result.assignedWorker.latitude,
       longitude: result.assignedWorker.longitude,
@@ -845,7 +996,7 @@ export async function respondAdvanceBookingRequest(params: {
     await tx.$queryRaw`SELECT "id" FROM "bookings" WHERE "id" = ${params.bookingId} FOR UPDATE`;
     const booking = await tx.booking.findUnique({
       where: { id: params.bookingId },
-      include: { service: true },
+      include: { service: true, category: true },
     });
     if (!booking) throw new AppError(404, 'Booking not found', 'BOOKING_NOT_FOUND');
     if (booking.bookingMode !== BookingMode.ADVANCE) {
@@ -954,22 +1105,35 @@ export async function respondAdvanceBookingRequest(params: {
       }
     }
 
+    const isQF = isQuoteFirstBookingRecord(booking);
+
     await tx.workerBookingRequest.update({
       where: { id: req.id },
       data: { status: WorkerRequestStatus.ACCEPTED, respondedAt: now },
     });
 
-    // Contact stays locked until customer demo deposit/payment succeeds!
+    // For Quote-First verticals (Food/Travel/Events): unlock phone numbers immediately for coordination
+    // and stay in PENDING_WORKER_ACCEPTANCE until worker sends Quotation v1 and customer approves it!
     const b = await tx.booking.update({
       where: { id: booking.id },
-      data: {
-        assignedWorkerId: worker.id,
-        status: BookingStatus.AWAITING_PAYMENT,
-        assignedAt: now,
-        acceptedAt: now,
-        workerContactUnlocked: false,
-        customerContactUnlocked: false,
-      },
+      data: isQF
+        ? {
+            assignedWorkerId: worker.id,
+            status: BookingStatus.PENDING_WORKER_ACCEPTANCE,
+            subStatus: 'worker_assigned_quoting',
+            assignedAt: now,
+            acceptedAt: now,
+            workerContactUnlocked: true,
+            customerContactUnlocked: true,
+          }
+        : {
+            assignedWorkerId: worker.id,
+            status: BookingStatus.AWAITING_PAYMENT,
+            assignedAt: now,
+            acceptedAt: now,
+            workerContactUnlocked: false,
+            customerContactUnlocked: false,
+          },
       include: { service: true },
     });
 
@@ -977,10 +1141,12 @@ export async function respondAdvanceBookingRequest(params: {
       data: {
         bookingId: booking.id,
         fromStatus: BookingStatus.PENDING_WORKER_ACCEPTANCE,
-        toStatus: BookingStatus.AWAITING_PAYMENT,
+        toStatus: b.status,
         actorId: params.workerUserId,
         actorRole: 'WORKER',
-        note: `Worker accepted ADVANCE slot; awaiting customer demo payment (₹${booking.depositRequired})`,
+        note: isQF
+          ? `Specialist accepted quote request; phones unlocked to coordinate & prepare Quotation v1`
+          : `Worker accepted ADVANCE slot; awaiting customer demo payment (₹${booking.depositRequired})`,
       },
     });
 
@@ -991,13 +1157,19 @@ export async function respondAdvanceBookingRequest(params: {
         eventType: 'booking:status_updated',
         room: `user:${booking.customerId}`,
         priority: NotificationPriority.HIGH,
-        title: 'Worker Accepted! Complete Demo Payment to Confirm',
-        message: `${worker.user.fullName} accepted your ${booking.service.name} booking (${booking.bookingCode}). Complete demo payment (₹${booking.depositRequired}) to confirm & unlock contact details.`,
-        actionUrl: '/customer/bookings',
+        title: isQF
+          ? 'Specialist Accepted — Preparing Quotation!'
+          : 'Worker Accepted! Complete Demo Payment to Confirm',
+        message: isQF
+          ? `${worker.user.fullName} accepted your ${booking.service.name} request (${booking.bookingCode}). Phone numbers are now unlocked so you can talk & receive your itemized quotation.`
+          : `${worker.user.fullName} accepted your ${booking.service.name} booking (${booking.bookingCode}). Complete demo payment (₹${booking.depositRequired}) to confirm & unlock contact details.`,
+        actionUrl: `/customer/live-tracking/${booking.id}`,
         payload: {
           bookingId: booking.id,
           bookingCode: booking.bookingCode,
-          status: BookingStatus.AWAITING_PAYMENT,
+          status: b.status,
+          subStatus: b.subStatus,
+          workerContactUnlocked: isQF,
           depositRequired: booking.depositRequired,
         },
         dedupeKey: `adv_accepted_pay:${booking.id}:${req.id}`,
@@ -1008,7 +1180,7 @@ export async function respondAdvanceBookingRequest(params: {
     return b;
   });
 
-  await flushNotificationOutbox();
+  scheduleOutboxFlush();
   return updated;
 }
 
@@ -1144,7 +1316,7 @@ export async function reassignOrRescheduleAdvanceBooking(params: {
     return updatedBooking;
   });
 
-  await flushNotificationOutbox();
+  scheduleOutboxFlush();
   return result;
 }
 
@@ -1164,6 +1336,7 @@ export async function cancelBooking(params: {
       where: { id: params.bookingId },
       include: {
         service: true,
+        category: true,
         matchingSession: true,
         assignedWorker: true,
         payments: { where: { status: DemoPaymentStatus.SUCCEEDED } },
@@ -1360,13 +1533,34 @@ export async function cancelBooking(params: {
       !booking.otpVerifiedAt &&
       !booking.isEmergency;
 
+    const isQF = isQuoteFirstBookingRecord(booking);
     let cancellationFee = 0;
     let refundAmount = 0;
     let walletPaid = 0;
     let pendingDue = 0;
     let arrivalSubStatus: string | undefined;
+    let refundStatus = 'NONE';
+    let refundPolicyNote = '';
 
-    if (isCustomerArrivalCancel) {
+    if (isQF && paidTotal === 0) {
+      // Quote-First before advance payment: ₹0 free cancellation!
+      cancellationFee = 0;
+      refundAmount = 0;
+      refundStatus = 'NONE';
+      refundPolicyNote = 'Free cancellation before advance payment';
+    } else if (isQF && paidTotal > 0) {
+      // Advance paid on Food/Travel/Events: queue for Manager approval & wallet refund!
+      const fair = computeFairCancellationRefund({
+        actorRole: params.actorRole,
+        paidAmount: paidTotal,
+        scheduledStartAt: booking.scheduledStartAt,
+        now,
+      });
+      cancellationFee = fair.cancellationFee;
+      refundAmount = fair.suggestedRefund;
+      refundStatus = 'PENDING_MANAGER_REVIEW';
+      refundPolicyNote = fair.policyNote;
+    } else if (isCustomerArrivalCancel) {
       const feeTarget = commercialCfg.arrivalCancelFeeInr ?? 199;
       const workerSharePct = commercialCfg.arrivalFeeWorkerSharePct ?? 85;
       const feeRes = await chargeCompulsoryVisitingFee(tx, {
@@ -1381,6 +1575,7 @@ export async function cancelBooking(params: {
       walletPaid = feeRes.walletPaid;
       pendingDue = feeRes.pendingDue;
       refundAmount = Math.max(0, paidTotal - feeTarget);
+      refundStatus = refundAmount > 0 ? 'PENDING_MANAGER_REVIEW' : 'NONE';
       arrivalSubStatus = 'cancelled_arrival_fee';
     } else {
       const withinGrace =
@@ -1394,17 +1589,7 @@ export async function cancelBooking(params: {
           ? Math.round((paidTotal * commercialCfg.cancellationFeePct) / 100)
           : 0;
       refundAmount = Math.max(0, paidTotal - cancellationFee);
-    }
-
-    if (refundAmount > 0 && booking.payments.length > 0) {
-      await tx.demoPayment.updateMany({
-        where: { id: { in: booking.payments.map((p) => p.id) } },
-        data: {
-          status: DemoPaymentStatus.REFUNDED,
-          refundedAt: now,
-          refundAmount,
-        },
-      });
+      refundStatus = refundAmount > 0 ? 'PENDING_MANAGER_REVIEW' : 'NONE';
     }
 
     await tx.bookingCancellation.create({
@@ -1412,12 +1597,35 @@ export async function cancelBooking(params: {
         bookingId: booking.id,
         cancelledById: params.actorId,
         cancelledByRole: params.actorRole,
-        reason: params.reason,
+        reason: refundPolicyNote ? `${params.reason} · ${refundPolicyNote}` : params.reason,
         cancellationFee,
         refundAmount,
-        refundStatus: refundAmount > 0 ? 'DEMO_REFUNDED' : 'NONE',
+        refundStatus,
       },
     });
+
+    if (refundStatus === 'PENDING_MANAGER_REVIEW') {
+      const reviewers = await tx.user.findMany({
+        where: {
+          accountStatus: AccountStatus.ACTIVE,
+          role: { in: [UserRole.MANAGER, UserRole.ADMIN] },
+        },
+        select: { id: true, role: true },
+      });
+      if (reviewers.length > 0) {
+        await tx.notification.createMany({
+          data: reviewers.map((rv) => ({
+            userId: rv.id,
+            bookingId: booking.id,
+            type: 'REFUND_REVIEW_REQUESTED',
+            title: `Refund Approval Needed: ${booking.bookingCode}`,
+            message: `Cancelled booking (${booking.service.name}) had ₹${paidTotal} paid. Suggested wallet refund: ₹${refundAmount}.`,
+            actionUrl: rv.role === UserRole.MANAGER ? '/manager/payouts' : '/admin/bookings',
+            metadata: { bookingId: booking.id, bookingCode: booking.bookingCode, refundAmount, paidTotal },
+          })),
+        });
+      }
+    }
 
     const updated = await tx.booking.update({
       where: { id: booking.id },
@@ -1430,10 +1638,11 @@ export async function cancelBooking(params: {
               totalAmount: cancellationFee,
               paymentStatus: pendingDue === 0 ? BookingPaymentStatus.PAID : BookingPaymentStatus.UNPAID,
             }
+          : refundStatus === 'PENDING_MANAGER_REVIEW'
+          ? { subStatus: 'refund_pending_manager' }
           : {}),
         cancelledAt: now,
         cancellationReason: params.reason,
-        ...(refundAmount > 0 ? { paymentStatus: BookingPaymentStatus.REFUNDED } : {}),
       },
     });
 
@@ -1487,7 +1696,9 @@ export async function cancelBooking(params: {
     };
   });
 
-  await flushNotificationOutbox();
+  invalidateCustomerSubscriptionCache(cancelled.booking.customerId);
+  invalidateCustomerWalletCache(cancelled.booking.customerId);
+  scheduleOutboxFlush();
   return cancelled;
 }
 
@@ -1796,7 +2007,7 @@ export async function adminDispatchEmergencyWorker(params: {
     return savedBooking;
   });
 
-  await flushNotificationOutbox();
+  scheduleOutboxFlush();
 
   if (
     updated.assignedWorker &&
@@ -1805,7 +2016,7 @@ export async function adminDispatchEmergencyWorker(params: {
     updated.assignedWorker.locationPermissionState !== 'denied' &&
     updated.assignedWorker.locationPermissionState !== 'unavailable'
   ) {
-    await broadcastWorkerLocationToActiveBookings(updated.assignedWorker.id, {
+    void broadcastWorkerLocationToActiveBookings(updated.assignedWorker.id, {
       status: 'LIVE',
       latitude: updated.assignedWorker.latitude,
       longitude: updated.assignedWorker.longitude,
@@ -1975,6 +2186,55 @@ export async function getBookingDispatchBundle(bookingId: string) {
     });
 
   return { booking: withEmergencyMeta(booking), workerDiagnostics };
+}
+
+async function emitQuoteFirstStaffAlert(
+  tx: Prisma.TransactionClient,
+  booking: { id: string; bookingCode: string; city: string; categoryId: string },
+  serviceName: string,
+  eventTag: 'QUOTE_REQUESTED' | 'UNASSIGNED_QUOTE_REQUEST'
+) {
+  const staff = await tx.user.findMany({
+    where: {
+      accountStatus: AccountStatus.ACTIVE,
+      OR: [
+        { role: UserRole.ADMIN },
+        {
+          role: UserRole.MANAGER,
+          ...(booking.city
+            ? {
+                OR: [
+                  { city: null },
+                  { city: '' },
+                  { city: { contains: booking.city, mode: 'insensitive' } },
+                ],
+              }
+            : {}),
+        },
+      ],
+    },
+    select: { id: true, role: true },
+  });
+  if (staff.length > 0) {
+    await tx.notification.createMany({
+      data: staff.map((s) => ({
+        userId: s.id,
+        bookingId: booking.id,
+        type: eventTag,
+        title:
+          eventTag === 'UNASSIGNED_QUOTE_REQUEST'
+            ? `Unassigned Quote Request: ${booking.bookingCode}`
+            : `New Quote-First Booking: ${booking.bookingCode}`,
+        message: `${serviceName} in ${booking.city} (${booking.bookingCode}). ${
+          eventTag === 'UNASSIGNED_QUOTE_REQUEST'
+            ? 'Please assign a verified specialist right away.'
+            : 'Phone numbers unlocked for coordination & quotation.'
+        }`,
+        actionUrl: s.role === UserRole.MANAGER ? '/manager/bookings' : '/admin/bookings',
+        metadata: { bookingId: booking.id, bookingCode: booking.bookingCode, eventTag },
+      })),
+    });
+  }
 }
 
 const activityCategoriesCache = new TtlCache<Array<{ id: string; name: string; slug: string }>>(10);

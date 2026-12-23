@@ -31,6 +31,15 @@ import CustomerAddressSelector, {
   formatStructuredAddress,
 } from '../../components/CustomerAddressSelector';
 import LocationMapPicker from '../../components/LocationMapPicker';
+import {
+  clearPendingPetFlow,
+  fetchPetDocuments,
+  fetchPetProfiles,
+  formatBytes,
+  preparePetFileForUpload,
+  readPendingPetFlow,
+  uploadPetDocument,
+} from '../../utils/petApi';
 import { computeTrackedWorkerPosition } from '../../utils/trackingProgress';
 import { getSession, saveSession } from '../../utils/authSession';
 import { AlertBanner, SegmentedTabs, StatusPill } from '../../components/ui';
@@ -54,7 +63,18 @@ const ServiceBookingPage = () => {
   const isEmergencyMode =
     searchParams.get('emergency') === '1' || searchParams.get('expressMode') === 'true';
   const emergencyScenario = searchParams.get('scenario') || '';
-  const initialProblem = searchParams.get('problem') || '';
+  const initialProblem =
+    searchParams.get('problem') || searchParams.get('notes') || '';
+  const initialRequirementsFromUrl = useMemo(() => {
+    const raw = searchParams.get('requirements');
+    if (!raw) return {};
+    try {
+      const parsed = JSON.parse(raw);
+      return parsed && typeof parsed === 'object' ? parsed : {};
+    } catch {
+      return {};
+    }
+  }, [searchParams]);
 
   const [allServices, setAllServices] = useState([]);
   const [walletInfo, setWalletInfo] = useState({ balance: 0, pendingDue: 0 });
@@ -74,7 +94,7 @@ const ServiceBookingPage = () => {
     contactPhone: sessionUser?.phone || '',
   }));
   const [problemDescription, setProblemDescription] = useState(initialProblem);
-  const [requirements, setRequirements] = useState({});
+  const [requirements, setRequirements] = useState(() => initialRequirementsFromUrl);
   const [scheduledLocal, setScheduledLocal] = useState(defaultTomorrowLocalInput);
   const [preferredLevel, setPreferredLevel] = useState('');
   const [idempotencyKey, setIdempotencyKey] = useState(
@@ -90,6 +110,123 @@ const ServiceBookingPage = () => {
   const [actionBusy, setActionBusy] = useState(false);
   const [actionMsg, setActionMsg] = useState('');
 
+  // Pet Services state (loaded only for pet-services bookings)
+  const [pendingPetFlow] = useState(() => {
+    const flow = readPendingPetFlow();
+    if (!flow) return null;
+    const paramType = searchParams.get('type') || '';
+    const paramSvc = searchParams.get('serviceId') || '';
+    if (
+      (paramType && flow.flowType === paramType) ||
+      (paramSvc && flow.serviceId === paramSvc && searchParams.get('category') === 'pet-services')
+    ) {
+      return flow;
+    }
+    return null;
+  });
+  const [petProfiles, setPetProfiles] = useState([]);
+  const [selectedPetId, setSelectedPetId] = useState(() => searchParams.get('petId') || '');
+  const [petDocs, setPetDocs] = useState([]);
+  const [selectedPetDocIds, setSelectedPetDocIds] = useState([]);
+  const [petDocsTouched, setPetDocsTouched] = useState(false);
+  const [uploadingPetDoc, setUploadingPetDoc] = useState(false);
+  const [petDocErr, setPetDocErr] = useState('');
+
+  const isPetCategory =
+    serviceDetail?.category?.slug === 'pet-services' ||
+    searchParams.get('category') === 'pet-services';
+
+  useEffect(() => {
+    if (!isPetCategory) return;
+    let active = true;
+    (async () => {
+      try {
+        const profs = await fetchPetProfiles().catch(() => []);
+        if (!active) return;
+        setPetProfiles(profs);
+        const paramPetId = searchParams.get('petId') || pendingPetFlow?.petProfileId || '';
+        const chosen =
+          (paramPetId && profs.find((p) => p.id === paramPetId)) ||
+          profs[0] ||
+          null;
+        if (chosen) {
+          setSelectedPetId((prev) => prev || chosen.id);
+        }
+        const docs = await fetchPetDocuments(chosen?.id || undefined).catch(() => []);
+        if (!active) return;
+        setPetDocs(docs);
+        if (!petDocsTouched) {
+          if (pendingPetFlow?.documentIds?.length) {
+            setSelectedPetDocIds(pendingPetFlow.documentIds.filter((id) => docs.some((d) => d.id === id)));
+          } else {
+            setSelectedPetDocIds(docs.map((d) => d.id));
+          }
+        }
+      } catch {
+        // non-blocking
+      }
+    })();
+    return () => {
+      active = false;
+    };
+  }, [isPetCategory]);
+
+  useEffect(() => {
+    if (!isPetCategory) return;
+    if (!problemDescription.trim() && pendingPetFlow?.problemSummary) {
+      setProblemDescription(pendingPetFlow.problemSummary);
+    }
+  }, [isPetCategory, pendingPetFlow]);
+
+  const activePetProfile = useMemo(
+    () => petProfiles.find((p) => p.id === selectedPetId) || petProfiles[0] || null,
+    [petProfiles, selectedPetId]
+  );
+
+  const computedRequirementsDelta = useMemo(() => {
+    if (!serviceDetail || !pendingPetFlow || pendingPetFlow.serviceId !== serviceDetail.slug) return 0;
+    const base = serviceTier === 'premium' ? serviceDetail.premiumPrice : serviceDetail.standardPrice;
+    const target = Number(pendingPetFlow.calculatedSubtotal || 0);
+    return target > base ? Math.round(target - base) : 0;
+  }, [serviceDetail, pendingPetFlow, serviceTier]);
+
+  const handleSelectBookingPet = async (petId) => {
+    setSelectedPetId(petId);
+    try {
+      const docs = await fetchPetDocuments(petId || undefined);
+      setPetDocs(docs);
+      setSelectedPetDocIds(docs.map((d) => d.id));
+      setPetDocsTouched(false);
+    } catch {
+      // ignore
+    }
+  };
+
+  const handleInlineBookingDocUpload = async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    setPetDocErr('');
+    setUploadingPetDoc(true);
+    try {
+      const prepared = await preparePetFileForUpload(file);
+      const uploaded = await uploadPetDocument({
+        petProfileId: activePetProfile?.id || null,
+        title: file.name.replace(/\.[^.]+$/, '').slice(0, 60),
+        docType: 'VACCINATION',
+        fileDataUrl: prepared.fileDataUrl,
+        fileName: prepared.fileName,
+      });
+      setPetDocs((prev) => [uploaded, ...prev]);
+      setSelectedPetDocIds((prev) => Array.from(new Set([uploaded.id, ...prev])));
+      setPetDocsTouched(true);
+    } catch (err) {
+      setPetDocErr(err.message || 'Could not upload certificate.');
+    } finally {
+      setUploadingPetDoc(false);
+    }
+  };
+
   useEffect(() => {
     fetchCatalogServices()
       .then((list) => setAllServices(list))
@@ -103,7 +240,17 @@ const ServiceBookingPage = () => {
     setLoading(true);
     setEvalError('');
     try {
-      const detailRes = await fetchCatalogServiceDetail(slug);
+      // Run service details and eligibility evaluation in parallel (eliminates sequential waterfall!)
+      const [detailRes, initialEvalRes] = await Promise.all([
+        fetchCatalogServiceDetail(slug),
+        evaluateBookingEligibility({
+          serviceSlugOrId: slug,
+          serviceTier: tier,
+          requirementsDelta: extraDelta > 0 ? extraDelta : 0,
+          isEmergency: isEmergencyMode,
+        }),
+      ]);
+
       setServiceDetail(detailRes.service);
       const wfFields = detailRes.service?.workflowConfig?.fields || [];
       setRequirements((prev) => {
@@ -116,15 +263,32 @@ const ServiceBookingPage = () => {
         return next;
       });
 
-      const evalRes = await evaluateBookingEligibility({
-        serviceSlugOrId: detailRes.service.slug,
-        serviceTier: tier,
-        requirementsDelta: extraDelta,
-        isEmergency: isEmergencyMode,
-      });
+      const base = tier === 'premium' ? detailRes.service.premiumPrice : detailRes.service.standardPrice;
+      const effectiveDelta =
+        extraDelta > 0
+          ? extraDelta
+          : pendingPetFlow && pendingPetFlow.serviceId === detailRes.service.slug && Number(pendingPetFlow.calculatedSubtotal || 0) > base
+            ? Math.round(Number(pendingPetFlow.calculatedSubtotal) - base)
+            : 0;
+
+      const evalRes =
+        effectiveDelta > 0 && effectiveDelta !== extraDelta
+          ? await evaluateBookingEligibility({
+              serviceSlugOrId: detailRes.service.slug,
+              serviceTier: tier,
+              requirementsDelta: effectiveDelta,
+              isEmergency: isEmergencyMode,
+            })
+          : initialEvalRes;
+
       setEvaluation(evalRes);
       if (isEmergencyMode) {
         setBookingMode('FAST');
+      } else if (
+        detailRes.service?.workflowKey === 'quote_first' ||
+        ['food-kitchen', 'travel-commute', 'events-hub'].includes(detailRes.service?.category?.slug)
+      ) {
+        setBookingMode('ADVANCE');
       } else if (evalRes?.entitlement) {
         if (evalRes.entitlement.allowFast) {
           setBookingMode('FAST');
@@ -272,8 +436,45 @@ const ServiceBookingPage = () => {
         latitude: addressState.latitude,
         longitude: addressState.longitude,
         problemDescription: problemDescription.trim(),
-        serviceRequirements: requirements,
-        requirementsDelta: 0,
+        serviceRequirements: {
+          ...requirements,
+          ...(isPetCategory
+            ? {
+                ...(activePetProfile
+                  ? {
+                      petProfileId: activePetProfile.id,
+                      petName: activePetProfile.name,
+                      petType: activePetProfile.petType,
+                      petBreed: activePetProfile.breed || '',
+                      specialNeeds: activePetProfile.specialNeeds || '',
+                    }
+                  : {
+                      ...(searchParams.get('petName') || pendingPetFlow?.petName
+                        ? { petName: pendingPetFlow?.petName || searchParams.get('petName') }
+                        : {}),
+                      ...(searchParams.get('petType') || pendingPetFlow?.petType
+                        ? { petType: pendingPetFlow?.petType || searchParams.get('petType') }
+                        : {}),
+                      ...(searchParams.get('petBreed') || pendingPetFlow?.petBreed
+                        ? { petBreed: pendingPetFlow?.petBreed || searchParams.get('petBreed') }
+                        : {}),
+                      ...(searchParams.get('specialNeeds')
+                        ? { specialNeeds: searchParams.get('specialNeeds') }
+                        : {}),
+                    }),
+                documentIds: selectedPetDocIds,
+                attachAllPetDocs: false,
+                ...(pendingPetFlow && pendingPetFlow.serviceId === serviceDetail.slug
+                  ? {
+                      petFlowType: pendingPetFlow.flowType,
+                      petFlowLabel: pendingPetFlow.flowLabel,
+                      petFlowDetails: pendingPetFlow.petFlowDetails,
+                    }
+                  : {}),
+              }
+            : {}),
+        },
+        requirementsDelta: computedRequirementsDelta,
         ...(bookingMode === 'ADVANCE'
           ? { scheduledStartAt: new Date(scheduledLocal).toISOString() }
           : {}),
@@ -289,6 +490,7 @@ const ServiceBookingPage = () => {
         });
       }
       setIdempotencyKey(`sc-bk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+      if (isPetCategory) clearPendingPetFlow();
       navigate(`/customer/live-tracking/${res.booking.id}`, { replace: true });
     } catch (err) {
       setSubmitError(err.message || 'Could not create booking. Please review details.');
@@ -349,6 +551,11 @@ const ServiceBookingPage = () => {
   const entitlement = evaluation?.entitlement;
   const pricing = evaluation?.pricing;
   const plan = evaluation?.plan;
+  const isQuoteFirst = Boolean(
+    !isEmergencyMode &&
+      (serviceDetail?.workflowKey === 'quote_first' ||
+        ['food-kitchen', 'travel-commute', 'events-hub'].includes(serviceDetail?.category?.slug))
+  );
 
   if (createdBooking) {
     const showTrackerMap = ['ACCEPTED', 'CONFIRMED', 'EN_ROUTE', 'ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS'].includes(
@@ -670,6 +877,101 @@ const ServiceBookingPage = () => {
               />
             </div>
 
+            {isPetCategory && !isEmergencyMode && (
+              <div style={{ padding: '14px', borderRadius: '14px', background: '#fdf2f8', border: '1px solid #fbcfe8', display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+                  <strong style={{ fontSize: '0.9rem', color: '#831843' }}>
+                    Pet Details & Certificates (Shared with Worker)
+                  </strong>
+                  <Link to="/customer/pet-services" style={{ fontSize: '0.76rem', fontWeight: 700, color: '#be185d', textDecoration: 'none' }}>
+                    Manage Pet Hub →
+                  </Link>
+                </div>
+
+                {pendingPetFlow && pendingPetFlow.serviceId === serviceDetail?.slug && (
+                  <div style={{ background: '#fff', border: '1px solid #f9a8d4', borderRadius: '10px', padding: '8px 10px', fontSize: '0.78rem', color: '#334155' }}>
+                    <strong style={{ color: '#9d174d', display: 'block' }}>{pendingPetFlow.flowLabel}</strong>
+                    {pendingPetFlow.problemSummary}
+                  </div>
+                )}
+
+                {petProfiles.length > 0 ? (
+                  <div>
+                    <label style={{ fontSize: '0.74rem', fontWeight: 700, color: '#475569', display: 'block', marginBottom: '4px' }}>
+                      Select Pet Profile
+                    </label>
+                    <select
+                      className="input-field"
+                      value={activePetProfile?.id || ''}
+                      onChange={(e) => handleSelectBookingPet(e.target.value)}
+                    >
+                      {petProfiles.map((p) => (
+                        <option key={p.id} value={p.id}>
+                          {p.name} — {p.petType}{p.breed ? ` (${p.breed})` : ''}{p.weightKg != null ? `, ${p.weightKg} kg` : ''}
+                        </option>
+                      ))}
+                    </select>
+                    {activePetProfile && (
+                      <div style={{ fontSize: '0.74rem', color: '#64748b', marginTop: '5px', display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+                        {activePetProfile.age && <span><strong>Age:</strong> {activePetProfile.age}</span>}
+                        {activePetProfile.allergies && <span style={{ color: '#9a3412' }}><strong>Allergies:</strong> {activePetProfile.allergies}</span>}
+                        {activePetProfile.temperament && <span><strong>Habits:</strong> {activePetProfile.temperament}</span>}
+                        {activePetProfile.specialNeeds && <span><strong>Special Needs:</strong> {activePetProfile.specialNeeds}</span>}
+                      </div>
+                    )}
+                  </div>
+                ) : (
+                  <div style={{ fontSize: '0.76rem', color: '#64748b', background: '#fff', padding: '8px 10px', borderRadius: '8px', border: '1px dashed #f9a8d4' }}>
+                    No saved pet profile yet. Add your pet details in Pet Hub so groomers/vets know allergies & habits automatically.
+                  </div>
+                )}
+
+                <div>
+                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap', marginBottom: '6px' }}>
+                    <span style={{ fontSize: '0.76rem', fontWeight: 700, color: '#475569' }}>
+                      Attached Certificates ({selectedPetDocIds.length})
+                    </span>
+                    <label style={{ fontSize: '0.74rem', fontWeight: 700, color: '#be185d', cursor: uploadingPetDoc ? 'wait' : 'pointer', textDecoration: 'underline' }}>
+                      {uploadingPetDoc ? 'Uploading...' : '+ Upload Certificate (JPG/PNG/PDF)'}
+                      <input
+                        type="file"
+                        accept="image/jpeg,image/png,image/webp,application/pdf"
+                        disabled={uploadingPetDoc}
+                        onChange={handleInlineBookingDocUpload}
+                        style={{ display: 'none' }}
+                      />
+                    </label>
+                  </div>
+                  {petDocErr && <div style={{ fontSize: '0.74rem', color: '#b91c1c', marginBottom: '4px' }}>{petDocErr}</div>}
+                  {petDocs.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                      {petDocs.map((doc) => {
+                        const checked = selectedPetDocIds.includes(doc.id);
+                        return (
+                          <label key={doc.id} style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.76rem', background: '#fff', padding: '6px 8px', borderRadius: '8px', border: '1px solid #e2e8f0', cursor: 'pointer' }}>
+                            <input
+                              type="checkbox"
+                              checked={checked}
+                              onChange={() => {
+                                setPetDocsTouched(true);
+                                setSelectedPetDocIds((prev) =>
+                                  prev.includes(doc.id) ? prev.filter((id) => id !== doc.id) : [...prev, doc.id]
+                                );
+                              }}
+                            />
+                            <span style={{ flex: 1 }}>
+                              <strong>{doc.title}</strong>
+                              {doc.fileSizeBytes ? ` · ${formatBytes(doc.fileSizeBytes)}` : ''}
+                            </span>
+                          </label>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+            )}
+
             <CustomerAddressSelector
               value={addressState}
               onChange={setAddressState}
@@ -690,6 +992,25 @@ const ServiceBookingPage = () => {
                 title="Direct Admin Control Hub Routing"
                 message="No FAST radius timer or plan restrictions. Admin immediately sees your location and dispatches the closest available worker directly."
               />
+            ) : isQuoteFirst ? (
+              <>
+                <AlertBanner
+                  tone="inf"
+                  title="Quotation-First & Advance Protected (₹0 Now)"
+                  message="Submit your needs for free. Your verified specialist will call you (numbers unlocked immediately), share an itemized quotation + advance %, and start ONLY after you approve & pay advance online. Quotations stay editable until the service finishes."
+                />
+                <div>
+                  <label style={{ fontSize: '0.82rem', fontWeight: 700, display: 'block', marginBottom: '6px' }}>
+                    Preferred Service / Trip / Event Date & Time *
+                  </label>
+                  <input
+                    type="datetime-local"
+                    className="input-field"
+                    value={scheduledLocal}
+                    onChange={(e) => setScheduledLocal(e.target.value)}
+                  />
+                </div>
+              </>
             ) : (
               <>
                 {entitlement?.ultraFastUnlocked && (
@@ -846,6 +1167,12 @@ const ServiceBookingPage = () => {
                   <span>Base ({serviceTier === 'premium' ? 'Premium Pro' : 'Standard'})</span>
                   <strong>₹{pricing.baseAmount}</strong>
                 </div>
+                {pricing.requirementsDelta > 0 && (
+                  <div style={{ display: 'flex', justifyContent: 'space-between' }}>
+                    <span>Package &amp; Add-ons Adjustment</span>
+                    <strong>+₹{pricing.requirementsDelta}</strong>
+                  </div>
+                )}
                 <div style={{ display: 'flex', justifyContent: 'space-between', color: '#1F6A4A' }}>
                   <span>{plan?.name} Plan Discount ({entitlement?.discountPct}%)</span>
                   <strong>-₹{pricing.discountAmount}</strong>
@@ -885,9 +1212,11 @@ const ServiceBookingPage = () => {
                     ? 'Sending Request...'
                     : isEmergencyMode
                       ? 'Confirm & Dispatch Emergency Request'
-                      : bookingMode === 'FAST'
-                        ? 'Confirm & Start Live Matching'
-                        : 'Request Scheduled Worker (ADVANCE)'}
+                      : isQuoteFirst
+                        ? 'Send Needs & Request Quotation (₹0 Now)'
+                        : bookingMode === 'FAST'
+                          ? 'Confirm & Start Live Matching'
+                          : 'Request Scheduled Worker (ADVANCE)'}
               </button>
             </div>
           </div>
