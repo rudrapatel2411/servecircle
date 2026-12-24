@@ -4,20 +4,70 @@ import { useTranslation } from 'react-i18next';
 import {
  HiOutlineSparkles, HiOutlineCalculator, HiOutlineCheckCircle, HiOutlineCurrencyRupee,
  HiOutlineEye, HiOutlineStar, HiOutlineUserGroup,
- HiOutlineMagnifyingGlass, HiOutlineXMark, HiOutlinePhone, HiOutlineDocumentText
+ HiOutlineMagnifyingGlass, HiOutlineXMark, HiOutlinePhone, HiOutlineDocumentText,
+ HiOutlineArrowLeft, HiOutlineArrowRight, HiOutlineShieldCheck
 } from 'react-icons/hi2';
 import { fetchCustomerBookings } from '../../utils/bookingApi';
 import '../Dashboard.css';
 import './CustomerPages.css';
+import './VisualServiceHub.css';
 import PdfViewerModal from '../../components/PdfViewerModal';
 
 const INDIVIDUAL_EVENT_SERVICES = [
- { slug: 'birthday-decor', title: 'Birthday & Theme Decoration', price: 'Starts ₹2,999', desc: 'Balloon arch, backdrop, neon name sign & cake table styling.' },
- { slug: 'dj-setup', title: 'DJ & Sound System Setup', price: 'Starts ₹4,999', desc: 'Active subwoofers, console, cordless mics & dance lighting.' },
- { slug: 'photographer-pro', title: 'Event & Family Photography', price: 'Starts ₹3,999', desc: 'Candid photo + HD video highlight reel coverage.' },
- { slug: 'anchor-emcee', title: 'Event Anchor / Host (Emcee)', price: 'Starts ₹3,499', desc: 'Bilingual stage host for games, sangeet & corporate cues.' },
- { slug: 'catering-service', title: 'Party Catering (Per Plate)', price: 'Starts ₹399/plate', desc: 'Pure Veg / Jain / Non-Veg buffet — editable until event ends.' },
- { slug: 'stage-lighting', title: 'Stage & Party Lighting Setup', price: 'Starts ₹2,999', desc: 'LED par cans, uplights, fairy curtains & pathway glow.' },
+ {
+  slug: 'birthday-decor',
+  title: 'Birthday & Theme Decor',
+  subtitle: 'Balloon arch, backdrop, neon name sign & cake table styling',
+  badge: 'Popular',
+  accent: '#db2777',
+  estLabel: 'From ₹2,999',
+  image: '/images/services/event-birthday.jpg',
+ },
+ {
+  slug: 'dj-setup',
+  title: 'DJ & Sound System',
+  subtitle: 'Active subwoofers, console, cordless mics & dance lights',
+  badge: 'High Energy',
+  accent: '#7c3aed',
+  estLabel: 'From ₹4,999',
+  image: '/images/services/event-dj.jpg',
+ },
+ {
+  slug: 'photographer-pro',
+  title: 'Photo & Video Coverage',
+  subtitle: 'Candid photography + HD highlight reel coverage',
+  badge: 'Candid + HD',
+  accent: '#0284c7',
+  estLabel: 'From ₹3,999',
+  image: '/images/services/event-photography.jpg',
+ },
+ {
+  slug: 'anchor-emcee',
+  title: 'Anchor / Event Host',
+  subtitle: 'Bilingual stage host for games, sangeet & corporate cues',
+  badge: 'Bilingual',
+  accent: '#ea580c',
+  estLabel: 'From ₹3,499',
+  image: '/images/services/event-anchor.jpg',
+ },
+ {
+  slug: 'catering-service',
+  title: 'Party Catering',
+  subtitle: 'Pure Veg, Jain or Non-Veg buffet — editable till event wrap',
+  badge: 'Editable Menu',
+  accent: '#b45309',
+  estLabel: 'From ₹399/plate',
+  image: '/images/services/event-catering.jpg',
+ },
+ {
+  slug: 'stage-lighting',
+  title: 'Stage & Party Lighting',
+  subtitle: 'LED par cans, uplights, fairy curtains & pathway glow',
+  badge: 'Ambient Glow',
+  accent: '#4f46e5',
+  estLabel: 'From ₹2,999',
+  image: '/images/services/event-lighting.jpg',
+ },
 ];
 
 const EventsHub = () => {
@@ -185,9 +235,15 @@ const EventsHub = () => {
 
  const [guestsCount, setGuestsCount] = useState(25);
  
- // PDF Quote state
+ // PDF Quote state & visual hub toggle
  const [pdfModalOpen, setPdfModalOpen] = useState(false);
  const [recentEventOrders, setRecentEventOrders] = useState([]);
+ const [selectedEventSlug, setSelectedEventSlug] = useState(null);
+ const [showPackageBuilder, setShowPackageBuilder] = useState(false);
+ const [quickDate, setQuickDate] = useState('');
+ const [quickVenue, setQuickVenue] = useState('Home / Terrace');
+ const [quickGuests, setQuickGuests] = useState(40);
+ const [quickNote, setQuickNote] = useState('');
 
  useEffect(() => {
  fetchCustomerBookings()
@@ -196,6 +252,40 @@ const EventsHub = () => {
  })
  .catch(() => {});
  }, []);
+
+ useEffect(() => {
+ if (!selectedEventSlug) return undefined;
+ const onKey = (e) => {
+ if (e.key === 'Escape') setSelectedEventSlug(null);
+ };
+ window.addEventListener('keydown', onKey);
+ return () => window.removeEventListener('keydown', onKey);
+ }, [selectedEventSlug]);
+
+ const activeEventMeta = selectedEventSlug
+ ? INDIVIDUAL_EVENT_SERVICES.find((es) => es.slug === selectedEventSlug)
+ : null;
+
+ const handleBookQuickEvent = (e) => {
+ e.preventDefault();
+ if (!activeEventMeta) return;
+ const summary = `${activeEventMeta.title} · Date: ${quickDate || 'TBD'} · Venue: ${quickVenue} · Guests: ${quickGuests}${quickNote.trim() ? ` · Notes: ${quickNote.trim()}` : ''}`;
+ const requirementsObj = {
+ serviceTitle: activeEventMeta.title,
+ eventDate: quickDate || null,
+ venueType: quickVenue,
+ guests: Number(quickGuests) || 40,
+ notes: quickNote.trim(),
+ };
+ const qs = new URLSearchParams({
+ serviceId: activeEventMeta.slug,
+ category: 'events-hub',
+ problem: summary,
+ requirements: JSON.stringify(requirementsObj),
+ });
+ setSelectedEventSlug(null);
+ navigate(`/customer/book?${qs.toString()}`);
+ };
 
  // Custom theme description & budget states
  const [customThemeDesc, setCustomThemeDesc] = useState('');
@@ -400,7 +490,10 @@ const EventsHub = () => {
  const activeVendorDetail = activeVendorKey ? getDynamicVendorDetails(activeVendorKey) : null;
 
  return (
- <div className="page-content" style={{ minHeight: '92vh', paddingBottom: '200px' }}>
+ <div
+ className={showPackageBuilder ? 'page-content' : 'page-content vh-page'}
+ style={showPackageBuilder ? { minHeight: '92vh', paddingBottom: '200px' } : undefined}
+ >
  
  {/* Dynamic responsive layout injected styles */}
  <style>{`
@@ -468,58 +561,108 @@ const EventsHub = () => {
  }
  `}</style>
 
- {/* ===== QUOTE-FIRST TRUST HEADER & INDIVIDUAL EVENT CARDS ===== */}
- <div className="gl gl-static" style={{ padding: '18px 20px', borderRadius: '20px', marginBottom: '16px', borderLeft: '4px solid #6366f1' }}>
- <h1 style={{ margin: '0 0 4px', fontSize: '1.4rem', fontWeight: 900, color: '#0f172a' }}>
- Events Management — Quotation-First &amp; Advance Protected
- </h1>
- <p style={{ margin: 0, fontSize: '0.84rem', color: '#475569' }}>
- Request individual vendor OR full event package (<strong>₹0 right now</strong>). Call your assigned coordinator directly, finalize custom quote &amp; advance %, and edit extra expenses anytime until event ends.
- </p>
- <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', marginTop: '10px', fontSize: '0.74rem', fontWeight: 800 }}>
- <span style={{ padding: '3px 10px', borderRadius: '999px', background: '#eff6ff', color: '#1d4ed8' }}>
- <HiOutlinePhone style={{ verticalAlign: 'middle' }} /> Coordinator ↔ Host Phone Visible
- </span>
- <span style={{ padding: '3px 10px', borderRadius: '999px', background: '#fffbeb', color: '#b45309' }}>
- <HiOutlineDocumentText style={{ verticalAlign: 'middle' }} /> Editable Quote Until Event Wrap
- </span>
+ {!showPackageBuilder ? (
+ <>
+ <div className="vh-topbar">
+ <div>
+ <Link to="/customer/general-services" className="sb gl sm sz-s" style={{ textDecoration: 'none', display: 'inline-flex', marginBottom: '6px' }}>
+ <HiOutlineArrowLeft /> Services
+ </Link>
+ <h1 className="vh-heading">Events Management</h1>
+ <p className="vh-sub">Tap any event photo to view process &amp; request a free quotation.</p>
+ <div className="vh-trust-row">
+ <span className="vh-trust-chip"><HiOutlineShieldCheck color="#059669" /> Verified Vendors</span>
+ <span className="vh-trust-chip"><HiOutlinePhone color="#1d4ed8" /> Direct Host Call</span>
+ <span className="vh-trust-chip"><HiOutlineDocumentText color="#b45309" /> Editable Quote</span>
+ </div>
  </div>
  </div>
 
  {recentEventOrders.length > 0 && (
- <div className="gl gl-static" style={{ padding: '14px 16px', borderRadius: '18px', marginBottom: '16px' }}>
- <strong style={{ fontSize: '0.88rem', display: 'block', marginBottom: '8px' }}>
- Your Recent Event Bookings ({recentEventOrders.length})
- </strong>
- <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(230px, 1fr))', gap: '10px' }}>
+ <div className="vh-orders-strip">
+ <span className="vh-orders-label">My Events:</span>
  {recentEventOrders.map((b) => {
  const hasPendingQ = (b.quotations || []).some((q) => q.status === 'PENDING');
  return (
- <Link key={b.id} to={`/customer/live-tracking/${b.id}`} className="sk" style={{ padding: '10px 12px', borderRadius: '12px', textDecoration: 'none', color: 'inherit', border: hasPendingQ ? '1.5px solid #f59e0b' : '1px solid #e2e8f0' }}>
- <div style={{ fontWeight: 800, fontSize: '0.82rem' }}>{b.service?.name}</div>
- <div style={{ fontSize: '0.72rem', color: '#64748b' }}>{b.bookingCode} · {b.status} · ₹{b.totalAmount}</div>
- {hasPendingQ && <div style={{ fontSize: '0.7rem', fontWeight: 800, color: '#b45309' }}>● Quote waiting approval →</div>}
+ <Link key={b.id} to={`/customer/live-tracking/${b.id}`} className={`vh-order-pill${hasPendingQ ? ' has-quote' : ''}`}>
+ <span>{b.service?.name}</span>
+ <span style={{ opacity: 0.7 }}>· ₹{b.totalAmount}</span>
+ {hasPendingQ && <span>(Quote!)</span>}
  </Link>
  );
  })}
  </div>
- </div>
  )}
 
- <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(195px, 1fr))', gap: '10px', marginBottom: '18px' }}>
+ <div className="vh-grid">
  {INDIVIDUAL_EVENT_SERVICES.map((es) => (
  <button
  key={es.slug}
  type="button"
- onClick={() => navigate(`/customer/book?serviceId=${encodeURIComponent(es.slug)}&category=events-hub&problem=${encodeURIComponent(`${es.title} inquiry — please call to finalize scope, venue & custom quotation.`)}`)}
- className="gl gl-static"
- style={{ textAlign: 'left', padding: '12px 14px', borderRadius: '14px', cursor: 'pointer', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '4px' }}
+ className="vh-card"
+ onClick={() => setSelectedEventSlug(es.slug)}
  >
- <strong style={{ fontSize: '0.84rem', color: '#0f172a' }}>{es.title}</strong>
- <span style={{ fontSize: '0.72rem', color: '#475569', lineHeight: 1.35 }}>{es.desc}</span>
- <span style={{ fontSize: '0.72rem', fontWeight: 800, color: '#4f46e5', marginTop: 'auto' }}>{es.price} · Request Quote →</span>
+ <div className="vh-card-media">
+ <img src={es.image} alt={es.title} loading="lazy" />
+ <span className="vh-card-badge" style={{ color: es.accent }}>{es.badge}</span>
+ </div>
+ <div className="vh-card-body">
+ <h3 className="vh-card-title">{es.title}</h3>
+ <div className="vh-card-footer">
+ <span className="vh-card-price">{es.estLabel}</span>
+ <span className="vh-card-cta" style={{ background: es.accent }}>
+ Book <HiOutlineArrowRight />
+ </span>
+ </div>
+ </div>
  </button>
  ))}
+
+ <button
+ type="button"
+ className="vh-card"
+ onClick={() => {
+ setShowPackageBuilder(true);
+ window.scrollTo({ top: 0, behavior: 'smooth' });
+ }}
+ >
+ <div
+ className="vh-card-media"
+ style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gridTemplateRows: '1fr 1fr', gap: '2px', background: '#0f172a' }}
+ >
+ <img src="/images/services/event-birthday.jpg" alt="Theme Decor" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+ <img src="/images/services/event-catering.jpg" alt="Catering" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+ <img src="/images/services/event-dj.jpg" alt="DJ Setup" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+ <img src="/images/services/event-lighting.jpg" alt="Stage Lighting" loading="lazy" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+ <span className="vh-card-badge" style={{ color: '#4f46e5' }}>All-in-One</span>
+ </div>
+ <div className="vh-card-body">
+ <h3 className="vh-card-title">Full Event Package</h3>
+ <div className="vh-card-footer">
+ <span className="vh-card-price">Custom Estimate</span>
+ <span className="vh-card-cta" style={{ background: 'linear-gradient(135deg, #4f46e5 0%, #7c3aed 100%)' }}>
+ Build <HiOutlineArrowRight />
+ </span>
+ </div>
+ </div>
+ </button>
+ </div>
+ </>
+ ) : (
+ <>
+ <div className="vh-topbar" style={{ marginBottom: '14px' }}>
+ <div>
+ <button
+ type="button"
+ className="sb gl sm sz-s"
+ onClick={() => setShowPackageBuilder(false)}
+ style={{ display: 'inline-flex', marginBottom: '6px', cursor: 'pointer' }}
+ >
+ <HiOutlineArrowLeft /> Back to Event Services
+ </button>
+ <h1 className="vh-heading">Full Event Package Builder</h1>
+ <p className="vh-sub">Pick a theme, customize vendors, download PDF quote &amp; book with ₹0 upfront.</p>
+ </div>
  </div>
 
  {/* ===== SEARCH BAR ===== */}
@@ -1501,6 +1644,112 @@ const EventsHub = () => {
  </button>
  </div>
  </div>
+ </div>
+ )}
+ 
+ </>
+ )}
+
+ {/* Quick Event Service Details & Process Modal (opens ONLY on card click) */}
+ {activeEventMeta && (
+ <div className="vh-backdrop" onClick={(e) => e.target === e.currentTarget && setSelectedEventSlug(null)}>
+ <form className="vh-modal" onSubmit={handleBookQuickEvent}>
+ <div className="vh-modal-hero">
+ <img src={activeEventMeta.image} alt={activeEventMeta.title} />
+ <button type="button" className="vh-modal-close" onClick={() => setSelectedEventSlug(null)} aria-label="Close">
+ <HiOutlineXMark size={20} />
+ </button>
+ <div className="vh-modal-hero-overlay">
+ <span style={{ fontSize: '0.72rem', fontWeight: 800, opacity: 0.9, letterSpacing: '0.04em', textTransform: 'uppercase' }}>
+ {activeEventMeta.badge} · {activeEventMeta.estLabel}
+ </span>
+ <h2 style={{ margin: '3px 0 2px', fontSize: '1.35rem', fontWeight: 900 }}>{activeEventMeta.title}</h2>
+ <p style={{ margin: 0, fontSize: '0.82rem', opacity: 0.92 }}>{activeEventMeta.subtitle}</p>
+ </div>
+ </div>
+
+ <div className="vh-modal-scroll">
+ <div className="vh-steps">
+ <div className="vh-step"><strong>1. Event Brief</strong><span>Share date &amp; guests</span></div>
+ <div className="vh-step"><strong>2. Call Host</strong><span>Number unlocks instant</span></div>
+ <div className="vh-step"><strong>3. Quote &amp; Advance</strong><span>Starts after advance</span></div>
+ <div className="vh-step"><strong>4. Edit Till Wrap</strong><span>Adjust extras anytime</span></div>
+ </div>
+
+ <div className="vh-form-grid">
+ <div>
+ <label style={{ fontSize: '0.75rem', fontWeight: 800, color: '#334155', display: 'block', marginBottom: '5px' }}>
+ Event Date
+ </label>
+ <input
+ type="date"
+ className="input-field"
+ value={quickDate}
+ onChange={(e) => setQuickDate(e.target.value)}
+ style={{ width: '100%', padding: '10px 12px', fontSize: '0.86rem', marginBottom: 0 }}
+ />
+ </div>
+ <div>
+ <label style={{ fontSize: '0.75rem', fontWeight: 800, color: '#334155', display: 'block', marginBottom: '5px' }}>
+ Venue Type
+ </label>
+ <select
+ className="input-field"
+ value={quickVenue}
+ onChange={(e) => setQuickVenue(e.target.value)}
+ style={{ width: '100%', padding: '10px 12px', fontSize: '0.86rem', marginBottom: 0 }}
+ >
+ <option value="Home / Terrace">Home / Terrace</option>
+ <option value="Society Clubhouse">Society Clubhouse</option>
+ <option value="Banquet / Indoor Hall">Banquet / Indoor Hall</option>
+ <option value="Open Lawn / Farm">Open Lawn / Farm</option>
+ </select>
+ </div>
+ <div>
+ <label style={{ fontSize: '0.75rem', fontWeight: 800, color: '#334155', display: 'block', marginBottom: '5px' }}>
+ Expected Guests
+ </label>
+ <input
+ type="number"
+ min="5"
+ max="2000"
+ className="input-field"
+ value={quickGuests}
+ onChange={(e) => setQuickGuests(e.target.value)}
+ style={{ width: '100%', padding: '10px 12px', fontSize: '0.86rem', marginBottom: 0 }}
+ />
+ </div>
+ </div>
+
+ <div>
+ <label style={{ fontSize: '0.75rem', fontWeight: 800, color: '#334155', display: 'block', marginBottom: '5px' }}>
+ Theme / Special Requirements (Optional)
+ </label>
+ <textarea
+ className="input-field"
+ placeholder="e.g., Pastel balloon theme, Jain starters, Bollywood DJ playlist, evening slot..."
+ value={quickNote}
+ onChange={(e) => setQuickNote(e.target.value)}
+ rows={3}
+ style={{ width: '100%', padding: '10px 12px', fontSize: '0.86rem', resize: 'vertical', marginBottom: 0 }}
+ />
+ </div>
+ </div>
+
+ <div className="vh-modal-footer">
+ <div style={{ fontSize: '0.78rem', color: '#475569' }}>
+ <strong style={{ color: '#0f172a', display: 'block' }}>₹0 to pay now</strong>
+ Advance payable only after approving quote
+ </div>
+ <button
+ type="submit"
+ className="btn btn-primary"
+ style={{ padding: '11px 20px', fontSize: '0.86rem', fontWeight: 800, background: activeEventMeta.accent, border: 'none', display: 'inline-flex', alignItems: 'center', gap: '6px' }}
+ >
+ Request Free Quote <HiOutlineArrowRight />
+ </button>
+ </div>
+ </form>
  </div>
  )}
  

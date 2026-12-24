@@ -1444,3 +1444,14 @@
     - **Manager Withdrawals**: Reject (`₹200`) restored `₹1,572`; Approve (`₹150`, UTR `MGRUTR20261223`) settled cleanly to `₹1,422`.
     - **Admin & Manager Revenue Analytics Parity**: exact SQL reconciliation (`totalGrossRevenue: ₹5,716`, `bookingGmv: ₹4,207`, `platformCommission: ₹1,042`, `customerPlatformFees: ₹163`, `adRevenue: ₹1,509`, `b2bPendingRevenue: ₹1,009`, `netPlatformRevenue: ₹2,714`, `workerNetPayouts: ₹3,149`, 6 monthly points, 6 top services).
   - All synthetic verification records cleaned up cleanly. Note: `client` build via `npm --prefix 'd:\...'` hit a Vite lowercase-drive Windows `html-inline-proxy` bug; running `npx vite build` from `D:\PROJECTS\contribution projects\servecircle\client` built cleanly.
+
+## Visual Card-Grid Overhaul — Food & Kitchen, Travel & Commute, Events Hub
+- Added 15 local JPEG service images in `client/public/images/services/` (zero external image dependency for offline/college demos):
+  - **Food & Kitchen (5 AI-generated Indian photos):** `food-home-chef.jpg`, `food-catering.jpg`, `food-tiffin.jpg`, `food-cake.jpg`, `food-diet-plan.jpg`.
+  - **Travel & Commute (4):** `travel-airport.jpg`, `travel-outstation.jpg`, `travel-weekend.jpg`, `travel-luxury.jpg`.
+  - **Events Hub (6):** `event-birthday.jpg` (AI-generated Indian decor), `event-catering.jpg`, `event-dj.jpg`, `event-photography.jpg`, `event-lighting.jpg`, `event-anchor.jpg`.
+- Updated `client/src/utils/serviceImages.js` to map all 15 slugs to `/images/services/*.jpg`.
+- Created shared `client/src/pages/customer/VisualServiceHub.css` for crisp image-first responsive card grids (2 cols on phone, auto-fill `290px` on desktop) and click-to-open centered modal / mobile bottom-sheet with hero photo, 4-step process strip, tailored inputs, and `₹0 now` sticky footer.
+- Rebuilt `FoodKitchenHub.jsx` (5 photo cards), `TravelCommuteHub.jsx` (4 photo cards + bottom SOS shield modal intact), and `EventsHub.jsx` (6 photo cards + 7th `Full Event Package` 2×2 photo collage card that toggles the full existing Theme/Vendor Builder, PDF Quote, and WhatsApp share with a `← Back to Event Services` button).
+- **Verification:** `Referenced images: 15`, `Missing or tiny: 0`, `npx vite build` (from `D:\PROJECTS\contribution projects\servecircle\client`) transformed `1002` modules and exited `0` in `10.19s` with `Dist copied images: 15`. Visual browser click-through was not re-run in this turn.
+
