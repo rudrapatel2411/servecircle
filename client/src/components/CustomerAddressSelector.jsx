@@ -134,6 +134,7 @@ export default function CustomerAddressSelector({
   };
 
   const handleUseCurrentLocation = async ({ forcePrompt = false } = {}) => {
+    const gpsSeq = ++pinSeqRef.current;
     setLocError('');
     setConfirmError('');
     setAccuracyWarning('');
@@ -145,15 +146,37 @@ export default function CustomerAddressSelector({
       const { latitude: lat, longitude: lng, accuracyMeters: acc, isCoarse } =
         await runner({
           onStatus: setLocStatus,
-          onRefined: (better) => {
+          onRefined: async (better) => {
             const latest = valueRef.current;
-            if (!latest?.confirmed && latest?.source === 'GPS') {
+            if (pinSeqRef.current !== gpsSeq || latest?.confirmed || latest?.source !== 'GPS') return;
+            onChange({
+              ...latest,
+              latitude: better.latitude,
+              longitude: better.longitude,
+              accuracyM: better.accuracyMeters,
+            });
+            if (!better.isCoarse) setAccuracyWarning('');
+            try {
+              const betterAddr = await reverseGeocodeLocation(better.latitude, better.longitude);
+              const cur = valueRef.current;
+              if (pinSeqRef.current !== gpsSeq || cur?.confirmed || cur?.source !== 'GPS') return;
               onChange({
-                ...latest,
+                ...cur,
+                houseNumber: betterAddr.houseNumber || cur.houseNumber || '',
+                streetArea: betterAddr.streetArea || cur.streetArea || '',
+                city: betterAddr.city || cur.city || '',
+                state: betterAddr.state || cur.state || '',
+                pinCode: betterAddr.pinCode || cur.pinCode || '',
+                landmark: cur.landmark || betterAddr.landmark || '',
                 latitude: better.latitude,
                 longitude: better.longitude,
                 accuracyM: better.accuracyMeters,
+                source: 'GPS',
+                confirmed: false,
               });
+              setLocStatus('High-accuracy GPS locked! Review fields or drag pin, then click "Confirm Service Address".');
+            } catch {
+              // Keep refined coordinates even if reverse-geocode fails
             }
           },
         });

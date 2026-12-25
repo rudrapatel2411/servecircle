@@ -64,8 +64,8 @@ export default function WorkerDutySwitch({
     return () => window.removeEventListener('servecircle:duty-changed', handleSync);
   }, [status, onStatusChange, canToggleDuty]);
 
-  const handleToggle = async (targetStatus) => {
-    if (loading || status === targetStatus) return;
+  const handleToggle = async (targetStatus, { forceFresh = false } = {}) => {
+    if (loading || (status === targetStatus && !forceFresh)) return;
     setError('');
     setLocationNote('');
 
@@ -83,24 +83,26 @@ export default function WorkerDutySwitch({
     let coords = {};
     if (targetStatus === 'online') {
       const freshMeta =
+        !forceFresh &&
         gpsMeta.permission === 'granted' &&
         gpsMeta.lat != null &&
         gpsMeta.lng != null &&
         gpsMeta.updatedAt &&
-        Date.now() - new Date(gpsMeta.updatedAt).getTime() < 45_000 &&
-        (gpsMeta.accuracyM == null || gpsMeta.accuracyM <= 5000);
+        Date.now() - new Date(gpsMeta.updatedAt).getTime() < 20_000 &&
+        gpsMeta.accuracyM != null &&
+        gpsMeta.accuracyM <= 300;
 
       if (freshMeta) {
         coords = {
           latitude: gpsMeta.lat,
           longitude: gpsMeta.lng,
-          accuracyMeters: gpsMeta.accuracyM ?? 0,
+          accuracyMeters: gpsMeta.accuracyM,
           locationPermissionState: 'granted',
         };
       } else {
         try {
           const loc =
-            gpsMeta.permission === 'prompt' || gpsMeta.permission === 'denied'
+            forceFresh || gpsMeta.permission === 'prompt' || gpsMeta.permission === 'denied'
               ? await requestBrowserGpsPermission({ onStatus: setLocationNote })
               : await getQuickBrowserLocation({ onStatus: setLocationNote });
           coords = {
@@ -277,7 +279,7 @@ export default function WorkerDutySwitch({
           message={error}
           style={{ marginTop: '12px' }}
           action={
-            <GlassButton size="s" onClick={() => handleToggle('online')}>
+            <GlassButton size="s" onClick={() => handleToggle('online', { forceFresh: true })}>
               {gpsMeta.permission === 'prompt' ? 'Allow Browser GPS' : 'Retry GPS'}
             </GlassButton>
           }
@@ -292,7 +294,7 @@ export default function WorkerDutySwitch({
           message="Your current browser GPS accuracy is too coarse for instant FAST requests. Enable high-accuracy GPS on mobile or move to an open area to receive FAST alerts."
           style={{ marginTop: '12px' }}
           action={
-            <GlassButton size="s" onClick={() => handleToggle('online')}>
+            <GlassButton size="s" onClick={() => handleToggle('online', { forceFresh: true })}>
               Recheck GPS
             </GlassButton>
           }

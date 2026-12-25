@@ -626,7 +626,8 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
           let loc;
           try {
             loc = await getQuickBrowserLocation();
-          } catch {
+          } catch (firstErr) {
+            if (firstErr?.permState === 'denied') throw firstErr;
             loc = await requestBrowserGpsPermission();
           }
           coords = {

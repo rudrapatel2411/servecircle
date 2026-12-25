@@ -19,31 +19,102 @@ export function recordKnownBrowserLocation(loc) {
   }
 }
 
-export function getCachedBrowserLocation(maxAgeMs = 45_000) {
+export function getCachedBrowserLocation(maxAgeMs = 20_000) {
   if (!lastKnownBrowserLocation) return null;
   if (Date.now() - lastKnownBrowserLocation.capturedAt > maxAgeMs) return null;
   return lastKnownBrowserLocation;
 }
 
+function getPos(options) {
+  return new Promise((resolve, reject) => {
+    navigator.geolocation.getCurrentPosition(resolve, reject, options);
+  });
+}
+
+function formatGeoPosition(pos) {
+  const latitude = Number(pos.coords.latitude.toFixed(6));
+  const longitude = Number(pos.coords.longitude.toFixed(6));
+  const accuracyMeters = Math.round(pos.coords.accuracy || 0);
+  const res = {
+    latitude,
+    longitude,
+    accuracyMeters,
+    isCoarse: accuracyMeters > 500,
+    isIpApprox: false,
+  };
+  recordKnownBrowserLocation(res);
+  return res;
+}
+
 /**
- * Fast location lookup for worker duty toggles:
- * 1) Reuses recent in-memory GPS fix (< 45s) immediately (0ms)
- * 2) Allows cached browser/OS fix (maximumAge: 45s, timeout: 2.5s)
- * 3) Fast network fallback (timeout: 3s) without blocking 27s on high-accuracy timeouts
+ * Watches high-accuracy GPS briefly to pick the tightest accuracy reading
+ * (stops immediately once accuracy <= targetAccuracyM, or returns best sample on timeout).
  */
-export async function getQuickBrowserLocation({
-  onStatus,
-  maxCacheAgeMs = 45_000,
-  timeoutMs = 2500,
-} = {}) {
-  const memHit = getCachedBrowserLocation(maxCacheAgeMs);
-  if (memHit && memHit.accuracyMeters <= 5000) {
-    return memHit;
+function watchBestHighAccuracy(initialPos, { maxWaitMs = 2800, targetAccuracyM = 65 } = {}) {
+  if (typeof navigator === 'undefined' || !navigator.geolocation?.watchPosition) {
+    return Promise.resolve(initialPos);
   }
 
+  return new Promise((resolve) => {
+    let best = initialPos;
+    let settled = false;
+    let watchId = null;
+
+    const finish = () => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (watchId !== null) {
+        try {
+          navigator.geolocation.clearWatch(watchId);
+        } catch {
+          // ignore
+        }
+      }
+      resolve(best);
+    };
+
+    const timer = setTimeout(finish, maxWaitMs);
+
+    watchId = navigator.geolocation.watchPosition(
+      (p) => {
+        const curAcc = p?.coords?.accuracy ?? 99999;
+        const bestAcc = best?.coords?.accuracy ?? 99999;
+        if (!best || curAcc < bestAcc) {
+          best = p;
+        }
+        if (curAcc <= targetAccuracyM) {
+          finish();
+        }
+      },
+      (err) => {
+        if (err?.code === 1) {
+          finish();
+        }
+      },
+      { enableHighAccuracy: true, maximumAge: 0, timeout: maxWaitMs }
+    );
+  });
+}
+
+/**
+ * Core high-accuracy geolocation acquisition:
+ * 1) Always attempts fresh high-accuracy GPS first (never races coarse network fixes at 1.8s)
+ * 2) If initial lock accuracy > 100m, runs a short watchPosition window for tighter satellite lock
+ * 3) Only falls back to standard Wi-Fi/network positioning if high-accuracy times out or is unavailable
+ */
+async function acquireAccuratePosition({
+  timeoutHighMs = 9500,
+  refineWindowMs = 2800,
+  maxCacheAgeHighMs = 0,
+  fallbackTimeoutMs = 8000,
+  fallbackMaxAgeMs = 30_000,
+  onStatus,
+  onRefined,
+} = {}) {
   if (typeof window !== 'undefined' && window.isSecureContext === false) {
     const err = new Error(
-      'Browser blocked live GPS because this page is not a secure origin (HTTPS / localhost). Open http://localhost:5173.'
+      'Browser blocked live GPS because this page is not a secure origin (HTTPS / localhost). Open http://localhost:5173 or the HTTPS URL.'
     );
     err.permState = 'unavailable';
     throw err;
@@ -55,12 +126,14 @@ export async function getQuickBrowserLocation({
     throw err;
   }
 
+  let permStateSnapshot = null;
   if (navigator.permissions?.query) {
     try {
       const perm = await navigator.permissions.query({ name: 'geolocation' });
+      permStateSnapshot = perm.state;
       if (perm.state === 'denied') {
         const err = new Error(
-          'Browser location permission is blocked. Click the lock/site-info icon next to the URL, allow Location, and retry.'
+          'Browser location permission is blocked. Click the Lock / Tune icon next to the URL bar, allow Location, and tap Retry GPS.'
         );
         err.permState = 'denied';
         err.geoCode = 1;
@@ -71,55 +144,124 @@ export async function getQuickBrowserLocation({
     }
   }
 
-  const getPos = (options) =>
-    new Promise((resolve, reject) => {
-      navigator.geolocation.getCurrentPosition(resolve, reject, options);
+  let pos = null;
+  let usedNetworkFallback = false;
+
+  try {
+    onStatus?.('Detecting accurate GPS location...');
+    pos = await getPos({
+      enableHighAccuracy: true,
+      timeout: timeoutHighMs,
+      maximumAge: maxCacheAgeHighMs,
     });
 
-  let pos;
-  try {
-    onStatus?.('Checking live GPS...');
-    pos = await getPos({ enableHighAccuracy: true, timeout: timeoutMs, maximumAge: maxCacheAgeMs });
+    // If initial GPS fix is coarser than 100m, watch briefly for an exact doorstep lock
+    if ((pos?.coords?.accuracy || 0) > 100 && refineWindowMs > 0) {
+      onStatus?.('Refining GPS accuracy...');
+      pos = await watchBestHighAccuracy(pos, { maxWaitMs: refineWindowMs, targetAccuracyM: 65 });
+    }
   } catch (firstErr) {
     if (firstErr?.code === 1) {
-      const err = new Error('Location permission denied in browser. Allow Location for this site and click Retry.');
+      const err = new Error(
+        permStateSnapshot === 'granted'
+          ? 'Site Location is ON, but OS/browser blocked GPS. Enable Windows/Phone Location Services or allow Location in site settings and tap Retry GPS.'
+          : 'Location permission denied. Tap Retry GPS and click Allow when your browser asks for location access.'
+      );
       err.permState = 'denied';
       err.geoCode = 1;
       throw err;
     }
+
     onStatus?.('Locking Wi-Fi / network location...');
+    usedNetworkFallback = true;
     try {
-      pos = await getPos({ enableHighAccuracy: false, timeout: 3000, maximumAge: 120_000 });
+      pos = await getPos({
+        enableHighAccuracy: false,
+        timeout: fallbackTimeoutMs,
+        maximumAge: fallbackMaxAgeMs,
+      });
     } catch (secondErr) {
       const code = secondErr?.code ?? firstErr?.code;
       if (code === 1) {
-        const err = new Error('Location permission denied in browser. Allow Location for this site and click Retry.');
+        const err = new Error(
+          'Location permission denied in browser. Allow Location for this site and click Retry GPS.'
+        );
         err.permState = 'denied';
         err.geoCode = 1;
         throw err;
       }
       if (code === 2) {
-        const err = new Error('Device location is unavailable. Turn ON device Location/GPS and retry.');
+        const err = new Error(
+          'Device GPS is unavailable right now. Turn ON device Location/GPS, tap Retry GPS, or drop your pin on the map.'
+        );
         err.permState = 'unavailable';
         err.geoCode = 2;
         throw err;
       }
-      const err = new Error('Location request timed out. Turn ON device Location/GPS and retry.');
+      const err = new Error(
+        'GPS request timed out. Turn ON device Location and tap Retry GPS, or search your area below.'
+      );
       err.permState = 'unavailable';
       err.geoCode = 3;
       throw err;
     }
   }
 
-  const result = {
-    latitude: Number(pos.coords.latitude.toFixed(6)),
-    longitude: Number(pos.coords.longitude.toFixed(6)),
-    accuracyMeters: Math.round(pos.coords.accuracy || 0),
-    isCoarse: Math.round(pos.coords.accuracy || 0) > 500,
-    isIpApprox: false,
-  };
-  recordKnownBrowserLocation(result);
+  const result = formatGeoPosition(pos);
+
+  // If network fallback ran because GPS was slow, silently watch up to 8s to refine if GPS locks later
+  if (usedNetworkFallback && typeof onRefined === 'function' && navigator.geolocation?.watchPosition) {
+    let done = false;
+    const bgWatch = navigator.geolocation.watchPosition(
+      (betterPos) => {
+        if (done) return;
+        const acc = Math.round(betterPos?.coords?.accuracy || 99999);
+        if (acc + 25 < result.accuracyMeters) {
+          done = true;
+          clearTimeout(bgTimer);
+          navigator.geolocation.clearWatch(bgWatch);
+          onRefined(formatGeoPosition(betterPos));
+        }
+      },
+      () => {},
+      { enableHighAccuracy: true, maximumAge: 0, timeout: 8000 }
+    );
+    const bgTimer = setTimeout(() => {
+      if (done) return;
+      done = true;
+      navigator.geolocation.clearWatch(bgWatch);
+    }, 8000);
+  }
+
   return result;
+}
+
+/**
+ * Accurate location lookup for worker duty toggles & job check-ins:
+ * - Only reuses in-memory cache if recent (< 20s) AND reasonably accurate (<= 300m)
+ * - Always prefers real high-accuracy GPS (6.5s timeout + 1.8s refine) before Wi-Fi fallback
+ */
+export async function getQuickBrowserLocation({
+  onStatus,
+  maxCacheAgeMs = 20_000,
+  timeoutMs = 6500,
+  skipCache = false,
+} = {}) {
+  if (!skipCache) {
+    const memHit = getCachedBrowserLocation(maxCacheAgeMs);
+    if (memHit && memHit.accuracyMeters <= 300) {
+      return memHit;
+    }
+  }
+
+  return acquireAccuratePosition({
+    timeoutHighMs: timeoutMs,
+    refineWindowMs: 1800,
+    maxCacheAgeHighMs: skipCache ? 0 : 5000,
+    fallbackTimeoutMs: 7000,
+    fallbackMaxAgeMs: 30_000,
+    onStatus,
+  });
 }
 
 /**
@@ -138,8 +280,8 @@ export async function getBrowserGpsPermissionState() {
 }
 
 /**
- * Explicitly triggers the browser geolocation prompt (when state is 'prompt') or retries GPS after
- * the user grants permission. If the browser blocked location ('denied'), throws a clear guide.
+ * Explicitly triggers the browser geolocation prompt (when state is 'prompt') or forces a fresh
+ * accurate GPS lock after permission is granted.
  */
 export async function requestBrowserGpsPermission({ onStatus, onRefined } = {}) {
   const perm = await getBrowserGpsPermissionState();
@@ -163,143 +305,29 @@ export async function requestBrowserGpsPermission({ onStatus, onRefined } = {}) 
     err.geoCode = 1;
     throw err;
   }
-  // State is 'prompt' or 'granted' -> calling getSmartBrowserLocation inside click handler triggers browser popup!
   return getSmartBrowserLocation({ onStatus, onRefined, skipCache: true });
 }
 
 /**
- * Requests real browser/OS geolocation quickly using a parallel fast+accurate race
- * (cuts worst-case timeout from 27.5s down to <= 5.5s, and typical resolution to < 2s):
- * 1) Reuses fresh accurate in-memory fix (< 20s & <= 150m) unless skipCache=true
- * 2) Concurrently races high-accuracy GPS vs fast Wi-Fi/network fix
- * 3) If fast network fix wins first, silently upgrades accuracy via onRefined when GPS locks
+ * Requests accurate browser/OS GPS geolocation:
+ * - Only reuses ultra-fresh tight cache (< 15s & <= 80m) unless skipCache=true
+ * - Prioritizes fresh high-accuracy GPS (maximumAge: 0, 9.5s) + brief 2.8s accuracy lock
  */
 export async function getSmartBrowserLocation({ onStatus, onRefined, skipCache = false } = {}) {
-  if (typeof window !== 'undefined' && window.isSecureContext === false) {
-    const err = new Error(
-      'Browser blocked live GPS because this page is not a secure origin (HTTPS / localhost). Open http://localhost:5173 (not LAN HTTP).'
-    );
-    err.permState = 'unavailable';
-    throw err;
-  }
-
-  if (typeof navigator === 'undefined' || !navigator.geolocation) {
-    const err = new Error('Geolocation is not supported in this browser.');
-    err.permState = 'unavailable';
-    throw err;
-  }
-
   if (!skipCache) {
-    const memHit = getCachedBrowserLocation(20_000);
-    if (memHit && memHit.accuracyMeters <= 150) {
+    const memHit = getCachedBrowserLocation(15_000);
+    if (memHit && memHit.accuracyMeters <= 80) {
       return memHit;
     }
   }
 
-  let permStateSnapshot = null;
-  if (navigator.permissions?.query) {
-    try {
-      const perm = await navigator.permissions.query({ name: 'geolocation' });
-      permStateSnapshot = perm.state;
-      if (perm.state === 'denied') {
-        const err = new Error(
-          'Browser location permission is blocked. Click the Lock / Tune icon next to the URL bar, set Location to Allow, and tap Retry GPS.'
-        );
-        err.permState = 'denied';
-        err.geoCode = 1;
-        throw err;
-      }
-    } catch (e) {
-      if (e?.permState === 'denied') throw e;
-    }
-  }
-
-  const getPos = (options) =>
-    new Promise((resolve, reject) => {
-      navigator.geolocation.getCurrentPosition(resolve, reject, options);
-    });
-
-  const formatPos = (p) => {
-    const latitude = Number(p.coords.latitude.toFixed(6));
-    const longitude = Number(p.coords.longitude.toFixed(6));
-    const accuracyMeters = Math.round(p.coords.accuracy || 0);
-    const res = {
-      latitude,
-      longitude,
-      accuracyMeters,
-      isCoarse: accuracyMeters > 500,
-      isIpApprox: false,
-    };
-    recordKnownBrowserLocation(res);
-    return res;
-  };
-
-  onStatus?.('Detecting live GPS location...');
-
-  // Run high-accuracy GPS and fast Wi-Fi/network fix concurrently
-  const highAccPromise = getPos({ enableHighAccuracy: true, timeout: 5500, maximumAge: 10_000 })
-    .then((p) => ({ ok: true, pos: p }))
-    .catch((e) => ({ ok: false, err: e }));
-
-  const fastNetPromise = getPos({ enableHighAccuracy: false, timeout: 3000, maximumAge: 60_000 })
-    .then((p) => ({ ok: true, pos: p }))
-    .catch((e) => ({ ok: false, err: e }));
-
-  // Give high-accuracy GPS a brief 1.8s window to win outright; otherwise accept whichever resolves first
-  const fastResult = await Promise.race([
-    highAccPromise.then((r) => (r.ok ? { winner: 'high', ...r } : new Promise(() => {}))),
-    new Promise((resolve) => setTimeout(() => resolve(null), 1800)).then(() => fastNetPromise),
-  ]);
-
-  if (fastResult?.ok) {
-    const initial = formatPos(fastResult.pos);
-    if (fastResult.winner !== 'high' && typeof onRefined === 'function') {
-      highAccPromise.then((hr) => {
-        if (hr?.ok) {
-          const refined = formatPos(hr.pos);
-          if (refined.accuracyMeters + 20 < initial.accuracyMeters) {
-            onRefined(refined);
-          }
-        }
-      });
-    }
-    return initial;
-  }
-
-  // Wait for high-accuracy promise if fast network check failed or timed out
-  const highResult = await highAccPromise;
-  if (highResult?.ok) {
-    return formatPos(highResult.pos);
-  }
-
-  const finalNet = await fastNetPromise;
-  if (finalNet?.ok) {
-    return formatPos(finalNet.pos);
-  }
-
-  const code = highResult?.err?.code ?? finalNet?.err?.code ?? fastResult?.err?.code;
-  if (code === 1) {
-    const err = new Error(
-      permStateSnapshot === 'granted'
-        ? 'Site Location is ON, but OS/browser blocked GPS. Enable Windows/Phone Location Services or allow Location in site settings and tap Retry GPS.'
-        : 'Location permission denied. Tap Retry GPS and click Allow when your browser asks for location access.'
-    );
-    err.permState = 'denied';
-    err.geoCode = 1;
-    throw err;
-  }
-  if (code === 2) {
-    const err = new Error(
-      'Device GPS is unavailable right now. Turn ON device Location, tap Request GPS, or drop your pin on the map.'
-    );
-    err.permState = 'unavailable';
-    err.geoCode = 2;
-    throw err;
-  }
-  const err = new Error(
-    'GPS request timed out. Turn ON device Location and tap Request GPS, or search your area below.'
-  );
-  err.permState = 'unavailable';
-  err.geoCode = 3;
-  throw err;
+  return acquireAccuratePosition({
+    timeoutHighMs: 9500,
+    refineWindowMs: 2800,
+    maxCacheAgeHighMs: 0,
+    fallbackTimeoutMs: 8000,
+    fallbackMaxAgeMs: 30_000,
+    onStatus,
+    onRefined,
+  });
 }

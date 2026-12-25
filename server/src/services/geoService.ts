@@ -2,7 +2,7 @@ import { AppError } from '../lib/errors.js';
 import { TtlCache } from '../lib/ttlCache.js';
 
 const EARTH_RADIUS_KM = 6371;
-const NOMINIM_TIMEOUT_MS = 3000;
+const NOMINIM_TIMEOUT_MS = 7000;
 const GEOCODE_CACHE_TTL_MS = 10 * 60_000;
 const reverseGeocodeCache = new TtlCache<GeocodedAddressResult>(400);
 const forwardGeocodeCache = new TtlCache<GeocodedAddressResult[]>(300);

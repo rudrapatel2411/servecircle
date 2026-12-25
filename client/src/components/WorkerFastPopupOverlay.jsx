@@ -255,7 +255,7 @@ export default function WorkerFastPopupOverlay() {
           : Infinity;
       const curAcc = Math.round(coords.accuracy || 0);
       const accuracyImproved =
-        typeof prev.acc === 'number' && prev.acc > 250 && curAcc > 0 && curAcc <= prev.acc * 0.6;
+        typeof prev.acc === 'number' && prev.acc > 50 && curAcc > 0 && curAcc <= prev.acc * 0.6;
 
       // Throttle: send if moved >= 25m, accuracy improved >= 40%, OR >= 25s elapsed
       if (movedM < 25 && !accuracyImproved && now - prev.ts < 25000) return;
@@ -316,7 +316,7 @@ export default function WorkerFastPopupOverlay() {
           { enableHighAccuracy: false, maximumAge: 60000, timeout: 8000 }
         );
       },
-      { enableHighAccuracy: true, maximumAge: 15000, timeout: 8000 }
+      { enableHighAccuracy: true, maximumAge: 5000, timeout: 12000 }
     );
 
     // Periodic heartbeat keep-alive every 25s even if stationary or GPS temporarily times out indoors
@@ -342,7 +342,7 @@ export default function WorkerFastPopupOverlay() {
               { enableHighAccuracy: false, maximumAge: 60000, timeout: 8000 }
             );
           },
-          { enableHighAccuracy: true, maximumAge: 15000, timeout: 8000 }
+          { enableHighAccuracy: true, maximumAge: 5000, timeout: 10000 }
         );
       }
     }, 25000);
