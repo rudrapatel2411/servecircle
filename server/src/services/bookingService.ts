@@ -19,6 +19,7 @@ import { TtlCache } from '../lib/ttlCache.js';
 import { AppError } from '../lib/errors.js';
 import { getCommercialConfig, getMatchingConfig, type MatchingConfig } from './configService.js';
 import { buildArrivalDistanceNote, forwardGeocodeAddress, haversineDistanceKm } from './geoService.js';
+import { isWorkerLiveLocationFresh } from './locationFreshness.js';
 import { createFastMatchingSession, dispatchMatchingStage } from './matchingService.js';
 import { deliverOutboxEntriesNow, enqueueNotificationOutbox, scheduleOutboxFlush } from './outboxService.js';
 import { evaluateWorkerFastEligibility, findEligibleAdvanceWorkers } from './presenceService.js';
@@ -990,22 +991,30 @@ export async function acceptFastBookingRequest(workerUserId: string, bookingId: 
     scheduleOutboxFlush();
   }
   const acceptedBooking = result.updatedBooking;
+  const acceptedLocationUpdatedAt = acceptedBooking.assignedWorker?.locationUpdatedAt;
   if (
     acceptedBooking.assignedWorker &&
     acceptedBooking.assignedWorker.latitude != null &&
     acceptedBooking.assignedWorker.longitude != null &&
     acceptedBooking.assignedWorker.locationPermissionState !== 'denied' &&
-    acceptedBooking.assignedWorker.locationPermissionState !== 'unavailable'
+    acceptedBooking.assignedWorker.locationPermissionState !== 'unavailable' &&
+    isWorkerLiveLocationFresh(acceptedLocationUpdatedAt)
   ) {
+    const distanceKm = haversineDistanceKm(
+      acceptedBooking.assignedWorker.latitude,
+      acceptedBooking.assignedWorker.longitude,
+      acceptedBooking.latitude,
+      acceptedBooking.longitude
+    );
     emitToRoom(`user:${acceptedBooking.customerId}`, 'booking:worker_location', {
       bookingId: acceptedBooking.id,
       status: 'LIVE',
       latitude: acceptedBooking.assignedWorker.latitude,
       longitude: acceptedBooking.assignedWorker.longitude,
       accuracyM: acceptedBooking.assignedWorker.locationAccuracyM ?? null,
-      distanceKm: acceptedBooking.estimatedDistanceKm ?? null,
-      arrivalNote: acceptedBooking.estimatedArrivalNote || 'Worker assigned nearby',
-      updatedAt: new Date().toISOString(),
+      distanceKm,
+      arrivalNote: buildArrivalDistanceNote(distanceKm),
+      updatedAt: acceptedLocationUpdatedAt.toISOString(),
     });
   }
   return acceptedBooking;
@@ -2058,20 +2067,30 @@ export async function adminDispatchEmergencyWorker(params: {
 
   scheduleOutboxFlush();
 
+  const dispatchLocationUpdatedAt = updated.assignedWorker?.locationUpdatedAt;
   if (
     updated.assignedWorker &&
     updated.assignedWorker.latitude != null &&
     updated.assignedWorker.longitude != null &&
     updated.assignedWorker.locationPermissionState !== 'denied' &&
-    updated.assignedWorker.locationPermissionState !== 'unavailable'
+    updated.assignedWorker.locationPermissionState !== 'unavailable' &&
+    isWorkerLiveLocationFresh(dispatchLocationUpdatedAt)
   ) {
+    const distanceKm = haversineDistanceKm(
+      updated.assignedWorker.latitude,
+      updated.assignedWorker.longitude,
+      updated.latitude,
+      updated.longitude
+    );
     const locPayload = {
       bookingId: updated.id,
       status: 'LIVE',
       latitude: updated.assignedWorker.latitude,
       longitude: updated.assignedWorker.longitude,
       accuracyM: updated.assignedWorker.locationAccuracyM ?? null,
-      updatedAt: new Date().toISOString(),
+      distanceKm,
+      arrivalNote: buildArrivalDistanceNote(distanceKm),
+      updatedAt: dispatchLocationUpdatedAt.toISOString(),
     };
     emitToRoom(`booking:${updated.id}`, 'booking:worker_location', locPayload);
     emitToRoom(`user:${updated.customerId}`, 'booking:worker_location', locPayload);

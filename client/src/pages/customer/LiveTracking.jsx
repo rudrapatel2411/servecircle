@@ -80,7 +80,6 @@ export default function LiveTracking() {
   const [claimType, setClaimType] = useState('REWORK');
   const [claimDesc, setClaimDesc] = useState('');
   const [claimAmount, setClaimAmount] = useState(0);
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const redirectedToRatingRef = useRef(false);
   const sawUnpaidRef = useRef(false);
   const loadInFlightRef = useRef(false);
@@ -131,6 +130,9 @@ export default function LiveTracking() {
       }
       setLiveWorkerLoc((prev) => {
         if (target?.workerLiveLocation?.status === 'LIVE') {
+          return target.workerLiveLocation;
+        }
+        if (target?.workerLiveLocation?.status === 'UNAVAILABLE') {
           return target.workerLiveLocation;
         }
         // Keep fresher live socket GPS if we already received it more recently than DB poll,
@@ -340,27 +342,17 @@ export default function LiveTracking() {
     };
   }, [booking?.id, booking?.status]);
 
-  useEffect(() => {
-    if (booking?.status !== 'EN_ROUTE') return undefined;
-    const timer = setInterval(() => setNowMs(Date.now()), 3000);
-    return () => clearInterval(timer);
-  }, [booking?.status]);
-
   const trackedLoc = useMemo(() => {
     if (!booking) return { workerPosition: null, distanceKm: null, etaMin: null, atDoorstep: false };
-    const isDoorstepStage = ['ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS'].includes(booking.status);
-    const workerCoordsOk = liveWorkerLoc?.status === 'LIVE' || isDoorstepStage;
     return computeTrackedWorkerPosition({
       status: booking.status,
-      enRouteAt: booking.enRouteAt,
       customerLat: booking.latitude,
       customerLng: booking.longitude,
-      workerLat: workerCoordsOk ? liveWorkerLoc?.latitude : null,
-      workerLng: workerCoordsOk ? liveWorkerLoc?.longitude : null,
-      fallbackDistanceKm: booking.estimatedDistanceKm,
-      nowMs,
+      workerLat: liveWorkerLoc?.status === 'LIVE' ? liveWorkerLoc.latitude : null,
+      workerLng: liveWorkerLoc?.status === 'LIVE' ? liveWorkerLoc.longitude : null,
+      workerAccuracyM: liveWorkerLoc?.status === 'LIVE' ? liveWorkerLoc.accuracyM : null,
     });
-  }, [booking, liveWorkerLoc, nowMs]);
+  }, [booking, liveWorkerLoc]);
 
   const distanceKm = trackedLoc.distanceKm;
   const etaMin = trackedLoc.etaMin;
@@ -735,16 +727,20 @@ export default function LiveTracking() {
               : booking.status === 'EN_ROUTE'
               ? 'Specialist On The Way — Live GPS Route'
               : booking.status === 'ARRIVED'
-              ? 'Specialist at Doorstep'
+              ? trackedLoc.atDoorstep
+                ? 'Specialist at Doorstep · GPS confirmed'
+                : 'Specialist marked arrived'
               : 'Service Location & Live Tracking'}
           </div>
           {trackedLoc.atDoorstep ? (
             <span className="pill s-success" style={{ fontWeight: 800 }}>
-              <HiOutlineCheckCircle /> {['OTP_VERIFIED', 'IN_PROGRESS'].includes(booking.status) ? 'Work In Progress · 0.00 km' : 'Arrived at Doorstep · 0.00 km'}
+              <HiOutlineCheckCircle /> {['OTP_VERIFIED', 'IN_PROGRESS'].includes(booking.status) ? `Work In Progress · GPS ${distanceKm.toFixed(2)} km away` : `GPS confirms nearby · ${distanceKm.toFixed(2)} km`}
+              {liveWorkerLoc?.accuracyM != null ? ` · ±${Math.round(liveWorkerLoc.accuracyM)} m` : ''}
             </span>
           ) : etaMin != null && distanceKm != null && (
             <span className="pill s-success" style={{ fontWeight: 800 }}>
-              <HiOutlineClock /> {distanceKm.toFixed(2)} km · ETA ~{etaMin} min
+              <HiOutlineClock /> ~{distanceKm.toFixed(2)} km straight-line · ETA ~{etaMin} min
+              {liveWorkerLoc?.accuracyM != null ? ` · GPS ±${Math.round(liveWorkerLoc.accuracyM)} m` : ''}
             </span>
           )}
         </div>
@@ -761,11 +757,19 @@ export default function LiveTracking() {
           workerLabel={
             ['OTP_VERIFIED', 'IN_PROGRESS'].includes(booking.status)
               ? 'Worker (Working Here)'
-              : booking.status === 'ARRIVED'
+              : booking.status === 'ARRIVED' && trackedLoc.atDoorstep
               ? 'Worker (At Doorstep)'
+              : booking.status === 'ARRIVED'
+              ? 'Worker (Live GPS)'
               : 'Worker (Live)'
           }
         />
+        {trackedLoc.workerPosition && liveWorkerLoc?.updatedAt && (
+          <div style={{ marginTop: '8px', fontSize: '0.78rem', color: '#475569' }}>
+            GPS updated {new Date(liveWorkerLoc.updatedAt).toLocaleTimeString('en-IN')}
+            {liveWorkerLoc.accuracyM != null ? ` · accuracy ±${Math.round(liveWorkerLoc.accuracyM)} m` : ''}
+          </div>
+        )}
 
         {!isStandby && booking.assignedWorker && !trackedLoc.workerPosition && !isCompleted && booking.status !== 'CANCELLED' && (
           <div style={{ marginTop: '10px', fontSize: '0.82rem', color: '#92400e', background: '#fffbeb', padding: '8px 12px', borderRadius: '8px', border: '1px solid #fde68a' }}>

@@ -1639,3 +1639,17 @@
     - [CustomerAddressSelector.jsx](client/src/components/CustomerAddressSelector.jsx): re-runs `reverseGeocodeLocation()` with sequence guards inside `onRefined` and clears coarse warnings automatically.
     - [WorkerDutySwitch.jsx](client/src/components/WorkerDutySwitch.jsx), [WorkerFastPopupOverlay.jsx](client/src/components/WorkerFastPopupOverlay.jsx), [DashboardNavbar.jsx](client/src/components/DashboardNavbar.jsx): tightened `freshMeta` cache guard to `<= 300m`, wired `forceFresh: true` on `Retry/Recheck GPS`, tightened `watchPosition` `maximumAge` to `5s` (`accuracyImproved` for `prev.acc > 50`), and avoided double-prompting denied GPS.
     - [geoService.ts](server/src/services/geoService.ts): restored `NOMINIM_TIMEOUT_MS = 7000` (with 10-minute `TtlCache` intact).
+
+## Working Plan — Accurate GPS in Service Workflow
+1. Trace actual customer address coordinates and worker GPS from browser acquisition through booking/matching, worker travel stages, server events, and customer/worker maps. Preserve unrelated existing workspace changes.
+2. Fix the concrete accuracy/staleness or simulated-location issue at its source; actual GPS coordinates must drive the service workflow, and estimated route animation must not be presented as live GPS.
+3. Add focused regression coverage for the affected location behavior and run the smallest relevant tests plus client/server builds.
+4. Append verified changes, commands, and any device/browser GPS limitations to this journal.
+
+## GPS Accuracy Correction & Handoff
+- Removed synthetic worker interpolation during `EN_ROUTE` and the server/client doorstep coordinate snap. Customer and worker maps now use only the worker-reported GPS fix; a missing fix has no marker, distance, or ETA.
+- Treat worker GPS as unavailable after 90 seconds without a position update. Worker stage actions no longer refresh a stale location timestamp or rebroadcast old coordinates as live; assignment pushes likewise require a fresh fix.
+- Doorstep confirmation now requires the actual GPS point plus its reported accuracy radius to fit within 120m of the service pin. Tracking surfaces reported accuracy and update time, and labels distances as approximate straight-line values.
+- Added unit coverage for real-coordinate tracking, missing/stale GPS, far-away arrival, and insufficient precision; extended the location integration test to verify arrival coordinates remain actual and stale API locations are unavailable.
+- Verification: `npm --prefix server run build` passed; `npm --prefix client run build` passed (Vite reported its existing >500 kB chunk-size warning); `npm --prefix server test -- tests/locationSystem.test.ts tests/trackingProgress.test.js` passed (**2 files, 7/7 tests**); Problems reported no errors; `git diff --check` passed.
+- Physical GPS accuracy still depends on browser permission, device sensors, and the reported accuracy radius; unavailable or stale fixes are intentionally shown as unavailable rather than simulated.

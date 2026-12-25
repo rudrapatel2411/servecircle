@@ -364,16 +364,14 @@ const BookingHistory = () => {
                     </div>
 
                     {b.workerLiveLocation && ['ACCEPTED', 'CONFIRMED', 'EN_ROUTE', 'ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS'].includes(b.status) && (() => {
-                      const isDoorstepStage = ['ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS'].includes(b.status);
-                      const isLiveGps = b.workerLiveLocation.status === 'LIVE' || isDoorstepStage;
+                      const isLiveGps = b.workerLiveLocation.status === 'LIVE';
                       const tracked = computeTrackedWorkerPosition({
                         status: b.status,
-                        enRouteAt: b.enRouteAt,
                         customerLat: b.latitude,
                         customerLng: b.longitude,
                         workerLat: isLiveGps ? b.workerLiveLocation.latitude : null,
                         workerLng: isLiveGps ? b.workerLiveLocation.longitude : null,
-                        fallbackDistanceKm: b.estimatedDistanceKm,
+                        workerAccuracyM: isLiveGps ? b.workerLiveLocation.accuracyM : null,
                       });
                       return (
                         <div style={{ padding: '12px', borderRadius: '12px', background: '#f8fafc', border: '1px solid #e2e8f0' }}>
@@ -381,9 +379,9 @@ const BookingHistory = () => {
                             <strong>Live Specialist Location</strong>
                             <span style={{ color: tracked.workerPosition ? '#15803d' : '#b45309' }}>
                               {tracked.atDoorstep
-                                ? 'Arrived at Doorstep · 0.00 km'
+                                ? `GPS confirms nearby · ${tracked.distanceKm.toFixed(2)} km${b.workerLiveLocation.accuracyM != null ? ` · ±${Math.round(b.workerLiveLocation.accuracyM)} m` : ''}`
                                 : tracked.workerPosition && b.workerLiveLocation.updatedAt
-                                ? `Live GPS (${new Date(b.workerLiveLocation.updatedAt).toLocaleTimeString('en-IN')})`
+                                ? `Live GPS · ~${tracked.distanceKm.toFixed(2)} km straight-line${b.workerLiveLocation.accuracyM != null ? ` · ±${Math.round(b.workerLiveLocation.accuracyM)} m` : ''} (${new Date(b.workerLiveLocation.updatedAt).toLocaleTimeString('en-IN')})`
                                 : 'Location temporarily unavailable'}
                             </span>
                           </div>
@@ -395,10 +393,12 @@ const BookingHistory = () => {
                             showRouteLine={Boolean(tracked.workerPosition && !tracked.atDoorstep)}
                             customerLabel="Your House"
                             workerLabel={
-                              ['OTP_VERIFIED', 'IN_PROGRESS'].includes(b.status)
+                              ['OTP_VERIFIED', 'IN_PROGRESS'].includes(b.status) && tracked.atDoorstep
                                 ? 'Worker (Working Here)'
-                                : b.status === 'ARRIVED'
+                                : b.status === 'ARRIVED' && tracked.atDoorstep
                                 ? 'Worker (At Doorstep)'
+                                : b.status === 'ARRIVED'
+                                ? 'Worker (Live GPS)'
                                 : 'Worker (Live)'
                             }
                             height="180px"

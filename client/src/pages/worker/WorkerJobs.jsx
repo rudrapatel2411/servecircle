@@ -61,6 +61,7 @@ const TABS = [
 ];
 
 const ACTIVE_STATUSES = ['ACCEPTED', 'CONFIRMED', 'ASSIGNED', 'EN_ROUTE', 'ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS'];
+const GPS_STALE_AFTER_MS = 90_000;
 
 function isBookingPaidAndDone(job) {
   if (!job) return false;
@@ -169,21 +170,34 @@ const WorkerJobs = () => {
         presence: res.presence || null,
       };
       setBundle(nextBundle);
+      const locationUnavailable = ['denied', 'unavailable'].includes(
+        res.presence?.locationPermissionState
+      );
+      if (locationUnavailable) {
+        setLiveWorkerCoords((prev) => ({
+          latitude: prev?.latitude ?? null,
+          longitude: prev?.longitude ?? null,
+          accuracyMeters: prev?.accuracyMeters ?? null,
+          ts: 0,
+        }));
+      }
       if (
+        !locationUnavailable &&
         res.presence?.latitude != null &&
-        res.presence?.longitude != null &&
-        res.presence?.locationPermissionState !== 'denied'
+        res.presence?.longitude != null
       ) {
-        setLiveWorkerCoords((prev) =>
-          prev?.ts && res.presence?.locationUpdatedAt && prev.ts > new Date(res.presence.locationUpdatedAt).getTime()
-            ? prev
-            : {
-                latitude: Number(res.presence.latitude),
-                longitude: Number(res.presence.longitude),
-                accuracyMeters: res.presence.locationAccuracyM ?? null,
-                ts: res.presence.locationUpdatedAt ? new Date(res.presence.locationUpdatedAt).getTime() : Date.now(),
-              }
-        );
+        const serverLocationTime = res.presence.locationUpdatedAt
+          ? new Date(res.presence.locationUpdatedAt).getTime()
+          : 0;
+        setLiveWorkerCoords((prev) => {
+          if (prev?.ts && (!serverLocationTime || prev.ts > serverLocationTime)) return prev;
+          return {
+            latitude: Number(res.presence.latitude),
+            longitude: Number(res.presence.longitude),
+            accuracyMeters: res.presence.locationAccuracyM ?? null,
+            ts: serverLocationTime,
+          };
+        });
       }
       return nextBundle;
     } catch (err) {
@@ -249,6 +263,13 @@ const WorkerJobs = () => {
           accuracyMeters: e.detail.accuracyM ?? null,
           ts: Date.now(),
         });
+      } else if (['denied', 'unavailable'].includes(e.detail?.permission)) {
+        setLiveWorkerCoords((prev) => ({
+          latitude: prev?.latitude ?? null,
+          longitude: prev?.longitude ?? null,
+          accuracyMeters: prev?.accuracyMeters ?? null,
+          ts: 0,
+        }));
       }
     };
     window.addEventListener('servecircle:worker-job-updated', refresh);
@@ -312,10 +333,14 @@ const WorkerJobs = () => {
     setBusyId(jobId);
     try {
       // Never block stage transition waiting 2s for browser GPS; send latest cached fix immediately
+      const now = Date.now();
       const coords =
         liveWorkerCoords &&
         Number.isFinite(liveWorkerCoords.latitude) &&
-        Number.isFinite(liveWorkerCoords.longitude)
+        Number.isFinite(liveWorkerCoords.longitude) &&
+        Number.isFinite(liveWorkerCoords.ts) &&
+        now - liveWorkerCoords.ts >= 0 &&
+        now - liveWorkerCoords.ts <= GPS_STALE_AFTER_MS
           ? liveWorkerCoords
           : null;
       if (!coords) {
@@ -780,12 +805,18 @@ const WorkerJobs = () => {
                     <WorkerJobRouteMap
                       customerLat={job.latitude}
                       customerLng={job.longitude}
-                      workerLat={liveWorkerCoords?.latitude ?? bundle.presence?.latitude}
-                      workerLng={liveWorkerCoords?.longitude ?? bundle.presence?.longitude}
-                      fallbackDistanceKm={job.estimatedDistanceKm}
+                      workerLat={liveWorkerCoords ? liveWorkerCoords.latitude : bundle.presence?.latitude}
+                      workerLng={liveWorkerCoords ? liveWorkerCoords.longitude : bundle.presence?.longitude}
+                      workerLocationUpdatedAt={
+                        liveWorkerCoords
+                          ? liveWorkerCoords.ts > 0
+                            ? new Date(liveWorkerCoords.ts).toISOString()
+                            : null
+                          : bundle.presence?.locationUpdatedAt
+                      }
+                      workerAccuracyM={liveWorkerCoords?.accuracyMeters ?? bundle.presence?.locationAccuracyM}
                       addressLabel={job.address}
                       jobStatus={job.status}
-                      enRouteAt={job.enRouteAt}
                       onRefreshGps={() => refreshWorkerGps({ silent: false })}
                       gpsBusy={gpsRefreshing}
                     />

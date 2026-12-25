@@ -4,6 +4,7 @@ import { io as createSocketClient, type Socket } from 'socket.io-client';
 import { SkillApprovalStatus, WorkerLevel } from '@prisma/client';
 import { createHttpServer } from '../src/app.js';
 import { prisma } from '../src/lib/prisma.js';
+import { invalidateWorkerAccessCache } from '../src/services/permissionService.js';
 import { closeRealtimeServer } from '../src/services/realtime.js';
 
 function sleep(ms: number) {
@@ -103,6 +104,7 @@ describe('ServeCircle Customer Address & Worker Live GPS Location System (14 Sce
       where: { id: profile.id },
       data: { isApprovedWorker: true, profileCompleted: true },
     });
+    invalidateWorkerAccessCache(wRes.body.user.id);
 
     const wLogin = await request(baseUrl)
       .post('/api/auth/login')
@@ -165,6 +167,9 @@ describe('ServeCircle Customer Address & Worker Live GPS Location System (14 Sce
           ]),
           { status: 200 }
         );
+      }
+      if (url.includes('photon.komoot.io') || url.includes('api.bigdatacloud.net')) {
+        return new Response(JSON.stringify({ error: 'Unable to geocode' }), { status: 503 });
       }
       return originalFetch(input);
     }) as typeof fetch;
@@ -332,10 +337,20 @@ describe('ServeCircle Customer Address & Worker Live GPS Location System (14 Sce
     expect(bkRes.status).toBe(201);
     const bookingId = bkRes.body.booking.id as string;
 
+    const requestDispatched = await waitForCondition(async () =>
+      Boolean(
+        await prisma.workerBookingRequest.findFirst({
+          where: { bookingId, workerProfileId },
+          select: { id: true },
+        })
+      )
+    );
+    expect(requestDispatched).toBe(true);
+
     const accRes = await request(baseUrl)
       .post(`/api/worker/requests/${bookingId}/accept`)
       .set('Authorization', `Bearer ${workerToken}`);
-    expect(accRes.status).toBe(200);
+    expect(accRes.status, JSON.stringify(accRes.body)).toBe(200);
 
     // L8 & L12: Worker moves closer -> customer receives live Socket.IO booking:worker_location & GET /bookings/:id shows LIVE (never worker private home address!)
     wSock.emit('worker:heartbeat', {
@@ -357,6 +372,33 @@ describe('ServeCircle Customer Address & Worker Live GPS Location System (14 Sce
     expect(custView.body.booking.workerLiveLocation.status).toBe('LIVE');
     expect(custView.body.booking.workerLiveLocation.latitude).toBe(26.914);
     expect(JSON.stringify(custView.body.booking)).not.toContain('Private Home Lane 99');
+
+    // A worker-reported ARRIVED stage must keep the actual GPS fix, not snap to the customer pin.
+    const arrivedRes = await request(baseUrl)
+      .post(`/api/worker/bookings/${bookingId}/arrived`)
+      .set('Authorization', `Bearer ${workerToken}`)
+      .send({ latitude: 26.914, longitude: 75.789, accuracyMeters: 12 });
+    expect(arrivedRes.status).toBe(200);
+
+    const arrivedView = await request(baseUrl)
+      .get(`/api/bookings/${bookingId}`)
+      .set('Authorization', `Bearer ${custToken}`);
+    expect(arrivedView.status).toBe(200);
+    expect(arrivedView.body.booking.workerLiveLocation.status).toBe('LIVE');
+    expect(arrivedView.body.booking.workerLiveLocation.latitude).toBe(26.914);
+    expect(arrivedView.body.booking.workerLiveLocation.longitude).toBe(75.789);
+    expect(arrivedView.body.booking.workerLiveLocation.accuracyM).toBe(12);
+
+    await prisma.workerProfile.update({
+      where: { id: workerProfileId },
+      data: { locationUpdatedAt: new Date(Date.now() - 120_000) },
+    });
+    const staleView = await request(baseUrl)
+      .get(`/api/bookings/${bookingId}`)
+      .set('Authorization', `Bearer ${custToken}`);
+    expect(staleView.status).toBe(200);
+    expect(staleView.body.booking.workerLiveLocation.status).toBe('UNAVAILABLE');
+    expect(staleView.body.booking.workerLiveLocation.latitude).toBeNull();
 
     // L12b: Worker GPS becomes unavailable -> customer receives UNAVAILABLE status (no fabricated location)
     await request(baseUrl)

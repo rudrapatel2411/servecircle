@@ -34,6 +34,7 @@ import { validateCouponForBooking } from '../services/couponService.js';
 import { createWarrantyClaim, getBookingWarranty } from '../services/warrantyService.js';
 import { enrichBookingsWithLivePetDocs } from '../services/petService.js';
 import { isQuoteFirstBookingRecord } from '../services/quoteFirstConfig.js';
+import { isWorkerLiveLocationFresh } from '../services/locationFreshness.js';
 import { emitToRoom } from '../services/realtime.js';
 
 export const bookingRouter = Router();
@@ -138,54 +139,29 @@ function sanitizeBookingForViewer(booking: any, viewerId: string, viewerRole: Us
 
   if (canSeeLiveWorkerLocation && booking.assignedWorker) {
     const w = booking.assignedWorker;
-    const doorstepStages: BookingStatus[] = [
-      BookingStatus.ARRIVED,
-      BookingStatus.OTP_VERIFIED,
-      BookingStatus.IN_PROGRESS,
-    ];
-    const isDoorstepStage = doorstepStages.includes(booking.status);
     const permissionOk =
       w.locationPermissionState !== 'denied' && w.locationPermissionState !== 'unavailable';
     const freshLoc =
       w.latitude != null &&
       w.longitude != null &&
       permissionOk &&
-      w.locationUpdatedAt &&
-      Date.now() - new Date(w.locationUpdatedAt).getTime() <= 900_000;
+      isWorkerLiveLocationFresh(w.locationUpdatedAt);
 
-    if (isDoorstepStage && permissionOk) {
-      const distKm =
-        w.latitude != null && w.longitude != null
-          ? Math.hypot(
-              (w.latitude - booking.latitude) * 111.32,
-              (w.longitude - booking.longitude) * 111.32 * Math.cos((booking.latitude * Math.PI) / 180)
-            )
-          : null;
-      const useDoorstepAnchor = distKm === null || distKm > 0.15;
-      workerLiveLocation = {
-        status: 'LIVE',
-        latitude: useDoorstepAnchor ? booking.latitude : w.latitude,
-        longitude: useDoorstepAnchor ? booking.longitude : w.longitude,
-        accuracyM: w.locationAccuracyM ?? null,
-        updatedAt: w.locationUpdatedAt ? new Date(w.locationUpdatedAt).toISOString() : new Date().toISOString(),
-      };
-    } else {
-      workerLiveLocation = freshLoc
-        ? {
-            status: 'LIVE',
-            latitude: w.latitude,
-            longitude: w.longitude,
-            accuracyM: w.locationAccuracyM ?? null,
-            updatedAt: new Date(w.locationUpdatedAt).toISOString(),
-          }
-        : {
-            status: 'UNAVAILABLE',
-            latitude: null,
-            longitude: null,
-            accuracyM: null,
-            updatedAt: w.locationUpdatedAt ? new Date(w.locationUpdatedAt).toISOString() : null,
-          };
-    }
+    workerLiveLocation = freshLoc
+      ? {
+          status: 'LIVE',
+          latitude: w.latitude,
+          longitude: w.longitude,
+          accuracyM: w.locationAccuracyM ?? null,
+          updatedAt: w.locationUpdatedAt?.toISOString() ?? null,
+        }
+      : {
+          status: 'UNAVAILABLE',
+          latitude: null,
+          longitude: null,
+          accuracyM: null,
+          updatedAt: w.locationUpdatedAt?.toISOString() ?? null,
+        };
   }
 
   return {

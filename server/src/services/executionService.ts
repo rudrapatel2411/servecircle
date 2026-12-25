@@ -111,11 +111,6 @@ export async function transitionWorkerArrivalStage(params: {
     Number.isFinite(params.longitude) &&
     (typeof params.accuracyMeters !== 'number' || params.accuracyMeters <= (matchingCfg.maxLocationAccuracyM || 5000));
 
-  let activeLat = profile.latitude;
-  let activeLng = profile.longitude;
-  let activeAccuracy = profile.locationAccuracyM;
-  let activePermission = profile.locationPermissionState;
-
   const shouldWriteNewCoords = Boolean(hasValidIncomingCoords && profile.locationPermissionState !== 'denied');
   const shouldTouchPresence =
     !shouldWriteNewCoords &&
@@ -123,13 +118,6 @@ export async function transitionWorkerArrivalStage(params: {
     profile.longitude != null &&
     profile.locationPermissionState !== 'denied' &&
     profile.locationPermissionState !== 'unavailable';
-
-  if (shouldWriteNewCoords) {
-    activeLat = params.latitude!;
-    activeLng = params.longitude!;
-    activeAccuracy = params.accuracyMeters ?? null;
-    activePermission = 'granted';
-  }
 
   const buildProfileUpdateOp = (tx: Prisma.TransactionClient) => {
     if (shouldWriteNewCoords) {
@@ -148,24 +136,19 @@ export async function transitionWorkerArrivalStage(params: {
     if (shouldTouchPresence) {
       return tx.workerProfile.update({
         where: { id: profile.id },
-        data: { locationUpdatedAt: now, lastHeartbeatAt: now },
+        data: { lastHeartbeatAt: now },
       });
     }
     return Promise.resolve(null);
   };
 
   const broadcastStageLocation = () => {
-    if (
-      activeLat != null &&
-      activeLng != null &&
-      activePermission !== 'denied' &&
-      activePermission !== 'unavailable'
-    ) {
+    if (shouldWriteNewCoords) {
       void broadcastWorkerLocationToActiveBookings(profile.id, {
         status: 'LIVE',
-        latitude: activeLat,
-        longitude: activeLng,
-        accuracyMeters: activeAccuracy ?? null,
+        latitude: params.latitude!,
+        longitude: params.longitude!,
+        accuracyMeters: params.accuracyMeters ?? null,
       }).catch(() => {});
     }
   };

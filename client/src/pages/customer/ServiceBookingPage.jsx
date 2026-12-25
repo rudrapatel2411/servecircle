@@ -705,16 +705,13 @@ const ServiceBookingPage = () => {
           )}
 
           {showTrackerMap && (() => {
-            const isDoorstepStage = ['ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS'].includes(createdBooking.status);
-            const canShowPin = liveWorkerLoc?.status === 'LIVE' || isDoorstepStage;
             const tracked = computeTrackedWorkerPosition({
               status: createdBooking.status,
-              enRouteAt: createdBooking.enRouteAt,
               customerLat: createdBooking.latitude,
               customerLng: createdBooking.longitude,
-              workerLat: canShowPin ? liveWorkerLoc?.latitude : null,
-              workerLng: canShowPin ? liveWorkerLoc?.longitude : null,
-              fallbackDistanceKm: createdBooking.estimatedDistanceKm,
+              workerLat: liveWorkerLoc?.status === 'LIVE' ? liveWorkerLoc.latitude : null,
+              workerLng: liveWorkerLoc?.status === 'LIVE' ? liveWorkerLoc.longitude : null,
+              workerAccuracyM: liveWorkerLoc?.status === 'LIVE' ? liveWorkerLoc.accuracyM : null,
             });
             return (
               <div style={{ padding: '16px', borderRadius: '14px', background: '#ecfdf5', border: '1px solid #a7f3d0', display: 'flex', flexDirection: 'column', gap: '10px' }}>
@@ -722,16 +719,23 @@ const ServiceBookingPage = () => {
                   <HiOutlineCheckCircle />
                   <span>
                     Specialist Assigned: {createdBooking.assignedWorker?.user?.fullName || 'Verified Pro'}{' '}
-                    {tracked.atDoorstep ? '· Arrived at Doorstep (0.00 km)' : createdBooking.estimatedArrivalNote ? `· ${createdBooking.estimatedArrivalNote}` : ''}
+                    {tracked.atDoorstep
+                      ? `· GPS confirms nearby (${tracked.distanceKm.toFixed(2)} km)`
+                      : createdBooking.status === 'ARRIVED'
+                      ? '· Specialist marked arrived; checking live GPS'
+                      : tracked.distanceKm != null
+                      ? `· ~${tracked.distanceKm.toFixed(2)} km straight-line`
+                      : ''}
                   </span>
                 </div>
-                {liveWorkerLoc?.status === 'UNAVAILABLE' && !tracked.atDoorstep ? (
+                {!tracked.workerPosition ? (
                   <div style={{ fontSize: '0.82rem', color: '#b45309' }}>
                     Worker live location temporarily unavailable.
                   </div>
                 ) : tracked.workerPosition && liveWorkerLoc?.updatedAt ? (
                   <div style={{ fontSize: '0.8rem', color: '#065f46' }}>
                     Live GPS updated at {new Date(liveWorkerLoc.updatedAt).toLocaleTimeString('en-IN')}
+                    {liveWorkerLoc.accuracyM != null ? ` · accuracy ±${Math.round(liveWorkerLoc.accuracyM)} m` : ''}
                   </div>
                 ) : null}
                 <LocationMapPicker
@@ -742,10 +746,12 @@ const ServiceBookingPage = () => {
                   showRouteLine={Boolean(tracked.workerPosition && !tracked.atDoorstep)}
                   customerLabel="Your House"
                   workerLabel={
-                    ['OTP_VERIFIED', 'IN_PROGRESS'].includes(createdBooking.status)
+                    ['OTP_VERIFIED', 'IN_PROGRESS'].includes(createdBooking.status) && tracked.atDoorstep
                       ? 'Worker (Working Here)'
-                      : createdBooking.status === 'ARRIVED'
+                      : createdBooking.status === 'ARRIVED' && tracked.atDoorstep
                       ? 'Worker (At Doorstep)'
+                      : createdBooking.status === 'ARRIVED'
+                      ? 'Worker (Live GPS)'
                       : 'Worker (Live)'
                   }
                   height="200px"

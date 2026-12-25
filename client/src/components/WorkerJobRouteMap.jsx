@@ -2,43 +2,51 @@ import { useEffect, useMemo, useState } from 'react';
 import LocationMapPicker from './LocationMapPicker';
 import { computeTrackedWorkerPosition, toFiniteCoord } from '../utils/trackingProgress';
 
+const GPS_STALE_AFTER_MS = 90_000;
+
 export default function WorkerJobRouteMap({
   customerLat,
   customerLng,
   workerLat,
   workerLng,
-  fallbackDistanceKm = null,
+  workerLocationUpdatedAt = null,
+  workerAccuracyM = null,
   addressLabel = '',
   jobStatus = '',
-  enRouteAt = null,
   onRefreshGps,
   gpsBusy = false,
 }) {
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   useEffect(() => {
-    if (jobStatus !== 'EN_ROUTE') return undefined;
-    const id = setInterval(() => setNowMs(Date.now()), 1000);
+    if (!workerLocationUpdatedAt) return undefined;
+    const id = setInterval(() => setNowMs(Date.now()), 10000);
     return () => clearInterval(id);
-  }, [jobStatus]);
+  }, [workerLocationUpdatedAt]);
 
   const cLat = toFiniteCoord(customerLat);
   const cLng = toFiniteCoord(customerLng);
   const hasCustomer = cLat !== null && cLng !== null;
+  const workerLocationTime = workerLocationUpdatedAt
+    ? new Date(workerLocationUpdatedAt).getTime()
+    : null;
+  const hasFreshWorkerGps =
+    workerLocationTime !== null &&
+    Number.isFinite(workerLocationTime) &&
+    nowMs - workerLocationTime >= 0 &&
+    nowMs - workerLocationTime <= GPS_STALE_AFTER_MS;
 
   const tracked = useMemo(
     () =>
       computeTrackedWorkerPosition({
         status: jobStatus,
-        enRouteAt,
         customerLat,
         customerLng,
-        workerLat,
-        workerLng,
-        fallbackDistanceKm,
-        nowMs,
+        workerLat: hasFreshWorkerGps ? workerLat : null,
+        workerLng: hasFreshWorkerGps ? workerLng : null,
+        workerAccuracyM: hasFreshWorkerGps ? workerAccuracyM : null,
       }),
-    [jobStatus, enRouteAt, customerLat, customerLng, workerLat, workerLng, fallbackDistanceKm, nowMs]
+    [jobStatus, customerLat, customerLng, workerLat, workerLng, workerAccuracyM, hasFreshWorkerGps]
   );
 
   const hasWorker = Boolean(tracked.workerPosition);
@@ -54,10 +62,10 @@ export default function WorkerJobRouteMap({
     : `https://www.google.com/maps/search/?api=1&query=${cLat},${cLng}`;
 
   const statusHeading = tracked.atDoorstep
-    ? `Arrived at Customer Location · 0.00 km`
+    ? `GPS near Customer Location · ${distKm.toFixed(2)} km`
     : distKm != null
-    ? `${distKm.toFixed(2)} km away · ETA ~${etaMin} min${tracked.stageNote ? ` (${tracked.stageNote})` : ''}`
-    : 'Customer Pin';
+    ? `Live GPS · ~${distKm.toFixed(2)} km straight-line · ETA ~${etaMin} min${tracked.stageNote ? ` (${tracked.stageNote})` : ''}`
+    : 'Waiting for fresh GPS';
 
   return (
     <div style={{ marginTop: '10px', marginBottom: '10px' }}>
@@ -88,9 +96,16 @@ export default function WorkerJobRouteMap({
           </a>
         </div>
       </div>
+      {hasWorker && workerAccuracyM != null && (
+        <div style={{ marginBottom: '6px', fontSize: '0.76rem', color: '#475569' }}>
+          GPS accuracy ±{Math.round(workerAccuracyM)} m
+        </div>
+      )}
       {!hasWorker && (
         <div style={{ marginBottom: '6px', padding: '6px 10px', borderRadius: '8px', background: '#fffbeb', border: '1px solid #fde68a', fontSize: '0.78rem', color: '#92400e', fontWeight: 600 }}>
-          Worker pin not locked yet — allow browser location or click &quot;Share My GPS on Map&quot; so both pins appear.
+          {workerLocationUpdatedAt
+            ? 'Your last GPS fix is stale. Refresh GPS to update your position.'
+            : 'Waiting for your live GPS fix. Allow browser location or tap Share My GPS on Map.'}
         </div>
       )}
       <LocationMapPicker
@@ -102,11 +117,11 @@ export default function WorkerJobRouteMap({
         showRouteLine={hasWorker && !tracked.atDoorstep}
         customerLabel="Customer Location"
         workerLabel={
-          ['IN_PROGRESS', 'OTP_VERIFIED'].includes(jobStatus)
+          ['IN_PROGRESS', 'OTP_VERIFIED'].includes(jobStatus) && tracked.atDoorstep
             ? 'You (Working Here)'
-            : jobStatus === 'ARRIVED'
+            : jobStatus === 'ARRIVED' && tracked.atDoorstep
             ? 'You (At Doorstep)'
-            : 'You (Worker)'
+            : 'You (Live GPS)'
         }
       />
     </div>
