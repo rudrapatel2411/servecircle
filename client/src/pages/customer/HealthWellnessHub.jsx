@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { IconTile, StatusPill } from '../../components/ui';
-import { HiOutlineArrowLeft, HiOutlineSparkles, HiOutlineHeart, HiOutlineBeaker, HiOutlineShieldCheck, HiOutlineStar, HiOutlineUserCircle, HiOutlineClock, HiOutlineDocumentText } from 'react-icons/hi2';
+import { HiOutlineArrowLeft, HiOutlineShieldCheck, HiOutlineStar, HiOutlineUserCircle, HiOutlineClock, HiOutlineDocumentText } from 'react-icons/hi2';
 import '../Dashboard.css';
 import './CustomerPages.css';
 import PdfViewerModal from '../../components/PdfViewerModal';
@@ -521,102 +521,6 @@ const HealthWellnessHub = () => {
  </div>
  </div>
  </div>
-
- {/* Premium Wellness Therapies */}
-        <h3 style={{ fontSize: '1.4rem', fontWeight: 800, color: 'var(--navy-900)', marginBottom: '20px' }}>{t('healthWellnessExt.premiumTherapies')}</h3>
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-          gap: '24px',
-          marginBottom: '40px'
-        }}>
-          {/* IV Drip Therapy */}
-          <div 
-            className="glass is-clickable" 
-            style={{ 
-              borderRadius: '26px', 
-              padding: '26px', 
-              boxShadow: 'var(--sh-card)', 
-              display: 'flex', 
-              flexDirection: 'column',
-              transition: 'transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.2s ease'
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-              <IconTile icon={HiOutlineBeaker} tone="blue" size={44} />
-              <StatusPill status="Assigned" label="Nurse Administered" />
-            </div>
-            <h4 style={{ fontSize: '1.18rem', fontWeight: 800, color: 'var(--ink)', marginBottom: '6px' }}>{t('healthWellnessExt.ivDrip')}</h4>
-            <span style={{ fontSize: '1.25rem', fontWeight: 900, color: 'var(--blue)', marginBottom: '8px' }}>₹1,999<span style={{fontSize: '0.75rem', fontWeight: 600, color: 'var(--ink-3)'}}> onwards</span></span>
-            <p style={{ fontSize: '0.85rem', color: 'var(--ink-3)', lineHeight: 1.5, marginBottom: '16px', flex: 1 }}>{t('healthWellnessExt.ivDripDesc')}</p>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '18px' }}>
-              <span style={{ fontSize: '0.72rem', background: 'var(--bg-page)', border: '1px solid var(--glass-edge)', color: 'var(--ink-2)', padding: '3px 8px', borderRadius: '6px' }}>Sterile Single-Use Kit</span>
-              <span style={{ fontSize: '0.72rem', background: 'var(--bg-page)', border: '1px solid var(--glass-edge)', color: 'var(--ink-2)', padding: '3px 8px', borderRadius: '6px' }}>Doctor Tele-Signoff</span>
-              <span style={{ fontSize: '0.72rem', background: 'var(--bg-page)', border: '1px solid var(--glass-edge)', color: 'var(--ink-2)', padding: '3px 8px', borderRadius: '6px' }}>45-Min Home Infusion</span>
-            </div>
-            <Link to="/customer/health-demo?type=iv" className="btn-primary" style={{ width: '100%', textAlign: 'center', textDecoration: 'none', display: 'inline-block', boxSizing: 'border-box' }}>
-              Consult & Book
-            </Link>
-          </div>
-
-          {/* Sports Recovery */}
-          <div 
-            className="glass is-clickable" 
-            style={{ 
-              borderRadius: '26px', 
-              padding: '26px', 
-              boxShadow: 'var(--sh-card)', 
-              display: 'flex', 
-              flexDirection: 'column',
-              transition: 'transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.2s ease'
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-              <IconTile icon={HiOutlineSparkles} tone="amber" size={44} />
-              <StatusPill status="Pending" label="Theragun PRO & Cupping" />
-            </div>
-            <h4 style={{ fontSize: '1.18rem', fontWeight: 800, color: 'var(--ink)', marginBottom: '6px' }}>{t('healthWellnessExt.sportsRecovery')}</h4>
-            <span style={{ fontSize: '1.25rem', fontWeight: 900, color: 'var(--status-warning-text)', marginBottom: '8px' }}>₹1,699<span style={{fontSize: '0.75rem', fontWeight: 600, color: 'var(--ink-3)'}}> onwards</span></span>
-            <p style={{ fontSize: '0.85rem', color: 'var(--ink-3)', lineHeight: 1.5, marginBottom: '16px', flex: 1 }}>{t('healthWellnessExt.sportsRecoveryDesc')}</p>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '18px' }}>
-              <span style={{ fontSize: '0.72rem', background: 'var(--bg-page)', border: '1px solid var(--glass-edge)', color: 'var(--ink-2)', padding: '3px 8px', borderRadius: '6px' }}>Certified Sports Physio</span>
-              <span style={{ fontSize: '0.72rem', background: 'var(--bg-page)', border: '1px solid var(--glass-edge)', color: 'var(--ink-2)', padding: '3px 8px', borderRadius: '6px' }}>Myofascial Cupping</span>
-              <span style={{ fontSize: '0.72rem', background: 'var(--bg-page)', border: '1px solid var(--glass-edge)', color: 'var(--ink-2)', padding: '3px 8px', borderRadius: '6px' }}>Assisted PNF Stretch</span>
-            </div>
-            <Link to="/customer/health-demo?type=sports" className="btn-primary" style={{ width: '100%', textAlign: 'center', textDecoration: 'none', display: 'inline-block', boxSizing: 'border-box' }}>
-              Consult & Book
-            </Link>
-          </div>
-
-          {/* Elderly Physio */}
-          <div 
-            className="glass is-clickable" 
-            style={{ 
-              borderRadius: '26px', 
-              padding: '26px', 
-              boxShadow: 'var(--sh-card)', 
-              display: 'flex', 
-              flexDirection: 'column',
-              transition: 'transform 0.2s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.2s ease'
-            }}
-          >
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-              <IconTile icon={HiOutlineHeart} tone="rose" size={44} />
-              <StatusPill status="Confirmed" label="Geriatric Specialists" />
-            </div>
-            <h4 style={{ fontSize: '1.18rem', fontWeight: 800, color: 'var(--ink)', marginBottom: '6px' }}>{t('healthWellnessExt.elderlyCare')}</h4>
-            <span style={{ fontSize: '1.25rem', fontWeight: 900, color: 'var(--blue)', marginBottom: '8px' }}>₹799<span style={{fontSize: '0.75rem', fontWeight: 600, color: 'var(--ink-3)'}}> trial / ₹4,999/mo</span></span>
-            <p style={{ fontSize: '0.85rem', color: 'var(--ink-3)', lineHeight: 1.5, marginBottom: '16px', flex: 1 }}>{t('healthWellnessExt.elderlyCareDesc')}</p>
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '18px' }}>
-              <span style={{ fontSize: '0.72rem', background: 'var(--bg-page)', border: '1px solid var(--glass-edge)', color: 'var(--ink-2)', padding: '3px 8px', borderRadius: '6px' }}>Consistent Physio</span>
-              <span style={{ fontSize: '0.72rem', background: 'var(--bg-page)', border: '1px solid var(--glass-edge)', color: 'var(--ink-2)', padding: '3px 8px', borderRadius: '6px' }}>WhatsApp Video Reports</span>
-              <span style={{ fontSize: '0.72rem', background: 'var(--bg-page)', border: '1px solid var(--glass-edge)', color: 'var(--ink-2)', padding: '3px 8px', borderRadius: '6px' }}>Fall Risk & TENS</span>
-            </div>
-            <Link to="/customer/health-demo?type=elderly" className="btn-primary" style={{ width: '100%', textAlign: 'center', textDecoration: 'none', display: 'inline-block', boxSizing: 'border-box' }}>
-              Consult & Subscribe
-            </Link>
-          </div>
-        </div>
 
         <PdfViewerModal 
  isOpen={pdfModalOpen} 

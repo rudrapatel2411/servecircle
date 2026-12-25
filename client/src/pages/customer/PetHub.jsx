@@ -15,7 +15,6 @@ import {
   HiOutlineMapPin,
   HiOutlinePencilSquare,
   HiOutlinePlus,
-  HiOutlineShieldCheck,
   HiOutlineSparkles,
   HiOutlineTrash,
 } from 'react-icons/hi2';
@@ -435,17 +434,6 @@ const PetHub = () => {
       if (activePet.specialNeeds) qs.set('specialNeeds', activePet.specialNeeds);
     }
     return `/customer/book?${qs.toString()}`;
-  };
-
-  const buildFlowUrl = (flowType) => {
-    const qs = new URLSearchParams({ type: flowType });
-    if (activePet) {
-      qs.set('petId', activePet.id);
-      qs.set('petName', activePet.name);
-      qs.set('petType', activePet.petType || 'Dog');
-      if (activePet.breed) qs.set('petBreed', activePet.breed);
-    }
-    return `/customer/pet-flow?${qs.toString()}`;
   };
 
   const activeWalkBooking = petBookings.find(
@@ -1446,134 +1434,6 @@ const PetHub = () => {
           )}
         </div>
       )}
-
-      {/* PREMIUM ADD-ONS SECTION */}
-      <h3 style={{ fontSize: '1.4rem', color: 'var(--navy-900)', fontWeight: 900, marginBottom: '20px', display: 'flex', alignItems: 'center', gap: '10px' }}>
-        <HiOutlineSparkles style={{ color: 'var(--accent-violet-text)' }} /> Premium Add-ons
-      </h3>
-
-      <div
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))',
-          gap: '24px',
-          marginBottom: '40px',
-        }}
-      >
-        {/* Boarding */}
-        <div
-          className="glass is-clickable"
-          style={{
-            borderRadius: '26px',
-            padding: '26px',
-            display: 'flex',
-            flexDirection: 'column',
-            boxShadow: 'var(--sh-card)',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-            <IconTile icon={HiOutlineShieldCheck} tone="coral" size={44} />
-            <StatusPill status="Confirmed" label="Cage-Free Verified" />
-          </div>
-          <h4 style={{ fontSize: '1.18rem', fontWeight: 800, color: 'var(--ink)', marginBottom: '6px' }}>
-            Pet Boarding & Sitting
-          </h4>
-          <span style={{ fontSize: '1.25rem', fontWeight: 900, color: 'var(--status-danger-text)', marginBottom: '8px' }}>
-            ₹899<span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--ink-3)' }}>/night</span>
-          </span>
-          <p style={{ fontSize: '0.85rem', color: 'var(--ink-3)', lineHeight: 1.5, marginBottom: '16px', flex: 1 }}>
-            Verified homestays for {petDisplayName} while you travel. Includes daily care updates, fenced lawns & custom diet tracking.
-          </p>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '18px' }}>
-            <span style={{ fontSize: '0.72rem', background: 'var(--bg-page)', border: '1px solid var(--glass-edge)', color: 'var(--ink-2)', padding: '3px 8px', borderRadius: '6px' }}>Daily Care Logs</span>
-            <span style={{ fontSize: '0.72rem', background: 'var(--bg-page)', border: '1px solid var(--glass-edge)', color: 'var(--ink-2)', padding: '3px 8px', borderRadius: '6px' }}>Police Checked</span>
-            <span style={{ fontSize: '0.72rem', background: 'var(--bg-page)', border: '1px solid var(--glass-edge)', color: 'var(--ink-2)', padding: '3px 8px', borderRadius: '6px' }}>Custom Diet</span>
-          </div>
-          <Link
-            to={buildFlowUrl('boarding')}
-            className="btn-primary"
-            style={{ width: '100%', textAlign: 'center', textDecoration: 'none', display: 'inline-block', boxSizing: 'border-box' }}
-          >
-            Book Boarding
-          </Link>
-        </div>
-
-        {/* Training */}
-        <div
-          className="glass is-clickable"
-          style={{
-            borderRadius: '26px',
-            padding: '26px',
-            display: 'flex',
-            flexDirection: 'column',
-            boxShadow: 'var(--sh-card)',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-            <IconTile icon={HiOutlineClipboardDocumentList} tone="amber" size={44} />
-            <StatusPill status="Confirmed" label="100% Force-Free" />
-          </div>
-          <h4 style={{ fontSize: '1.18rem', fontWeight: 800, color: 'var(--ink)', marginBottom: '6px' }}>
-            Certified Training
-          </h4>
-          <span style={{ fontSize: '1.25rem', fontWeight: 900, color: 'var(--status-warning-text)', marginBottom: '8px' }}>
-            ₹1,299<span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--ink-3)' }}>/session</span>
-          </span>
-          <p style={{ fontSize: '0.85rem', color: 'var(--ink-3)', lineHeight: 1.5, marginBottom: '16px', flex: 1 }}>
-            In-home obedience, leash-pulling, and behavioral mastery with KCI-certified positive reinforcement trainers.
-          </p>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '18px' }}>
-            <span style={{ fontSize: '0.72rem', background: 'var(--bg-page)', border: '1px solid var(--glass-edge)', color: 'var(--ink-2)', padding: '3px 8px', borderRadius: '6px' }}>LIMA Certified</span>
-            <span style={{ fontSize: '0.72rem', background: 'var(--bg-page)', border: '1px solid var(--glass-edge)', color: 'var(--ink-2)', padding: '3px 8px', borderRadius: '6px' }}>Zero Shock Collars</span>
-            <span style={{ fontSize: '0.72rem', background: 'var(--bg-page)', border: '1px solid var(--glass-edge)', color: 'var(--ink-2)', padding: '3px 8px', borderRadius: '6px' }}>Trial Available</span>
-          </div>
-          <Link
-            to={buildFlowUrl('training')}
-            className="btn-primary"
-            style={{ width: '100%', textAlign: 'center', textDecoration: 'none', display: 'inline-block', boxSizing: 'border-box' }}
-          >
-            Book Trainer
-          </Link>
-        </div>
-
-        {/* Photography */}
-        <div
-          className="glass is-clickable"
-          style={{
-            borderRadius: '26px',
-            padding: '26px',
-            display: 'flex',
-            flexDirection: 'column',
-            boxShadow: 'var(--sh-card)',
-          }}
-        >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-            <IconTile icon={HiOutlineSparkles} tone="purple" size={44} />
-            <StatusPill status="In progress" label="Studio & Park" />
-          </div>
-          <h4 style={{ fontSize: '1.18rem', fontWeight: 800, color: 'var(--ink)', marginBottom: '6px' }}>
-            Pet Photography
-          </h4>
-          <span style={{ fontSize: '1.25rem', fontWeight: 900, color: 'var(--purple, #7c3aed)', marginBottom: '8px' }}>
-            ₹2,499<span style={{ fontSize: '0.75rem', fontWeight: 600, color: 'var(--ink-3)' }}> onwards</span>
-          </span>
-          <p style={{ fontSize: '0.85rem', color: 'var(--ink-3)', lineHeight: 1.5, marginBottom: '16px', flex: 1 }}>
-            Professional photoshoot with patient animal handlers, squeaker toys, allergy-safe treats, and framed keepsake album.
-          </p>
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', marginBottom: '18px' }}>
-            <span style={{ fontSize: '0.72rem', background: 'var(--bg-page)', border: '1px solid var(--glass-edge)', color: 'var(--ink-2)', padding: '3px 8px', borderRadius: '6px' }}>15+ Retouched Photos</span>
-            <span style={{ fontSize: '0.72rem', background: 'var(--bg-page)', border: '1px solid var(--glass-edge)', color: 'var(--ink-2)', padding: '3px 8px', borderRadius: '6px' }}>Framed Print</span>
-            <span style={{ fontSize: '0.72rem', background: 'var(--bg-page)', border: '1px solid var(--glass-edge)', color: 'var(--ink-2)', padding: '3px 8px', borderRadius: '6px' }}>Calming Pacing</span>
-          </div>
-          <Link
-            to={buildFlowUrl('photography')}
-            className="btn-primary"
-            style={{ width: '100%', textAlign: 'center', textDecoration: 'none', display: 'inline-block', boxSizing: 'border-box' }}
-          >
-            Book Photoshoot
-          </Link>
-        </div>
-      </div>
 
       {/* Recent Pet Bookings (Live Sync with Worker Care Logs & Certificate Status) */}
       {petBookings.length > 0 && (

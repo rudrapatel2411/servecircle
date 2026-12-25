@@ -1465,3 +1465,13 @@
 - Updated `.github/workflows/keep-alive.yml` schedule from `0 6 */2 * *` (every 2 days) to `*/10 * * * *` (every 10 minutes) with fallback to `https://servecircle.onrender.com/api/health/db` so both Render Free (15-min idle sleep) and Supabase Free stay awake.
 - Hardened `server/src/lib/prisma.ts` (`connection_limit=5`, `socket_timeout=30`, `sslmode=require`) and `server/src/services/matchingService.ts` (treating `P1017` / `10054` / `ConnectionReset` as transient).
 - **Verification**: `npm --prefix server run build` (`tsc`) exited `0`.
+
+## Working Plan — Remove Premium Add-ons Sections from Category Hubs
+1. Remove `{/* PREMIUM ADD-ONS SECTION */}` (Pet Boarding & Sitting, Certified Training, Pet Photography) and its now-unused `buildFlowUrl` helper and `HiOutlineShieldCheck` import from `client/src/pages/customer/PetHub.jsx`.
+2. Remove `{/* Premium Wellness Therapies */}` (IV Drip Therapy, Sports Recovery, Elderly Physio) and its now-unused `HiOutlineSparkles`, `HiOutlineHeart`, `HiOutlineBeaker` imports from `client/src/pages/customer/HealthWellnessHub.jsx`.
+3. Remove `{/* Premium Society Experiences */}` (Community Yoga & Zumba, EV Charger Installation, Waterless Car Wash) and its now-unused `HiOutlineHeart`, `HiOutlineBolt` imports from `client/src/pages/customer/SocietyManagementHub.jsx`.
+4. Run `npx vite build` (from `client/`) to confirm zero syntax, import, or bundle errors, and update the journal in `PROJECT_BRAIN/brain.md`.
+
+## Verification & Handoff — Remove Premium Add-ons Sections
+- Removed the 3 bottom Premium Add-ons / Experiences sections and cleaned up unused helpers/icon imports in [PetHub.jsx](client/src/pages/customer/PetHub.jsx), [HealthWellnessHub.jsx](client/src/pages/customer/HealthWellnessHub.jsx), and [SocietyManagementHub.jsx](client/src/pages/customer/SocietyManagementHub.jsx) (keeping `/customer/pet-flow`, `/customer/health-demo`, and `/customer/society-flow` routes intact in `App.jsx` so direct links do not 404).
+- Verified `npx vite build` (from `client/`): built cleanly in `8.03s` with `0` errors.

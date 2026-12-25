@@ -9,9 +9,7 @@ import {
   HiOutlineCheckCircle,
   HiOutlineSparkles,
   HiOutlineDocumentText,
-  HiOutlineHomeModern,
-  HiOutlineHeart,
-  HiOutlineBolt
+  HiOutlineHomeModern
 } from 'react-icons/hi2';
 import { GlassCard, IconTile, PrimaryButton, StatusPill } from '../../components/ui';
 import '../Dashboard.css';
@@ -188,134 +186,6 @@ const SocietyManagementHub = () => {
             </div>
             <Link to="/customer/society-flow?type=packages" className="btn-primary" style={{ marginTop: '22px', textAlign: 'center', textDecoration: 'none', display: 'block', padding: '12px 20px', fontSize: '0.88rem' }}>
               {t('societyManagement.explorePackages', 'Explore Packages')}
-            </Link>
-          </div>
-
-        </div>
-      </div>
-
-      {/* Premium Society Experiences */}
-      <div style={{ marginTop: '60px', marginBottom: '20px' }}>
-        <h2 style={{ fontSize: '1.5rem', color: 'var(--ink)', fontFamily: 'Outfit, sans-serif', fontWeight: 700, marginBottom: '24px', paddingLeft: '12px', borderLeft: '4px solid var(--blue)' }}>
-          {t('societyManagement.premiumExperiences', 'Premium Society Experiences')}
-        </h2>
-        <div style={{
-          display: 'grid',
-          gridTemplateColumns: 'repeat(auto-fit, minmax(min(280px, 100%), 1fr))',
-          gap: '20px'
-        }}>
-          
-          {/* Community Yoga & Zumba */}
-          <div className="glass is-clickable" style={{
-            borderRadius: '26px',
-            padding: '28px',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between'
-          }}>
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-                <IconTile icon={HiOutlineHeart} tone="violet" />
-                <StatusPill status="in progress">Split with Neighbors</StatusPill>
-              </div>
-              <h3 style={{ fontSize: '1.2rem', color: 'var(--ink)', fontFamily: 'Outfit, sans-serif', fontWeight: 700, marginBottom: '8px' }}>
-                {t('societyManagement.yoga', 'Community Yoga & Zumba')}
-              </h3>
-              <p style={{ fontSize: '0.84rem', color: 'var(--ink2)', lineHeight: 1.55, marginBottom: '16px' }}>
-                {t('societyManagement.yogaDesc', 'Hire a professional fitness instructor to come to your society park. Split costs with neighbors.')}
-              </p>
-              <div className="sunken" style={{ padding: '14px 16px', borderRadius: '16px', marginBottom: '18px' }}>
-                <div style={{ fontSize: '0.78rem', color: 'var(--ink3)', marginBottom: '4px' }}>Pricing &amp; Formats</div>
-                <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--ink)', fontFamily: 'Outfit, sans-serif' }}>
-                  From ₹299/person <span style={{ fontSize: '0.8rem', fontWeight: 500, color: 'var(--ink3)' }}>(or ₹1,499 private)</span>
-                </div>
-                <div style={{ fontSize: '0.76rem', color: '#2B8663', fontWeight: 600, marginTop: '4px' }}>
-                  Certified 500-HR Instructor • Sound System Included
-                </div>
-              </div>
-            </div>
-            <Link
-              to="/customer/society-flow?type=community-fitness"
-              className="btn-primary"
-              style={{ textAlign: 'center', textDecoration: 'none', display: 'block', padding: '12px 20px', fontSize: '0.88rem' }}
-            >
-              {t('societyManagement.bookInstructor', 'Book Instructor')}
-            </Link>
-          </div>
-
-          {/* EV Charger Installation */}
-          <div className="glass is-clickable" style={{
-            borderRadius: '26px',
-            padding: '28px',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between'
-          }}>
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-                <IconTile icon={HiOutlineBolt} tone="info" />
-                <StatusPill status="confirmed">RWA NOC Facilitation</StatusPill>
-              </div>
-              <h3 style={{ fontSize: '1.2rem', color: 'var(--ink)', fontFamily: 'Outfit, sans-serif', fontWeight: 700, marginBottom: '8px' }}>
-                {t('societyManagement.evCharger', 'EV Charger Installation')}
-              </h3>
-              <p style={{ fontSize: '0.84rem', color: 'var(--ink2)', lineHeight: 1.55, marginBottom: '16px' }}>
-                {t('societyManagement.evChargerDesc', 'Hassle-free Electric Vehicle charger setup at your personal parking spot with RWA NOC included.')}
-              </p>
-              <div className="sunken" style={{ padding: '14px 16px', borderRadius: '16px', marginBottom: '18px' }}>
-                <div style={{ fontSize: '0.78rem', color: 'var(--ink3)', marginBottom: '4px' }}>Setup &amp; Hardware</div>
-                <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--ink)', fontFamily: 'Outfit, sans-serif' }}>
-                  From ₹4,999 <span style={{ fontSize: '0.8rem', fontWeight: 500, color: 'var(--ink3)' }}>(3.3kW to 7.4kW Fast Wallbox)</span>
-                </div>
-                <div style={{ fontSize: '0.76rem', color: '#2B8663', fontWeight: 600, marginTop: '4px' }}>
-                  Licensed EV Engineer • RFID Lock &amp; Shock MCB Included
-                </div>
-              </div>
-            </div>
-            <Link
-              to="/customer/society-flow?type=ev-charger"
-              className="btn-primary"
-              style={{ textAlign: 'center', textDecoration: 'none', display: 'block', padding: '12px 20px', fontSize: '0.88rem' }}
-            >
-              {t('societyManagement.reqInstall', 'Request Installation')}
-            </Link>
-          </div>
-
-          {/* Waterless Car Wash */}
-          <div className="glass is-clickable" style={{
-            borderRadius: '26px',
-            padding: '28px',
-            display: 'flex',
-            flexDirection: 'column',
-            justifyContent: 'space-between'
-          }}>
-            <div>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '14px' }}>
-                <IconTile icon={HiOutlineSparkles} tone="teal" />
-                <StatusPill status="completed">100% Waterless &amp; Eco</StatusPill>
-              </div>
-              <h3 style={{ fontSize: '1.2rem', color: 'var(--ink)', fontFamily: 'Outfit, sans-serif', fontWeight: 700, marginBottom: '8px' }}>
-                {t('societyManagement.waterWash', 'Waterless Car Wash')}
-              </h3>
-              <p style={{ fontSize: '0.84rem', color: 'var(--ink2)', lineHeight: 1.55, marginBottom: '16px' }}>
-                {t('societyManagement.waterWashDesc', 'Eco-friendly, RWA-approved daily car cleaning subscription right in your parking spot.')}
-              </p>
-              <div className="sunken" style={{ padding: '14px 16px', borderRadius: '16px', marginBottom: '18px' }}>
-                <div style={{ fontSize: '0.78rem', color: 'var(--ink3)', marginBottom: '4px' }}>Monthly Subscription</div>
-                <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--ink)', fontFamily: 'Outfit, sans-serif' }}>
-                  ₹799/month onwards <span style={{ fontSize: '0.8rem', fontWeight: 500, color: 'var(--ink3)' }}>(6 Days/Week Daily)</span>
-                </div>
-                <div style={{ fontSize: '0.76rem', color: '#2B8663', fontWeight: 600, marginTop: '4px' }}>
-                  Ultra-soft Microfiber • Scratch-Free &amp; Spill-Free
-                </div>
-              </div>
-            </div>
-            <Link
-              to="/customer/society-flow?type=waterless-wash"
-              className="btn-primary"
-              style={{ textAlign: 'center', textDecoration: 'none', display: 'block', padding: '12px 20px', fontSize: '0.88rem' }}
-            >
-              {t('societyManagement.setupSub', 'Setup Subscription')}
             </Link>
           </div>
 
