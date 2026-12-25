@@ -36,6 +36,7 @@ import {
 import { playAlertSound, subscribeRealtimeEvent, triggerAlertVibration } from '../../utils/realtimeClient';
 import { fetchWorkerB2BJobs, updateWorkerB2BJobStatus } from '../../utils/b2bApi';
 import { getQuickBrowserLocation, requestBrowserGpsPermission } from '../../utils/geolocationHelper';
+import { requestApi } from '../../utils/authSession';
 import { formatDate, formatInr } from './workerHelpers';
 import { getWorkerCategory } from '../../utils/workerCategoryHelper';
 import { getQuotationPresetsForJob } from '../../utils/quotationPresets';
@@ -1368,19 +1369,12 @@ const WorkerJobs = () => {
           setConfirmArrivalCancelJob(null);
           await runAction(
             targetJob.id,
-            async () => {
-              const res = await fetch(`/api/bookings/${encodeURIComponent(targetJob.id)}/cancel`, {
+            () =>
+              requestApi(`/api/bookings/${encodeURIComponent(targetJob.id)}/cancel`, {
                 method: 'POST',
-                headers: {
-                  'Content-Type': 'application/json',
-                  Authorization: `Bearer ${token}`,
-                },
-                body: JSON.stringify({ reason: 'Worker cancelled after arrival without OTP' }),
-              });
-              const data = await res.json();
-              if (!res.ok) throw new Error(data.error || 'Could not cancel booking');
-              return data;
-            },
+                token,
+                body: { reason: 'Worker cancelled after arrival without OTP' },
+              }),
             'Booking cancelled. Post-arrival strike recorded.'
           );
         }}

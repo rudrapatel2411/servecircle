@@ -412,7 +412,7 @@ export async function createAdminService(payload) {
     method: 'POST',
     body: payload,
   });
-  invalidateBookingClientCache('catalog:');
+  invalidateBookingApiCaches(['catalog:']);
   return res;
 }
 
@@ -421,7 +421,7 @@ export async function updateAdminServiceConfig(serviceId, payload) {
     method: 'PATCH',
     body: payload,
   });
-  invalidateBookingClientCache('catalog:');
+  invalidateBookingApiCaches(['catalog:']);
   return res;
 }
 
@@ -430,7 +430,7 @@ export async function deleteAdminService(serviceId, { archive = false } = {}) {
     `/api/admin/catalog-config/services/${encodeURIComponent(serviceId)}${archive ? '?archive=1' : ''}`,
     { method: 'DELETE' }
   );
-  invalidateBookingClientCache('catalog:');
+  invalidateBookingApiCaches(['catalog:']);
   return res;
 }
 
@@ -439,7 +439,7 @@ export async function createAdminSkill(payload) {
     method: 'POST',
     body: payload,
   });
-  invalidateBookingClientCache('catalog:');
+  invalidateBookingApiCaches(['catalog:']);
   return res;
 }
 
@@ -448,7 +448,7 @@ export async function upsertAdminPlanEntitlement(payload) {
     method: 'PUT',
     body: payload,
   });
-  invalidateBookingClientCache('catalog:');
+  invalidateBookingApiCaches(['catalog:']);
   return res;
 }
 

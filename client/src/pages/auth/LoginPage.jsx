@@ -84,6 +84,8 @@ const LoginPage = () => {
   const [selectedRookieWorkerId, setSelectedRookieWorkerId] = useState(ROOKIE_WORKER_OPTIONS[0].email);
   const [selectedCustomerId, setSelectedCustomerId] = useState(CUSTOMER_OPTIONS[0].email);
 
+  const juniorCount = juniorWorkersList.length || 164;
+
   const juniorCategories = Array.from(
     juniorWorkersList
       .reduce((map, j) => {
@@ -110,6 +112,12 @@ const LoginPage = () => {
     }
     return list;
   };
+
+  useEffect(() => {
+    if (role === 'worker' && juniorWorkersList.length === 0) {
+      void loadJuniorWorkers();
+    }
+  }, [role]);
 
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -400,7 +408,7 @@ const LoginPage = () => {
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '8px', flexWrap: 'wrap', gap: '6px' }}>
                       <span style={{ fontSize: '0.78rem', fontWeight: 700, color: 'var(--navy, #0B1E4F)' }}>
                         {workerTier === 'junior'
-                          ? `Select Junior (${JUNIOR_WORKER_OPTIONS.length}):`
+                          ? `Select Junior (${juniorCount}):`
                           : workerTier === 'rookie'
                           ? `Select Rookie (${ROOKIE_WORKER_OPTIONS.length}):`
                           : 'Select Senior Worker (19):'}
@@ -412,7 +420,7 @@ const LoginPage = () => {
                     <div className="seg sk auth-tier-tabs" style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', marginBottom: '8px' }}>
                       {[
                         { id: 'senior', label: `Senior (${WORKER_OPTIONS.length})` },
-                        { id: 'junior', label: `Junior (${JUNIOR_WORKER_OPTIONS.length})` },
+                        { id: 'junior', label: `Junior (${juniorCount})` },
                         { id: 'rookie', label: `Rookie (${ROOKIE_WORKER_OPTIONS.length})` },
                       ].map((tierOption) => {
                         const active = workerTier === tierOption.id;
@@ -657,14 +665,14 @@ const LoginPage = () => {
             <div>
               <h2 className="auth-side-title">
                 {workerTier === 'junior'
-                  ? `${JUNIOR_WORKER_OPTIONS.length} Junior Workers (All 19 Categories)`
+                  ? `${juniorCount} Junior Workers (All 19 Categories)`
                   : workerTier === 'rookie'
                   ? `${ROOKIE_WORKER_OPTIONS.length} Rookie Trainees (Training Academy)`
                   : '19 Senior Worker Services Network'}
               </h2>
               <p style={{ fontSize: '0.82rem', color: 'var(--ink-2, #4E5F85)', marginBottom: '12px' }}>
                 {workerTier === 'junior'
-                  ? `Direct access for ${JUNIOR_WORKER_OPTIONS.length} Junior apprentice accounts across 82 skills (Password: `
+                  ? `Direct access for ${juniorCount} Junior apprentice accounts across 82 skills (Password: `
                   : workerTier === 'rookie'
                   ? 'Direct access for Rookie trainees learning at hubs (Password: '
                   : 'Direct access for all 19 Senior service domains (Password: '}
@@ -673,7 +681,7 @@ const LoginPage = () => {
               <div className="seg sk auth-tier-tabs" style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', marginBottom: '10px' }}>
                 {[
                   { id: 'senior', label: `Senior (${WORKER_OPTIONS.length})` },
-                  { id: 'junior', label: `Junior (${JUNIOR_WORKER_OPTIONS.length})` },
+                  { id: 'junior', label: `Junior (${juniorCount})` },
                   { id: 'rookie', label: `Rookie (${ROOKIE_WORKER_OPTIONS.length})` },
                 ].map((tierOption) => {
                   const active = workerTier === tierOption.id;
@@ -704,8 +712,8 @@ const LoginPage = () => {
                     value={juniorCategoryFilter}
                     onChange={(e) => handleJuniorCategoryChange(e.target.value)}
                   >
-                    <option value="ALL">All Categories ({JUNIOR_WORKER_OPTIONS.length})</option>
-                    {JUNIOR_CATEGORIES.map((c) => (
+                    <option value="ALL">All Categories ({juniorWorkersList.length || juniorCount})</option>
+                    {juniorCategories.map((c) => (
                       <option key={c.slug} value={c.slug}>
                         {c.name} ({c.count})
                       </option>

@@ -26,7 +26,7 @@ export function invalidateAuthMeCache(userId?: string) {
 
 const authLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: env.nodeEnv === 'test' ? 1000 : 30,
+  max: env.nodeEnv === 'test' ? 1000 : 120,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'Too many authentication attempts. Please try again later.', code: 'RATE_LIMITED' },

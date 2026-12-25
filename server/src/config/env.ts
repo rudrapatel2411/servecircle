@@ -12,6 +12,11 @@ export function isAllowedOrigin(origin?: string): boolean {
   const list = allowedOrigins.length > 0 ? allowedOrigins : ['http://localhost:5173'];
   if (list.includes(normalized)) return true;
 
+  // Allow ServeCircle's official Vercel production/preview deployment aliases
+  if (/^https:\/\/servecircle(?:-[a-z0-9-]+)?\.vercel\.app$/i.test(normalized)) {
+    return true;
+  }
+
   if ((process.env.NODE_ENV || 'development') !== 'production') {
     try {
       const parsed = new URL(normalized);
