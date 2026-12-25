@@ -45,8 +45,15 @@ const LoadingScreen = ({ message = 'Finding the best match for you…', fullScre
         padding: '32px 16px',
       }}
     >
-      <div className="gl gl-static logo-emblem" style={{ width: '76px', height: '76px', borderRadius: '26px', fontSize: '24px' }}>
-        SC
+      <div
+        className="gl gl-static logo-emblem"
+        style={{ width: '76px', height: '76px', borderRadius: '26px', padding: 0, overflow: 'hidden', background: '#ffffff' }}
+      >
+        <img
+          src="/servecircle-logo.jpg"
+          alt="ServeCircle"
+          style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+        />
       </div>
       <div style={{ textAlign: 'center' }}>
         <div style={{ fontSize: '15px', fontWeight: 600, color: 'var(--ink)' }}>{message}</div>
