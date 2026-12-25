@@ -419,7 +419,12 @@ const Sidebar = ({ panel, drawerOnly = false, inlineDesktop = false, isDrawerOpe
         <div className="sidebar-header">
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '8px', marginBottom: '12px' }}>
             <NavLink to="/" className="sidebar-logo" style={{ marginBottom: 0 }}>
-              <div className="logo-icon">SC</div>
+              <img
+                src="/servecircle-logo.jpg"
+                alt="ServeCircle"
+                className="logo-icon"
+                style={{ padding: 0, objectFit: 'cover', background: '#ffffff', border: '1px solid rgba(22, 70, 214, 0.2)' }}
+              />
               <span className="logo-text">ServeCircle</span>
             </NavLink>
             <button

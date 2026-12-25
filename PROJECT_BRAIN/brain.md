@@ -1455,3 +1455,8 @@
 - Rebuilt `FoodKitchenHub.jsx` (5 photo cards), `TravelCommuteHub.jsx` (4 photo cards + bottom SOS shield modal intact), and `EventsHub.jsx` (6 photo cards + 7th `Full Event Package` 2×2 photo collage card that toggles the full existing Theme/Vendor Builder, PDF Quote, and WhatsApp share with a `← Back to Event Services` button).
 - **Verification:** `Referenced images: 15`, `Missing or tiny: 0`, `npx vite build` (from `D:\PROJECTS\contribution projects\servecircle\client`) transformed `1002` modules and exited `0` in `10.19s` with `Dist copied images: 15`. Visual browser click-through was not re-run in this turn.
 
+
+## Brand Logo Replacement Across All Portals
+- Saved uploaded ServeCircle logo to `client/public/servecircle-logo.jpg`.
+- Replaced all old `SC` badges, SVG marks, and favicon across `client/index.html` (favicon + pre-hydration loader), `ServeCircleLogo.jsx` (`Navbar.jsx`, `LandingPage.jsx`, `ServeCircleHeroVisual.jsx`), `DashboardNavbar.jsx`, `Sidebar.jsx`, `LoadingScreen.jsx`, `LoginPage.jsx`, `RegisterPage.jsx`, `WorkerRegister.jsx`, and `WorkerIDCardModal.jsx` (printable ID card).
+- **Verification**: `npm --prefix client run build` (`vite build`, `1002` modules) exited `0` in `9.23s`.

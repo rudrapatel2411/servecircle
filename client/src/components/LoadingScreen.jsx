@@ -17,7 +17,13 @@ const LoadingScreen = ({ message = 'Finding the best match for you…', fullScre
   if (fullScreen) {
     return (
       <div className="ov" role="status" aria-live="polite">
-        <div className="gl gl-static logo-emblem">SC</div>
+        <div className="gl gl-static logo-emblem" style={{ padding: 0, overflow: 'hidden', background: '#ffffff' }}>
+          <img
+            src="/servecircle-logo.jpg"
+            alt="ServeCircle"
+            style={{ width: '100%', height: '100%', objectFit: 'cover', display: 'block' }}
+          />
+        </div>
         <div style={{ fontSize: '16px', fontWeight: 600, color: 'var(--ink)' }}>ServeCircle</div>
         <div style={{ fontSize: '13px', color: 'var(--sub)' }}>{message}</div>
         <div className="pg sk pg-indeterminate" style={{ width: '200px' }}>

@@ -76,13 +76,12 @@ const RegisterPage = () => {
       <header className="auth-top-bar">
         <div className="container auth-top-bar-inner">
           <Link to="/" className="navbar-logo" style={{ textDecoration: 'none', display: 'flex', alignItems: 'center', gap: '10px' }}>
-            <div className="auth-brand-mark" aria-hidden="true">
-              <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round">
-                <circle cx="12" cy="12" r="9" />
-                <path d="M12 7v10" />
-                <path d="M8 12h8" />
-              </svg>
-            </div>
+            <img
+              src="/servecircle-logo.jpg"
+              alt="ServeCircle"
+              className="auth-brand-mark"
+              style={{ padding: 0, objectFit: 'cover', background: '#ffffff', border: '1.5px solid rgba(22, 70, 214, 0.22)' }}
+            />
             <span className="logo-text" style={{ fontSize: '1.22rem', fontWeight: 900, color: 'var(--navy, #0B1E4F)', letterSpacing: '-0.02em' }}>ServeCircle</span>
           </Link>
           <div className="auth-top-bar-actions" style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>

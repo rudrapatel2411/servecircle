@@ -6,25 +6,29 @@ export function ServeCircleMark({ size = 36 }) {
       style={{
         width: size,
         height: size,
-        borderRadius: Math.round(size * 0.3),
-        background: 'rgba(255, 255, 255, 0.92)',
-        border: '1.5px solid rgba(22, 70, 214, 0.25)',
-        boxShadow: '0 6px 16px -6px rgba(22, 70, 214, 0.28), inset 0 1px 0 #ffffff',
+        borderRadius: Math.round(size * 0.28),
+        background: '#ffffff',
+        border: '1.5px solid rgba(22, 70, 214, 0.22)',
+        boxShadow: '0 6px 16px -6px rgba(22, 70, 214, 0.25)',
         display: 'inline-flex',
         alignItems: 'center',
         justifyContent: 'center',
-        fontFamily: 'Outfit, Inter, sans-serif',
-        fontWeight: 800,
-        fontSize: Math.round(size * 0.44),
-        letterSpacing: '-0.04em',
-        color: '#1646D6',
-        lineHeight: 1,
+        overflow: 'hidden',
         flexShrink: 0,
         userSelect: 'none',
       }}
       aria-hidden="true"
     >
-      SC
+      <img
+        src="/servecircle-logo.jpg"
+        alt="ServeCircle"
+        style={{
+          width: '100%',
+          height: '100%',
+          objectFit: 'cover',
+          display: 'block',
+        }}
+      />
     </span>
   );
 }

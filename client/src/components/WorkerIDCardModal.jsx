@@ -302,7 +302,7 @@ const WorkerIDCardModal = ({ idCard, onClose, onPhotoSelect, photoBusy = false }
           </div>
           <div class="id-card">
             <div class="card-header">
-              <div class="brand"><span style="background:#2563eb; padding:2px 6px; border-radius:4px;">SC</span> ServeCircle</div>
+              <div class="brand"><img src="${window.location.origin}/servecircle-logo.jpg" alt="ServeCircle" style="width:24px; height:24px; border-radius:6px; object-fit:cover; background:#fff; vertical-align:middle; margin-right:6px;" /> ServeCircle</div>
               <span class="badge">${isVerified ? `VERIFIED ${levelLabel}` : 'PENDING'}</span>
             </div>
             <div class="card-body">
