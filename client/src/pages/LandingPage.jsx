@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import {
   HiOutlineArrowRight,
   HiOutlineHome,
@@ -45,8 +46,40 @@ const HUBS = [
 ];
 
 const LandingPage = () => {
+  const { t } = useTranslation();
   const [activeNode, setActiveNode] = useState('homes');
   const current = NODES[activeNode];
+
+  const localizedNodes = {
+    homes: {
+      title: t('landing.p1Title', NODES.homes.title),
+      role: t('landing.homesRole', NODES.homes.role),
+      path: NODES.homes.path,
+      cta: t('landing.homesCta', NODES.homes.cta),
+    },
+    workers: {
+      title: t('landing.p2Title', NODES.workers.title),
+      role: t('landing.workersRole', NODES.workers.role),
+      path: NODES.workers.path,
+      cta: t('landing.workersCta', NODES.workers.cta),
+    },
+    societies: {
+      title: t('landing.p3Title', NODES.societies.title),
+      role: t('landing.societiesRole', NODES.societies.role),
+      path: NODES.societies.path,
+      cta: t('landing.societiesCta', NODES.societies.cta),
+    },
+  };
+  const currentDisplay = localizedNodes[activeNode] || current;
+
+  const localizedHubs = [
+    { label: t('categories.homeRepairs', 'Home Repairs'), sub: '₹199+', icon: HUBS[0].icon, path: HUBS[0].path },
+    { label: t('categories.travelCommute', 'Travel & Commute'), sub: '24/7', icon: HUBS[1].icon, path: HUBS[1].path },
+    { label: t('categories.foodKitchen', 'Food & Kitchen'), sub: t('categoriesPage.live', 'Live'), icon: HUBS[2].icon, path: HUBS[2].path },
+    { label: t('categories.petServices', 'Pet Services'), sub: t('categoriesPage.live', 'Live'), icon: HUBS[3].icon, path: HUBS[3].path },
+    { label: t('categories.relocation', 'Packers & Movers'), sub: t('categoriesPage.live', 'Live'), icon: HUBS[4].icon, path: HUBS[4].path },
+    { label: t('categories.societyManagement', 'Society Management'), sub: 'AMC', icon: HUBS[5].icon, path: HUBS[5].path },
+  ];
 
   return (
     <div className="lp-root">
@@ -54,19 +87,19 @@ const LandingPage = () => {
       <section className="lp-hero">
         <div className="lp-container lp-hero-grid">
           <div className="lp-hero-copy">
-            <span className="lp-kicker">ServeCircle Ecosystem</span>
+            <span className="lp-kicker">{t('landing.kicker', 'ServeCircle Ecosystem')}</span>
             <h1 className="lp-h1">
-              One circle connecting homes, workers &amp; societies.
+              {t('landing.h1', 'One circle connecting homes, workers & societies.')}
             </h1>
             <p className="lp-lead">
-              Book verified doorstep services with upfront pricing, give local pros fair instant payouts, and keep gated communities secure.
+              {t('landing.lead', 'Book verified doorstep services with upfront pricing, give local pros fair instant payouts, and keep gated communities secure.')}
             </p>
             <div className="lp-actions">
               <Link to="/customer/services" className="lp-btn-primary pb">
-                Explore Services <HiOutlineArrowRight />
+                {t('landing.exploreServices', 'Explore Services')} <HiOutlineArrowRight />
               </Link>
               <Link to="/worker" className="lp-btn-ghost sb gl sm">
-                Join as a Partner
+                {t('landing.joinPartner', 'Join as a Partner')}
               </Link>
             </div>
           </div>
@@ -108,8 +141,8 @@ const LandingPage = () => {
               >
                 <span className="lp-node-ico ico-blue"><HiOutlineHome /></span>
                 <span className="lp-node-text">
-                  <strong>Homes</strong>
-                  <small>110+ Services</small>
+                  <strong>{t('landing.homes', 'Homes')}</strong>
+                  <small>{t('landing.homesSub', '110+ Services')}</small>
                 </span>
               </button>
 
@@ -122,8 +155,8 @@ const LandingPage = () => {
               >
                 <span className="lp-node-ico ico-green"><HiOutlineShieldCheck /></span>
                 <span className="lp-node-text">
-                  <strong>Workers</strong>
-                  <small>Pro Portal</small>
+                  <strong>{t('landing.workers', 'Workers')}</strong>
+                  <small>{t('landing.workersSub', 'Pro Portal')}</small>
                 </span>
               </button>
 
@@ -141,19 +174,19 @@ const LandingPage = () => {
               >
                 <span className="lp-node-ico ico-amber"><HiOutlineBuildingOffice2 /></span>
                 <span className="lp-node-text">
-                  <strong>Societies</strong>
-                  <small>Facility &amp; AMC</small>
+                  <strong>{t('landing.societies', 'Societies')}</strong>
+                  <small>{t('landing.societiesSub', 'Facility & AMC')}</small>
                 </span>
               </button>
 
               {/* Active Relationship Caption */}
               <div className="lp-diagram-caption">
                 <div>
-                  <strong>{current.title}</strong>
-                  <p>{current.role}</p>
+                  <strong>{currentDisplay.title}</strong>
+                  <p>{currentDisplay.role}</p>
                 </div>
-                <Link to={current.path} className="lp-caption-link">
-                  {current.cta} <HiOutlineArrowRight />
+                <Link to={currentDisplay.path} className="lp-caption-link">
+                  {currentDisplay.cta} <HiOutlineArrowRight />
                 </Link>
               </div>
             </div>
@@ -165,26 +198,26 @@ const LandingPage = () => {
       <section className="lp-section">
         <div className="lp-container">
           <div className="lp-section-head">
-            <h2>One platform, built for everyone</h2>
-            <p>Dedicated interfaces for homes, service professionals, and residential societies.</p>
+            <h2>{t('landing.pillarsTitle', 'One platform, built for everyone')}</h2>
+            <p>{t('landing.pillarsSub', 'Dedicated interfaces for homes, service professionals, and residential societies.')}</p>
           </div>
           <div className="lp-flow-strip">
             <div className="lp-flow-step">
               <span className="lp-step-num">01</span>
-              <h3>Homes &amp; Families</h3>
-              <p>Browse 110+ everyday home, repair, and lifestyle services with transparent pricing.</p>
+              <h3>{t('landing.p1Title', 'Homes & Families')}</h3>
+              <p>{t('landing.p1Desc', 'Browse 110+ everyday home, repair, and lifestyle services with transparent pricing.')}</p>
             </div>
             <div className="lp-flow-arrow" aria-hidden="true"><HiOutlineArrowRight /></div>
             <div className="lp-flow-step">
               <span className="lp-step-num">02</span>
-              <h3>Service Professionals</h3>
-              <p>Dedicated partner portal across 19 specialized service categories.</p>
+              <h3>{t('landing.p2Title', 'Service Professionals')}</h3>
+              <p>{t('landing.p2Desc', 'Dedicated partner portal across 19 specialized service categories.')}</p>
             </div>
             <div className="lp-flow-arrow" aria-hidden="true"><HiOutlineArrowRight /></div>
             <div className="lp-flow-step">
               <span className="lp-step-num">03</span>
-              <h3>Residential Societies</h3>
-              <p>Unified society management, contracts, locations, and billing portal.</p>
+              <h3>{t('landing.p3Title', 'Residential Societies')}</h3>
+              <p>{t('landing.p3Desc', 'Unified society management, contracts, locations, and billing portal.')}</p>
             </div>
           </div>
         </div>
@@ -195,16 +228,16 @@ const LandingPage = () => {
         <div className="lp-container">
           <div className="lp-section-head lp-head-row">
             <div>
-              <h2>Popular service hubs</h2>
-              <p>110+ services across 19 everyday categories.</p>
+              <h2>{t('landing.hubsTitle', 'Popular service hubs')}</h2>
+              <p>{t('landing.hubsSub', '110+ services across 19 everyday categories.')}</p>
             </div>
             <Link to="/customer/services" className="lp-text-link">
-              View all services <HiOutlineArrowRight />
+              {t('landing.viewAllServices', 'View all services')} <HiOutlineArrowRight />
             </Link>
           </div>
           <div className="lp-hubs-grid">
-            {HUBS.map((hub) => (
-              <Link key={hub.label} to={hub.path} className="lp-hub-tile">
+            {localizedHubs.map((hub) => (
+              <Link key={hub.path + hub.label} to={hub.path} className="lp-hub-tile">
                 <span className="lp-hub-ico">{hub.icon}</span>
                 <div>
                   <strong>{hub.label}</strong>
@@ -221,11 +254,11 @@ const LandingPage = () => {
         <div className="lp-container lp-footer-inner">
           <ServeCircleLogo size={32} showText={true} light={false} />
           <div className="lp-footer-links">
-            <Link to="/customer/services">Services</Link>
-            <Link to="/worker">For Workers</Link>
-            <Link to="/b2b">For Societies</Link>
-            <Link to="/about">About</Link>
-            <Link to="/customer/trust-safety">Trust &amp; Safety</Link>
+            <Link to="/customer/services">{t('nav.services', 'Services')}</Link>
+            <Link to="/worker">{t('landing.forWorkers', 'For Workers')}</Link>
+            <Link to="/b2b">{t('landing.forSocieties', 'For Societies')}</Link>
+            <Link to="/about">{t('nav.about', 'About')}</Link>
+            <Link to="/customer/trust-safety">{t('navExtra.trustSafety', 'Trust & Safety')}</Link>
           </div>
           <span className="lp-footer-copy">© 2026 ServeCircle</span>
         </div>

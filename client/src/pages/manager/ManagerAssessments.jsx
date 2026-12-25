@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
+import { useTranslation } from 'react-i18next';
 import {
   HiOutlineCalendarDays,
   HiOutlineCheckCircle,
@@ -48,6 +49,7 @@ const STATUS_BADGE = {
 };
 
 const WorkerVerification = () => {
+  const { t } = useTranslation();
   const [activeTab, setActiveTab] = useState('applications');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -65,7 +67,10 @@ const WorkerVerification = () => {
   // Filters
   const [statusFilter, setStatusFilter] = useState('');
   const [categoryFilter, setCategoryFilter] = useState('');
+  const [experienceFilter, setExperienceFilter] = useState('');
+  const [sortBy, setSortBy] = useState('newest');
   const [search, setSearch] = useState('');
+  const [autoScheduling, setAutoScheduling] = useState(false);
 
   // Modals
   const [reviewModal, setReviewModal] = useState(null); // { app, action }
@@ -130,6 +135,8 @@ const WorkerVerification = () => {
     const qs = new URLSearchParams();
     if (statusFilter) qs.set('status', statusFilter);
     if (categoryFilter) qs.set('categorySlug', categoryFilter);
+    if (experienceFilter) qs.set('experienceBand', experienceFilter);
+    if (sortBy && sortBy !== 'newest') qs.set('sortBy', sortBy);
     if (search.trim()) qs.set('search', search.trim());
     const appsRes = await requestApi(`/api/manager/applications?${qs.toString()}`);
     setApplications(appsRes.applications || []);
@@ -199,7 +206,37 @@ const WorkerVerification = () => {
       .catch((err) => setError(err.message || 'Failed to filter applications'))
       .finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statusFilter, categoryFilter]);
+  }, [statusFilter, categoryFilter, experienceFilter, sortBy]);
+
+  const handleAutoScreenAndSchedule = async (screenOnly = false) => {
+    setAutoScheduling(true);
+    setError('');
+    setSuccess('');
+    try {
+      const endpoint = screenOnly
+        ? '/api/manager/applications/ai-screen'
+        : '/api/manager/appointments/auto-schedule-daily';
+      const res = await requestApi(endpoint, {
+        method: 'POST',
+        body: {
+          ...(categoryFilter ? { categorySlug: categoryFilter } : {}),
+          ...(experienceFilter ? { experienceBand: experienceFilter } : {}),
+        },
+      });
+      if (screenOnly) {
+        setSuccess(
+          `AI Screened ${res.screenedCount} application(s): ${res.approvedForAssessment} passed for practical interview, ${res.infoRequested} flagged for details.`
+        );
+      } else {
+        setSuccess(res.message || `Auto-scheduled ${res.scheduledCount || 0} interview(s).`);
+      }
+      await loadAll();
+    } catch (err) {
+      setError(err.message || 'Auto-scheduling failed');
+    } finally {
+      setAutoScheduling(false);
+    }
+  };
 
   const handleSearchSubmit = (e) => {
     e.preventDefault();
@@ -468,7 +505,7 @@ const WorkerVerification = () => {
     <div className="page-content">
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', flexWrap: 'wrap', gap: '12px' }}>
         <div>
-          <h1 className="page-title">Worker Applications & Practical Assessments</h1>
+          <h1 className="page-title">{t('managerExtra.assessmentsTitle', 'Worker Applications & Practical Assessments')}</h1>
           <p className="page-subtitle">
             {applications.filter((a) => ['SUBMITTED', 'UNDER_REVIEW', 'INFO_REQUESTED'].includes(a.status)).length} pending reviews ·{' '}
             {appointments.filter((a) => ['SCHEDULED', 'RESCHEDULED', 'CONFIRMED'].includes(a.status)).length} active appointments ·{' '}
@@ -537,14 +574,42 @@ const WorkerVerification = () => {
                 onChange={(e) => setSearch(e.target.value)}
               />
             </div>
-            <select className="form-input" style={{ width: 'auto' }} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+            <select className="form-input" style={{ flex: '1 1 140px', maxWidth: '100%', minWidth: 0 }} value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
               {APP_STATUS_OPTIONS.map((o) => <option key={o.value} value={o.value}>{o.label}</option>)}
             </select>
-            <select className="form-input" style={{ width: 'auto' }} value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
-              <option value="">All Categories</option>
+            <select className="form-input" style={{ flex: '1 1 140px', maxWidth: '100%', minWidth: 0 }} value={categoryFilter} onChange={(e) => setCategoryFilter(e.target.value)}>
+              <option value="">{t('managerExtra.allCategories', 'All Categories')}</option>
               {categories.map((c) => <option key={c.id} value={c.slug}>{c.name}</option>)}
             </select>
+            <select className="form-input" style={{ flex: '1 1 140px', maxWidth: '100%', minWidth: 0 }} value={experienceFilter} onChange={(e) => setExperienceFilter(e.target.value)}>
+              <option value="">{t('managerExtra.allExperience', 'All Experience')}</option>
+              <option value="fresher">Fresher (0 yrs)</option>
+              <option value="1_2_years">1–2 Years</option>
+              <option value="3_5_years">3–5 Years</option>
+              <option value="5_plus">5+ Years</option>
+            </select>
+            <select className="form-input" style={{ flex: '1 1 140px', maxWidth: '100%', minWidth: 0 }} value={sortBy} onChange={(e) => setSortBy(e.target.value)}>
+              <option value="newest">Newest First</option>
+              <option value="experience_desc">Most Experienced</option>
+              <option value="experience_asc">Least Experienced</option>
+            </select>
             <button type="submit" className="pb sz-s">Filter</button>
+            <button
+              type="button"
+              className="sb gl sm sz-s"
+              disabled={autoScheduling}
+              onClick={() => handleAutoScreenAndSchedule(true)}
+            >
+              {autoScheduling ? t('common.loading', 'Running AI...') : t('managerExtra.aiScreenPending', 'AI Screen Pending')}
+            </button>
+            <button
+              type="button"
+              className="pb sz-s"
+              disabled={autoScheduling}
+              onClick={() => handleAutoScreenAndSchedule(false)}
+            >
+              <HiOutlineCalendarDays /> {autoScheduling ? t('common.loading', 'Scheduling...') : t('managerExtra.aiAutoSchedule', 'AI Auto-Schedule Daily')}
+            </button>
           </form>
 
           {loading ? (
@@ -569,6 +634,11 @@ const WorkerVerification = () => {
                           Experience: <strong>{app.experienceYears} yrs</strong> ({app.workerProfile?.experienceBand})
                           {app.experienceNotes ? ` — "${app.experienceNotes}"` : ''}
                         </div>
+                        {app.adminInstructions && app.adminInstructions.startsWith('[AI Fit') && (
+                          <div style={{ fontSize: '0.78rem', color: '#1d4ed8', background: '#eff6ff', border: '1px solid #bfdbfe', padding: '5px 10px', borderRadius: '8px', marginTop: '6px', display: 'inline-block' }}>
+                            {app.adminInstructions}
+                          </div>
+                        )}
                         {app.workerInfoResponse && (
                           <div className="sk" style={{ fontSize: '0.82rem', color: 'var(--ok)', padding: '8px 12px', borderRadius: '10px', marginTop: '6px' }}>
                             <strong>Applicant Info Response:</strong> {app.workerInfoResponse}

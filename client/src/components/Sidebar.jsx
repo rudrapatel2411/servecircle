@@ -74,6 +74,7 @@ const sidebarConfig = {
   admin: [
     { path: '/admin', icon: <HiOutlineHome />, labelKey: 'admin.dashboard', end: true },
     { path: '/admin/bookings', icon: <HiOutlineClipboardDocumentList />, labelKey: 'admin.bookings' },
+    { path: '/admin/services', icon: <HiOutlineSquares2X2 />, labelKey: 'admin.services', fallbackLabel: 'Service Catalog' },
     { path: '/admin/activity', icon: <HiOutlineChartBar />, labelKey: 'admin.activity', fallbackLabel: 'Activity & Subscriptions' },
     { path: '/admin/emergency', icon: <HiOutlineExclamationTriangle style={{ color: '#dc2626' }} />, labelKey: 'admin.emergency', fallbackLabel: 'Emergency Dispatch' },
     { path: '/admin/ads', icon: <HiOutlineSparkles style={{ color: '#d97706' }} />, labelKey: 'admin.ads', fallbackLabel: 'Advertisements' },
@@ -181,6 +182,7 @@ function useDrawerAccessibility({ isOpen, onClose, drawerRef, closeBtnRef, retur
    GENERAL SERVICES CATEGORY SIDEBAR (Desktop & Mobile/Tablet Drawer)
    ===================================================== */
 const GeneralServicesSidebar = ({ drawerOnly = false, inlineDesktop = false, isDrawerOpen = false, onCloseDrawer, returnFocusRef }) => {
+  const { t } = useTranslation();
   const location = useLocation();
   const drawerRef = useRef(null);
   const closeBtnRef = useRef(null);
@@ -269,26 +271,26 @@ const GeneralServicesSidebar = ({ drawerOnly = false, inlineDesktop = false, isD
                 <span className="category-sidebar-link-icon" style={{ color: 'var(--blue)' }}>
                   <HiOutlineHome size={18} />
                 </span>
-                <span className="category-sidebar-link-text">My Home Cockpit</span>
+                <span className="category-sidebar-link-text">{t('categoriesPage.myHomeCockpit', 'My Home Cockpit')}</span>
                 <span className="pill s-info" style={{ marginLeft: 'auto', fontSize: '0.65rem' }}>Hub</span>
               </>
             )}
           </NavLink>
 
-          <div className="category-nav-label">Categories</div>
+          <div className="category-nav-label">{t('nav.services', 'Categories')}</div>
           {generalServicesCategories.map((cat) => {
             if (cat.comingSoon) {
               return (
                 <div
                   key={cat.path}
                   className="category-sidebar-link category-sidebar-link--disabled"
-                  title="Coming Soon"
+                  title={t('categoriesPage.comingSoon', 'Coming Soon')}
                 >
                   <span className="category-sidebar-link-icon" style={{ color: 'var(--ink3)' }}>
                     {cat.icon}
                   </span>
                   <span className="category-sidebar-link-text">{cat.label}</span>
-                  <span className="category-coming-soon-badge">Soon</span>
+                  <span className="category-coming-soon-badge">{t('categoriesPage.soon', 'Soon')}</span>
                 </div>
               );
             }
@@ -330,7 +332,7 @@ const GeneralServicesSidebar = ({ drawerOnly = false, inlineDesktop = false, isD
             className="category-back-link"
           >
             <HiOutlineArrowLeft size={16} />
-            <span>Back to All Categories</span>
+            <span>{t('categoriesPage.backToAll', 'Back to All Categories')}</span>
           </NavLink>
         </div>
       </aside>
@@ -439,7 +441,7 @@ const Sidebar = ({ panel, drawerOnly = false, inlineDesktop = false, isDrawerOpe
           </div>
           <div className="sidebar-panel-badge">
             <span className="panel-badge-abbr">{panelInfo?.icon}</span>
-            <span className="panel-badge-name">{panelInfo?.label}</span>
+            <span className="panel-badge-name">{t(`panels.${panel}`, panelInfo?.label)}</span>
           </div>
         </div>
 

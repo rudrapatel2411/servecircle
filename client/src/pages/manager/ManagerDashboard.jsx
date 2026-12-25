@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import {
   HiOutlineClipboardDocumentCheck,
   HiOutlineAcademicCap,
@@ -15,6 +16,7 @@ import '../Dashboard.css';
 import '../admin/AdminPages.css';
 
 export default function ManagerDashboard() {
+  const { t } = useTranslation();
   const [data, setData] = useState(null);
   const [pendingEmergencies, setPendingEmergencies] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -52,7 +54,7 @@ export default function ManagerDashboard() {
 
   const kpis = [
     {
-      label: 'Pending Worker Apps',
+      label: t('manager.workers', 'Pending Worker Apps'),
       value: stats.pendingApplications ?? 0,
       icon: <HiOutlineClipboardDocumentCheck />,
       color: '#2563eb',
@@ -60,7 +62,7 @@ export default function ManagerDashboard() {
       to: '/manager/workers',
     },
     {
-      label: 'Scheduled Assessments',
+      label: t('navExtra.schedule', 'Scheduled Assessments'),
       value: stats.scheduledAppointments ?? 0,
       icon: <HiOutlineCalendarDays />,
       color: '#7c3aed',
@@ -68,7 +70,7 @@ export default function ManagerDashboard() {
       to: '/manager/workers',
     },
     {
-      label: 'Pending Test Grades',
+      label: t('manager.training', 'Pending Test Grades'),
       value: stats.pendingGradeTests ?? 0,
       icon: <HiOutlineAcademicCap />,
       color: '#d97706',
@@ -76,7 +78,7 @@ export default function ManagerDashboard() {
       to: '/manager/training',
     },
     {
-      label: 'City Workers',
+      label: t('admin.workers', 'City Workers'),
       value: stats.totalWorkers ?? 0,
       icon: <HiOutlineUsers />,
       color: '#059669',
@@ -92,7 +94,7 @@ export default function ManagerDashboard() {
           <div style={{ display: 'inline-flex', alignItems: 'center', gap: '6px', padding: '4px 10px', borderRadius: '999px', background: '#eff6ff', color: '#1d4ed8', fontSize: '0.8rem', fontWeight: 700, marginBottom: '6px' }}>
             <HiOutlineMapPin /> City: {cityLabel}
           </div>
-          <h2>Manager Operations</h2>
+          <h2>{t('panels.manager', 'Manager Operations')}</h2>
           <p>Review worker skill applications, conduct assessments, and manage rookie training &amp; tests.</p>
         </div>
         <button className="btn btn-outline btn-sm" onClick={loadDashboard} disabled={loading}>

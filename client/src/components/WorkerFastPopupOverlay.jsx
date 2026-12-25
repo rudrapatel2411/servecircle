@@ -11,6 +11,7 @@ import {
   HiOutlineXMark,
 } from 'react-icons/hi2';
 import { getSession } from '../utils/authSession';
+import { recordKnownBrowserLocation, requestBrowserGpsPermission } from '../utils/geolocationHelper';
 import {
   fetchWorkerJobsBundle,
   getWorkerSession,
@@ -88,7 +89,7 @@ export default function WorkerFastPopupOverlay() {
   );
   const [tick, setTick] = useState(0);
   const seenIdsRef = useRef(new Set());
-  const lastSentGpsRef = useRef({ lat: null, lng: null, ts: 0 });
+  const lastSentGpsRef = useRef({ lat: null, lng: null, acc: null, ts: 0 });
 
   const showNotice = (msg) => {
     setFeedback(msg);
@@ -252,19 +253,23 @@ export default function WorkerFastPopupOverlay() {
         prev.lat !== null && prev.lng !== null
           ? distanceMeters(prev.lat, prev.lng, coords.latitude, coords.longitude)
           : Infinity;
+      const curAcc = Math.round(coords.accuracy || 0);
+      const accuracyImproved =
+        typeof prev.acc === 'number' && prev.acc > 250 && curAcc > 0 && curAcc <= prev.acc * 0.6;
 
-      // Throttle: send only if moved >= 25 meters OR >= 25 seconds since last update
-      if (movedM < 25 && now - prev.ts < 25000) return;
+      // Throttle: send if moved >= 25m, accuracy improved >= 40%, OR >= 25s elapsed
+      if (movedM < 25 && !accuracyImproved && now - prev.ts < 25000) return;
 
-      lastSentGpsRef.current = { lat: coords.latitude, lng: coords.longitude, ts: now };
+      lastSentGpsRef.current = { lat: coords.latitude, lng: coords.longitude, acc: curAcc, ts: now };
       setGpsWarning('');
 
       const payload = {
         latitude: Number(coords.latitude.toFixed(6)),
         longitude: Number(coords.longitude.toFixed(6)),
-        accuracyMeters: Math.round(coords.accuracy || 0),
+        accuracyMeters: curAcc,
         locationPermissionState: 'granted',
       };
+      recordKnownBrowserLocation(payload);
       window.dispatchEvent(
         new CustomEvent('servecircle:worker-gps-updated', {
           detail: {
@@ -445,13 +450,57 @@ export default function WorkerFastPopupOverlay() {
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
+            flexWrap: 'wrap',
             gap: '8px',
           }}
         >
           <span>{visibleGpsWarning}</span>
-          <button type="button" className="xb" onClick={() => setGpsWarning('')} aria-label="Dismiss GPS notice">
-            <HiOutlineXMark size={15} />
-          </button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
+            <button
+              type="button"
+              className="pb sz-s"
+              style={{ padding: '4px 10px', fontSize: '11px' }}
+              onClick={async () => {
+                try {
+                  const loc = await requestBrowserGpsPermission();
+                  const payload = {
+                    latitude: loc.latitude,
+                    longitude: loc.longitude,
+                    accuracyMeters: loc.accuracyMeters,
+                    locationPermissionState: 'granted',
+                  };
+                  lastSentGpsRef.current = {
+                    lat: loc.latitude,
+                    lng: loc.longitude,
+                    acc: loc.accuracyMeters,
+                    ts: Date.now(),
+                  };
+                  setGpsWarning('');
+                  window.dispatchEvent(
+                    new CustomEvent('servecircle:worker-gps-updated', {
+                      detail: {
+                        permission: 'granted',
+                        lat: payload.latitude,
+                        lng: payload.longitude,
+                        accuracyM: payload.accuracyMeters,
+                        updatedAt: new Date().toISOString(),
+                      },
+                    })
+                  );
+                  if (!emitWorkerHeartbeat(payload)) {
+                    await sendWorkerHeartbeat(token, payload).catch(() => {});
+                  }
+                } catch (err) {
+                  setGpsWarning(err?.message || 'Allow location permission in your browser settings and retry.');
+                }
+              }}
+            >
+              Allow GPS
+            </button>
+            <button type="button" className="xb" onClick={() => setGpsWarning('')} aria-label="Dismiss GPS notice">
+              <HiOutlineXMark size={15} />
+            </button>
+          </div>
         </div>
       )}
       {audioBlocked && (
@@ -501,7 +550,7 @@ export default function WorkerFastPopupOverlay() {
             animation: 'up 0.35s var(--ez) forwards',
           }}
         >
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', marginBottom: '8px' }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '8px' }}>
             <span className={req.bookingMode === 'ADVANCE' ? 'pl wn' : 'pl inf'} style={{ gap: '5px', fontWeight: 700 }}>
               <HiOutlineBolt /> {req.bookingMode === 'ADVANCE' ? 'SCHEDULED ADVANCE REQUEST' : 'URGENT FAST REQUEST'}
             </span>

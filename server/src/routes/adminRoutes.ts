@@ -48,7 +48,7 @@ import {
   processCancellationRefund,
   updateWithdrawalStatusAdmin,
 } from '../services/workerPayoutService.js';
-import { computePlatformRevenueAnalytics } from '../services/analyticsService.js';
+import { computePlatformRevenueAnalytics, invalidateAnalyticsCache, type AnalyticsRange } from '../services/analyticsService.js';
 import { adminDispatchEmergencyWorker, getActivityLedger, getBookingDispatchBundle } from '../services/bookingService.js';
 import { haversineDistanceKm } from '../services/geoService.js';
 import { enqueueNotificationOutbox, flushNotificationOutbox } from '../services/outboxService.js';
@@ -508,16 +508,202 @@ adminRouter.get(
       prisma.serviceCatalogItem.findMany({
         include: {
           category: { select: { id: true, slug: true, name: true } },
-          requiredSkill: { select: { id: true, name: true } },
+          requiredSkill: { select: { id: true, slug: true, name: true } },
           planEntitlements: {
             include: { plan: { select: { id: true, code: true, name: true } } },
           },
+          _count: { select: { bookings: true } },
         },
         orderBy: [{ category: { sortOrder: 'asc' } }, { name: 'asc' }],
       }),
-      prisma.serviceCategory.findMany({ orderBy: { sortOrder: 'asc' } }),
+      prisma.serviceCategory.findMany({
+        include: {
+          skills: {
+            where: { isActive: true },
+            orderBy: { name: 'asc' },
+          },
+        },
+        orderBy: { sortOrder: 'asc' },
+      }),
     ]);
     res.json({ plans, services, categories });
+  })
+);
+
+function slugifyCatalogName(input: string): string {
+  return input
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 80);
+}
+
+adminRouter.post(
+  '/catalog-config/skills',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      categoryId: z.string().uuid(),
+      name: z.string().trim().min(2).max(120),
+      description: z.string().trim().max(400).optional(),
+    });
+    const data = schema.parse(req.body);
+    const category = await prisma.serviceCategory.findUnique({ where: { id: data.categoryId } });
+    if (!category) throw new AppError(404, 'Category not found', 'CATEGORY_NOT_FOUND');
+
+    const existing = await prisma.serviceSkill.findFirst({
+      where: {
+        categoryId: data.categoryId,
+        name: { equals: data.name, mode: 'insensitive' },
+      },
+    });
+    if (existing) {
+      res.status(200).json({ skill: existing, existed: true });
+      return;
+    }
+
+    let baseSlug = slugifyCatalogName(data.name) || 'custom-skill';
+    let slug = baseSlug;
+    let suffix = 1;
+    while (await prisma.serviceSkill.findUnique({ where: { slug } })) {
+      slug = `${baseSlug}-${suffix}`;
+      suffix += 1;
+    }
+
+    const skill = await prisma.serviceSkill.create({
+      data: {
+        categoryId: data.categoryId,
+        slug,
+        name: data.name,
+        description: data.description || null,
+        isActive: true,
+      },
+    });
+
+    invalidateCatalogRouteCache();
+    invalidateCatalogMapsCache();
+    await recordAdminAudit({
+      adminId: req.auth!.userId,
+      action: 'SERVICE_SKILL_CREATED',
+      targetType: 'ServiceSkill',
+      targetId: skill.id,
+      newState: { categoryId: data.categoryId, name: skill.name, slug: skill.slug },
+    });
+
+    res.status(201).json({ skill });
+  })
+);
+
+adminRouter.post(
+  '/catalog-config/services',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      name: z.string().trim().min(2).max(140),
+      slug: z.string().trim().min(2).max(100).optional(),
+      description: z.string().trim().max(1000).optional().nullable(),
+      categoryId: z.string().uuid(),
+      requiredSkillId: z.string().uuid(),
+      basePrice: z.number().int().min(1).max(500000).optional(),
+      standardPrice: z.number().int().min(1).max(500000),
+      premiumPrice: z.number().int().min(1).max(500000),
+      estimatedDurationMin: z.number().int().min(10).max(1440).default(60),
+      defaultBookingMode: z.nativeEnum(BookingMode).default(BookingMode.FAST),
+      allowFast: z.boolean().default(true),
+      allowAdvance: z.boolean().default(true),
+      isAdvanceOriented: z.boolean().default(false),
+      isEmergencyEligible: z.boolean().default(false),
+      workflowKey: z.string().trim().min(2).max(60).default('common'),
+      imageUrl: z.string().trim().max(500).optional().nullable(),
+      tags: z.array(z.string().trim().max(50)).max(20).optional(),
+      isActive: z.boolean().default(true),
+    });
+    const data = schema.parse(req.body);
+    if (!data.allowFast && !data.allowAdvance) {
+      throw new AppError(400, 'Enable at least one booking mode (FAST or ADVANCE).', 'INVALID_BOOKING_MODES');
+    }
+
+    const [category, skill] = await Promise.all([
+      prisma.serviceCategory.findUnique({ where: { id: data.categoryId } }),
+      prisma.serviceSkill.findUnique({ where: { id: data.requiredSkillId } }),
+    ]);
+    if (!category) throw new AppError(404, 'Category not found', 'CATEGORY_NOT_FOUND');
+    if (!skill) throw new AppError(404, 'Required skill not found', 'SKILL_NOT_FOUND');
+
+    const requestedSlug = data.slug ? slugifyCatalogName(data.slug) : slugifyCatalogName(data.name);
+    if (!requestedSlug) throw new AppError(400, 'Valid service slug could not be generated.', 'INVALID_SLUG');
+
+    let finalSlug = requestedSlug;
+    if (data.slug) {
+      const dup = await prisma.serviceCatalogItem.findUnique({ where: { slug: finalSlug } });
+      if (dup) throw new AppError(409, `A service with slug "${finalSlug}" already exists.`, 'DUPLICATE_SLUG');
+    } else {
+      let counter = 2;
+      while (await prisma.serviceCatalogItem.findUnique({ where: { slug: finalSlug } })) {
+        finalSlug = `${requestedSlug}-${counter}`;
+        counter += 1;
+      }
+    }
+
+    const basePrice = data.basePrice ?? data.standardPrice;
+    const workflowConfig: Record<string, unknown> = {
+      requiresBeforePhoto: data.workflowKey === 'cleaning' || data.workflowKey === 'inspection' || data.workflowKey === 'quote_first',
+      requiresAfterPhoto: data.workflowKey === 'cleaning' || data.workflowKey === 'inspection' || data.workflowKey === 'quote_first',
+    };
+    if (data.imageUrl && data.imageUrl.trim()) {
+      workflowConfig.imageUrl = data.imageUrl.trim();
+    }
+
+    const created = await prisma.serviceCatalogItem.create({
+      data: {
+        slug: finalSlug,
+        name: data.name,
+        description: data.description || null,
+        categoryId: data.categoryId,
+        requiredSkillId: data.requiredSkillId,
+        basePrice,
+        standardPrice: data.standardPrice,
+        premiumPrice: Math.max(data.premiumPrice, data.standardPrice),
+        estimatedDurationMin: data.estimatedDurationMin,
+        defaultBookingMode: data.defaultBookingMode,
+        allowFast: data.allowFast,
+        allowAdvance: data.allowAdvance,
+        isAdvanceOriented: data.isAdvanceOriented,
+        isEmergencyEligible: data.isEmergencyEligible,
+        workflowKey: data.workflowKey,
+        workflowConfig: workflowConfig as Prisma.InputJsonValue,
+        tags: (data.tags && data.tags.length > 0 ? data.tags : []) as Prisma.InputJsonValue,
+        isActive: data.isActive,
+      },
+      include: {
+        category: { select: { id: true, slug: true, name: true } },
+        requiredSkill: { select: { id: true, slug: true, name: true } },
+        planEntitlements: {
+          include: { plan: { select: { id: true, code: true, name: true } } },
+        },
+        _count: { select: { bookings: true } },
+      },
+    });
+
+    invalidateCatalogRouteCache();
+    invalidateCatalogMapsCache();
+    invalidateSubscriptionConfigCaches();
+    invalidateAnalyticsCache();
+
+    await recordAdminAudit({
+      adminId: req.auth!.userId,
+      action: 'SERVICE_CATALOG_CREATED',
+      targetType: 'ServiceCatalogItem',
+      targetId: created.id,
+      newState: {
+        slug: created.slug,
+        name: created.name,
+        categoryId: created.categoryId,
+        standardPrice: created.standardPrice,
+        premiumPrice: created.premiumPrice,
+      },
+    });
+
+    res.status(201).json({ service: created });
   })
 );
 
@@ -525,12 +711,22 @@ adminRouter.patch(
   '/catalog-config/services/:id',
   asyncHandler(async (req, res) => {
     const schema = z.object({
+      name: z.string().trim().min(2).max(140).optional(),
+      description: z.string().trim().max(1000).optional().nullable(),
+      categoryId: z.string().uuid().optional(),
+      requiredSkillId: z.string().uuid().optional(),
       defaultBookingMode: z.nativeEnum(BookingMode).optional(),
       allowFast: z.boolean().optional(),
       allowAdvance: z.boolean().optional(),
       isAdvanceOriented: z.boolean().optional(),
-      standardPrice: z.number().int().min(1).optional(),
-      premiumPrice: z.number().int().min(1).optional(),
+      isEmergencyEligible: z.boolean().optional(),
+      basePrice: z.number().int().min(1).max(500000).optional(),
+      standardPrice: z.number().int().min(1).max(500000).optional(),
+      premiumPrice: z.number().int().min(1).max(500000).optional(),
+      estimatedDurationMin: z.number().int().min(10).max(1440).optional(),
+      workflowKey: z.string().trim().min(2).max(60).optional(),
+      imageUrl: z.string().trim().max(500).optional().nullable(),
+      tags: z.array(z.string().trim().max(50)).max(20).optional(),
       isActive: z.boolean().optional(),
     });
     const data = schema.parse(req.body);
@@ -538,20 +734,75 @@ adminRouter.patch(
     const prev = await prisma.serviceCatalogItem.findUnique({ where: { id: serviceId } });
     if (!prev) throw new AppError(404, 'Service not found', 'SERVICE_NOT_FOUND');
 
+    const nextAllowFast = data.allowFast ?? prev.allowFast;
+    const nextAllowAdvance = data.allowAdvance ?? prev.allowAdvance;
+    if (!nextAllowFast && !nextAllowAdvance) {
+      throw new AppError(400, 'At least one booking mode (FAST or ADVANCE) must remain enabled.', 'INVALID_BOOKING_MODES');
+    }
+
+    if (data.categoryId) {
+      const cat = await prisma.serviceCategory.findUnique({ where: { id: data.categoryId } });
+      if (!cat) throw new AppError(404, 'Category not found', 'CATEGORY_NOT_FOUND');
+    }
+    if (data.requiredSkillId) {
+      const skill = await prisma.serviceSkill.findUnique({ where: { id: data.requiredSkillId } });
+      if (!skill) throw new AppError(404, 'Required skill not found', 'SKILL_NOT_FOUND');
+    }
+
+    const { imageUrl, tags, ...rest } = data;
+    const updateData: Prisma.ServiceCatalogItemUpdateInput = {
+      ...rest,
+      ...(data.standardPrice !== undefined && data.basePrice === undefined ? { basePrice: data.standardPrice } : {}),
+    };
+
+    if (imageUrl !== undefined) {
+      const currentCfg =
+        prev.workflowConfig && typeof prev.workflowConfig === 'object' && !Array.isArray(prev.workflowConfig)
+          ? { ...(prev.workflowConfig as Record<string, unknown>) }
+          : {};
+      if (imageUrl && imageUrl.trim()) {
+        currentCfg.imageUrl = imageUrl.trim();
+      } else {
+        delete currentCfg.imageUrl;
+      }
+      updateData.workflowConfig = currentCfg as Prisma.InputJsonValue;
+    }
+
+    if (tags !== undefined) {
+      updateData.tags = tags as Prisma.InputJsonValue;
+    }
+
     const updated = await prisma.serviceCatalogItem.update({
       where: { id: serviceId },
-      data,
+      data: updateData,
+      include: {
+        category: { select: { id: true, slug: true, name: true } },
+        requiredSkill: { select: { id: true, slug: true, name: true } },
+        planEntitlements: {
+          include: { plan: { select: { id: true, code: true, name: true } } },
+        },
+        _count: { select: { bookings: true } },
+      },
     });
     invalidateCatalogRouteCache();
     invalidateCatalogMapsCache();
     invalidateSubscriptionConfigCaches();
+    invalidateAnalyticsCache();
 
     await recordAdminAudit({
       adminId: req.auth!.userId,
       action: 'SERVICE_CONFIG_UPDATED',
       targetType: 'ServiceCatalogItem',
       targetId: serviceId,
-      previousState: { allowFast: prev.allowFast, allowAdvance: prev.allowAdvance, defaultBookingMode: prev.defaultBookingMode },
+      previousState: {
+        name: prev.name,
+        standardPrice: prev.standardPrice,
+        premiumPrice: prev.premiumPrice,
+        isActive: prev.isActive,
+        allowFast: prev.allowFast,
+        allowAdvance: prev.allowAdvance,
+        defaultBookingMode: prev.defaultBookingMode,
+      },
       newState: data as Prisma.InputJsonValue,
     });
 
@@ -559,11 +810,78 @@ adminRouter.patch(
   })
 );
 
+adminRouter.delete(
+  '/catalog-config/services/:id',
+  asyncHandler(async (req, res) => {
+    const serviceId = String(req.params.id);
+    const prev = await prisma.serviceCatalogItem.findUnique({
+      where: { id: serviceId },
+      include: { _count: { select: { bookings: true } } },
+    });
+    if (!prev) throw new AppError(404, 'Service not found', 'SERVICE_NOT_FOUND');
+
+    const forceArchive = req.query.archive === '1' || req.query.archive === 'true';
+    if (prev._count.bookings > 0 || forceArchive) {
+      const archived = await prisma.serviceCatalogItem.update({
+        where: { id: serviceId },
+        data: { isActive: false },
+        include: {
+          category: { select: { id: true, slug: true, name: true } },
+          requiredSkill: { select: { id: true, slug: true, name: true } },
+          _count: { select: { bookings: true } },
+        },
+      });
+      invalidateCatalogRouteCache();
+      invalidateCatalogMapsCache();
+      invalidateSubscriptionConfigCaches();
+      invalidateAnalyticsCache();
+      await recordAdminAudit({
+        adminId: req.auth!.userId,
+        action: 'SERVICE_CATALOG_ARCHIVED',
+        targetType: 'ServiceCatalogItem',
+        targetId: serviceId,
+        previousState: { isActive: prev.isActive, bookingsCount: prev._count.bookings },
+        newState: { isActive: false },
+      });
+      res.json({
+        archived: true,
+        deleted: false,
+        message:
+          prev._count.bookings > 0
+            ? `Service archived (hidden from customers) because ${prev._count.bookings} booking(s) reference it.`
+            : 'Service archived cleanly.',
+        service: archived,
+      });
+      return;
+    }
+
+    await prisma.serviceCatalogItem.delete({ where: { id: serviceId } });
+    invalidateCatalogRouteCache();
+    invalidateCatalogMapsCache();
+    invalidateSubscriptionConfigCaches();
+    invalidateAnalyticsCache();
+    await recordAdminAudit({
+      adminId: req.auth!.userId,
+      action: 'SERVICE_CATALOG_DELETED',
+      targetType: 'ServiceCatalogItem',
+      targetId: serviceId,
+      previousState: { slug: prev.slug, name: prev.name },
+    });
+
+    res.json({
+      deleted: true,
+      archived: false,
+      message: `Service "${prev.name}" deleted permanently.`,
+    });
+  })
+);
+
 adminRouter.put(
   '/catalog-config/entitlements',
   asyncHandler(async (req, res) => {
     const schema = z.object({
-      planCode: z.nativeEnum(SubscriptionTier),
+      planCode: z.nativeEnum(SubscriptionTier).optional(),
+      planId: z.string().uuid().optional(),
       serviceId: z.string().uuid(),
       canAccessService: z.boolean(),
       allowFast: z.boolean(),
@@ -572,7 +890,12 @@ adminRouter.put(
       notes: z.string().trim().max(300).optional(),
     });
     const data = schema.parse(req.body);
-    const plan = await prisma.subscriptionPlan.findUnique({ where: { code: data.planCode } });
+    if (!data.planCode && !data.planId) {
+      throw new AppError(400, 'planCode or planId is required', 'PLAN_REQUIRED');
+    }
+    const plan = data.planId
+      ? await prisma.subscriptionPlan.findUnique({ where: { id: data.planId } })
+      : await prisma.subscriptionPlan.findUnique({ where: { code: data.planCode! } });
     if (!plan) throw new AppError(404, 'Plan not found', 'PLAN_NOT_FOUND');
 
     const entitlement = await prisma.planServiceEntitlement.upsert({
@@ -814,8 +1137,19 @@ adminRouter.patch(
 
 adminRouter.get(
   '/analytics',
-  asyncHandler(async (_req, res) => {
-    const analytics = await computePlatformRevenueAnalytics({});
+  asyncHandler(async (req, res) => {
+    const rawRange = typeof req.query.range === 'string' ? req.query.range : '6m';
+    const range: AnalyticsRange =
+      rawRange === '7d' || rawRange === '30d' || rawRange === '6m' || rawRange === 'all' ? rawRange : '6m';
+    const cityFilter =
+      typeof req.query.city === 'string' && req.query.city && req.query.city !== 'ALL' ? req.query.city : null;
+    const bypassCache = req.query.refresh === '1' || req.query.refresh === 'true';
+
+    const analytics = await computePlatformRevenueAnalytics({
+      cityFilter,
+      range,
+      bypassCache,
+    });
     res.json(analytics);
   })
 );
@@ -1059,94 +1393,138 @@ adminRouter.get(
   })
 );
 
-// ── Real PostgreSQL Analytics (Admin) ─────────────────────────────────────
+// ── Live Dispatch Radar & Demand Heatmap (Admin) ────────────────────────
 adminRouter.get(
-  '/analytics',
+  '/ops-heatmap',
   asyncHandler(async (_req, res) => {
-    const now = new Date();
-    const sixMonthsAgo = new Date(now.getFullYear(), now.getMonth() - 5, 1);
+    const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    const since7d = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000);
 
-    const [
-      totalCustomers,
-      activeWorkers,
-      b2bPartners,
-      recentBookings,
-      allPaidBookingsAgg,
-      b2bPaidAgg,
-    ] = await Promise.all([
-      prisma.user.count({ where: { role: UserRole.CUSTOMER } }),
-      prisma.workerProfile.count({ where: { isApprovedWorker: true } }),
-      prisma.b2BOrganization.count(),
+    const [activeBookings, workers, recentDemand] = await Promise.all([
       prisma.booking.findMany({
-        where: { createdAt: { gte: sixMonthsAgo }, status: { not: BookingStatus.CANCELLED } },
+        where: {
+          status: {
+            in: [
+              BookingStatus.SEARCHING,
+              BookingStatus.NO_WORKER_FOUND,
+              BookingStatus.PENDING_WORKER_ACCEPTANCE,
+              BookingStatus.CONFIRMED,
+              BookingStatus.ACCEPTED,
+              BookingStatus.EN_ROUTE,
+              BookingStatus.ARRIVED,
+              BookingStatus.IN_PROGRESS,
+            ],
+          },
+        },
         select: {
           id: true,
-          totalAmount: true,
+          bookingCode: true,
           status: true,
+          bookingMode: true,
+          isEmergency: true,
+          city: true,
+          address: true,
+          latitude: true,
+          longitude: true,
           createdAt: true,
-          service: { select: { name: true } },
+          service: { select: { name: true, slug: true } },
+          customer: { select: { fullName: true } },
+          matchingSession: {
+            select: {
+              status: true,
+              currentStage: true,
+              currentRadiusKm: true,
+              diagnostics: true,
+            },
+          },
         },
+        orderBy: [{ isEmergency: 'desc' }, { createdAt: 'desc' }],
+        take: 80,
       }),
-      prisma.booking.aggregate({
-        where: { status: { in: [BookingStatus.COMPLETED, BookingStatus.CLOSED] } },
-        _sum: { totalAmount: true },
-        _count: { id: true },
+      prisma.workerProfile.findMany({
+        where: {
+          isApprovedWorker: true,
+          latitude: { not: null },
+          longitude: { not: null },
+        },
+        select: {
+          id: true,
+          workerCode: true,
+          city: true,
+          dutyStatus: true,
+          isReadyToGo: true,
+          socketConnected: true,
+          isOccupied: true,
+          latitude: true,
+          longitude: true,
+          locationAccuracyM: true,
+          ratingAvg: true,
+          user: { select: { fullName: true, phone: true } },
+          approvedSkills: {
+            take: 3,
+            select: { skill: { select: { name: true } } },
+          },
+        },
+        orderBy: [{ dutyStatus: 'asc' }, { updatedAt: 'desc' }],
+        take: 150,
       }),
-      prisma.b2BInvoice.aggregate({
-        where: { status: 'PAID' },
-        _sum: { totalAmountInr: true },
+      prisma.booking.findMany({
+        where: {
+          OR: [
+            { createdAt: { gte: since24h } },
+            { status: BookingStatus.NO_WORKER_FOUND, createdAt: { gte: since7d } },
+          ],
+          status: { not: BookingStatus.CANCELLED },
+        },
+        select: {
+          id: true,
+          status: true,
+          city: true,
+          latitude: true,
+          longitude: true,
+          isEmergency: true,
+          service: { select: { name: true } },
+          matchingSession: { select: { currentStage: true, currentRadiusKm: true } },
+        },
+        orderBy: { createdAt: 'desc' },
+        take: 160,
       }),
     ]);
 
-    const monthLabels = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
-    const buckets: Array<{ key: string; month: string; revenue: number; bookings: number }> = [];
-    const bucketMap = new Map<string, { key: string; month: string; revenue: number; bookings: number }>();
-
-    for (let i = 5; i >= 0; i -= 1) {
-      const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-      const key = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
-      const entry = { key, month: monthLabels[d.getMonth()], revenue: 0, bookings: 0 };
-      buckets.push(entry);
-      bucketMap.set(key, entry);
+    const cityHotspots = new Map<
+      string,
+      { city: string; bookings24h: number; unmetDemand: number; avgLat: number; avgLng: number }
+    >();
+    for (const row of recentDemand) {
+      const c = String(row.city || 'Other').trim() || 'Other';
+      const entry = cityHotspots.get(c) || {
+        city: c,
+        bookings24h: 0,
+        unmetDemand: 0,
+        avgLat: row.latitude,
+        avgLng: row.longitude,
+      };
+      entry.bookings24h += 1;
+      if (row.status === BookingStatus.NO_WORKER_FOUND) entry.unmetDemand += 1;
+      cityHotspots.set(c, entry);
     }
-
-    const serviceMap = new Map<string, { name: string; count: number; revenue: number }>();
-    for (const b of recentBookings) {
-      const key = `${b.createdAt.getFullYear()}-${String(b.createdAt.getMonth() + 1).padStart(2, '0')}`;
-      const bucket = bucketMap.get(key);
-      if (bucket) {
-        bucket.bookings += 1;
-        bucket.revenue += b.totalAmount || 0;
-      }
-      const svcName = b.service?.name || 'Service';
-      const svc = serviceMap.get(svcName) || { name: svcName, count: 0, revenue: 0 };
-      svc.count += 1;
-      svc.revenue += b.totalAmount || 0;
-      serviceMap.set(svcName, svc);
-    }
-
-    const sortedServices = Array.from(serviceMap.values())
-      .sort((a, b) => b.count - a.count || b.revenue - a.revenue)
-      .slice(0, 5);
-    const maxCount = sortedServices[0]?.count || 1;
-    const topServices = sortedServices.map((s) => ({
-      ...s,
-      pct: Math.max(8, Math.round((s.count / maxCount) * 100)),
-    }));
-
-    const totalRevenue = (allPaidBookingsAgg._sum.totalAmount || 0) + (b2bPaidAgg._sum.totalAmountInr || 0);
-    const completedBookings = allPaidBookingsAgg._count.id || 0;
 
     res.json({
-      kpis: {
-        totalCustomers,
-        activeWorkers,
-        b2bPartners,
-        totalRevenue,
-        completedBookings,
+      generatedAt: new Date().toISOString(),
+      summary: {
+        searching: activeBookings.filter((b) => b.status === BookingStatus.SEARCHING).length,
+        emergencyOpen: activeBookings.filter((b) => b.isEmergency && b.status === BookingStatus.SEARCHING).length,
+        noWorkerFound: recentDemand.filter((b) => b.status === BookingStatus.NO_WORKER_FOUND).length,
+        activeExecution: activeBookings.filter((b) =>
+          ([BookingStatus.ACCEPTED, BookingStatus.EN_ROUTE, BookingStatus.ARRIVED, BookingStatus.IN_PROGRESS] as BookingStatus[]).includes(b.status)
+        ).length,
+        workersOnline: workers.filter((w) => w.dutyStatus === 'online' && w.isReadyToGo).length,
+        workersOccupied: workers.filter((w) => w.isOccupied).length,
       },
-      monthlyData: buckets.map(({ month, revenue, bookings }) => ({ month, revenue, bookings })),
-      topServices,
+      activeBookings,
+      workers,
+      demandZones: recentDemand.slice(0, 60),
+      cityHotspots: Array.from(cityHotspots.values()).sort((a, b) => b.bookings24h - a.bookings24h),
     });
   })
 );

@@ -456,6 +456,8 @@
 .sc-ai-messages {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
   padding: 20px 20px 14px;
   display: flex;
   flex-direction: column;
@@ -774,9 +776,16 @@
   .sc-ai-shell {
     width: 100vw;
     height: 100dvh;
+    max-height: 100dvh;
     border-radius: 0;
     border: none;
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+
+  .sc-ai-main {
+    height: 100%;
+    overflow: hidden;
   }
 
   .sc-ai-history-scrim {
@@ -818,7 +827,30 @@
   }
 
   .sc-ai-messages {
-    padding: 14px 12px 10px;
+    padding: 12px 12px 10px;
+  }
+
+  .sc-ai-welcome {
+    padding: 10px 6px;
+  }
+
+  .sc-ai-welcome h3 {
+    margin: 10px 0 4px;
+    font-size: 1.02rem;
+  }
+
+  .sc-ai-welcome p {
+    margin: 0 0 12px;
+    font-size: 0.8rem;
+  }
+
+  .sc-ai-quick-chip {
+    padding: 7px 11px;
+    font-size: 0.76rem;
+  }
+
+  .sc-ai-textarea {
+    font-size: 16px;
   }
 
   .sc-ai-msg-bubble {

@@ -95,7 +95,13 @@ const AdminDashboard = () => {
           <h1 className="page-title">Admin Dashboard</h1>
           <p className="page-subtitle">Live dispatch, worker status, and platform metrics.</p>
         </div>
-        <div style={{ display: 'flex', alignItems: 'center', gap: '10px' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+          <Link to="/admin/services" className="btn btn-outline" style={{ textDecoration: 'none' }}>
+            Manage Services
+          </Link>
+          <Link to="/admin/analytics" className="btn btn-outline" style={{ textDecoration: 'none' }}>
+            Analytics
+          </Link>
           <Link to="/admin/bookings" className="pb sz-s" style={{ textDecoration: 'none' }}>
             Operations &amp; Matching Hub →
           </Link>

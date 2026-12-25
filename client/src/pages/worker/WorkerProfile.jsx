@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import {
   HiOutlineCamera,
   HiOutlineCheckBadge,
@@ -20,6 +21,7 @@ import '../Dashboard.css';
 import './WorkerPages.css';
 
 const WorkerProfile = () => {
+  const { t } = useTranslation();
   const { token, refreshProfile } = useWorkerAuth();
   const [profile, setProfile] = useState(null);
   const [idCard, setIdCard] = useState(null);
@@ -124,7 +126,7 @@ const WorkerProfile = () => {
     <div className="page-content">
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
         <div>
-          <h1 className="page-title">Worker Profile &amp; ID Card</h1>
+          <h1 className="page-title">{t('worker.profile', 'Worker Profile')} &amp; ID Card</h1>
           <p className="page-subtitle">Worker Code: <strong>{profile?.workerCode}</strong></p>
         </div>
         <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
@@ -137,7 +139,7 @@ const WorkerProfile = () => {
               <HiOutlineIdentification size={16} /> View / Download ID Card
             </button>
           )}
-          <Link to="/worker" className="btn btn-outline btn-sm">← Dashboard</Link>
+          <Link to="/worker" className="btn btn-outline btn-sm">← {t('nav.dashboard', 'Dashboard')}</Link>
         </div>
       </div>
 

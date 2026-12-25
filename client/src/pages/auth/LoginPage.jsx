@@ -19,7 +19,6 @@ import { requestAuth, roleHome, saveSession } from '../../utils/authSession.js';
 import { setWorkerSession } from '../worker/workerApi.js';
 import LanguageToggle from '../../components/LanguageToggle';
 import { AlertBanner, IconTile } from '../../components/ui';
-import JUNIOR_WORKER_OPTIONS from '../../data/juniorWorkers.json';
 import './AuthPages.css';
 
 // ── 5 Customer Accounts ─────────────────────────────────────────────
@@ -60,15 +59,6 @@ const ROOKIE_WORKER_OPTIONS = [
   { num: 3, name: 'Deepak Solanki', skill: 'Fresh Rookie (Choose Service)', email: 'rookie.fresh@gmail.com', password: 'worker123' },
 ];
 
-const JUNIOR_CATEGORIES = Array.from(
-  JUNIOR_WORKER_OPTIONS.reduce((map, j) => {
-    const prev = map.get(j.categorySlug) || { slug: j.categorySlug, name: j.categoryName, count: 0 };
-    prev.count += 1;
-    map.set(j.categorySlug, prev);
-    return map;
-  }, new Map()).values()
-);
-
 const ADMIN_OPTION = { name: 'Admin System', email: 'admin2@gmail.com', password: 'Admin@123' };
 const MANAGER_OPTION = { name: 'Ahmedabad City Manager', email: 'manager@gmail.com', password: 'Manager@123' };
 const B2B_OPTION = { name: 'Green Valley Manager', email: 'b2b@gmail.com', password: 'B2B@123' };
@@ -88,15 +78,38 @@ const LoginPage = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [workerTier, setWorkerTier] = useState('senior');
   const [juniorCategoryFilter, setJuniorCategoryFilter] = useState('ALL');
+  const [juniorWorkersList, setJuniorWorkersList] = useState([]);
   const [selectedWorkerId, setSelectedWorkerId] = useState(WORKER_OPTIONS[0].email);
-  const [selectedJuniorWorkerId, setSelectedJuniorWorkerId] = useState(JUNIOR_WORKER_OPTIONS[0].email);
+  const [selectedJuniorWorkerId, setSelectedJuniorWorkerId] = useState('');
   const [selectedRookieWorkerId, setSelectedRookieWorkerId] = useState(ROOKIE_WORKER_OPTIONS[0].email);
   const [selectedCustomerId, setSelectedCustomerId] = useState(CUSTOMER_OPTIONS[0].email);
 
+  const juniorCategories = Array.from(
+    juniorWorkersList
+      .reduce((map, j) => {
+        const prev = map.get(j.categorySlug) || { slug: j.categorySlug, name: j.categoryName, count: 0 };
+        prev.count += 1;
+        map.set(j.categorySlug, prev);
+        return map;
+      }, new Map())
+      .values()
+  );
+
   const filteredJuniorWorkers =
     juniorCategoryFilter === 'ALL'
-      ? JUNIOR_WORKER_OPTIONS
-      : JUNIOR_WORKER_OPTIONS.filter((j) => j.categorySlug === juniorCategoryFilter);
+      ? juniorWorkersList
+      : juniorWorkersList.filter((j) => j.categorySlug === juniorCategoryFilter);
+
+  const loadJuniorWorkers = async () => {
+    if (juniorWorkersList.length > 0) return juniorWorkersList;
+    const mod = await import('../../data/juniorWorkers.json');
+    const list = Array.isArray(mod?.default) ? mod.default : [];
+    setJuniorWorkersList(list);
+    if (list[0] && !selectedJuniorWorkerId) {
+      setSelectedJuniorWorkerId(list[0].email);
+    }
+    return list;
+  };
 
   const [error, setError] = useState('');
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -117,16 +130,16 @@ const LoginPage = () => {
       setEmail(c.email);
       setPassword(c.password);
     } else if (panelRole === 'worker') {
+      if (workerTier === 'junior') {
+        void handleWorkerTierChange('junior');
+        return;
+      }
       const list =
-        workerTier === 'junior'
-          ? JUNIOR_WORKER_OPTIONS
-          : workerTier === 'rookie'
+        workerTier === 'rookie'
           ? ROOKIE_WORKER_OPTIONS
           : WORKER_OPTIONS;
       const selectedId =
-        workerTier === 'junior'
-          ? selectedJuniorWorkerId
-          : workerTier === 'rookie'
+        workerTier === 'rookie'
           ? selectedRookieWorkerId
           : selectedWorkerId;
       const w = list.find((item) => item.email === selectedId) || list[0];
@@ -154,21 +167,22 @@ const LoginPage = () => {
     }
   };
 
-  const handleWorkerTierChange = (tier) => {
+  const handleWorkerTierChange = async (tier) => {
     setWorkerTier(tier);
     setError('');
-    const list =
-      tier === 'junior'
-        ? JUNIOR_WORKER_OPTIONS
-        : tier === 'rookie'
-        ? ROOKIE_WORKER_OPTIONS
-        : WORKER_OPTIONS;
-    const targetEmail =
-      tier === 'junior'
-        ? selectedJuniorWorkerId
-        : tier === 'rookie'
-        ? selectedRookieWorkerId
-        : selectedWorkerId;
+    if (tier === 'junior') {
+      const list = await loadJuniorWorkers();
+      const targetEmail = selectedJuniorWorkerId || list[0]?.email;
+      const item = list.find((w) => w.email === targetEmail) || list[0];
+      if (item) {
+        setSelectedJuniorWorkerId(item.email);
+        setEmail(item.email);
+        setPassword(item.password);
+      }
+      return;
+    }
+    const list = tier === 'rookie' ? ROOKIE_WORKER_OPTIONS : WORKER_OPTIONS;
+    const targetEmail = tier === 'rookie' ? selectedRookieWorkerId : selectedWorkerId;
     const item = list.find((w) => w.email === targetEmail) || list[0];
     setEmail(item.email);
     setPassword(item.password);
@@ -180,8 +194,8 @@ const LoginPage = () => {
     setError('');
     const list =
       catSlug === 'ALL'
-        ? JUNIOR_WORKER_OPTIONS
-        : JUNIOR_WORKER_OPTIONS.filter((j) => j.categorySlug === catSlug);
+        ? juniorWorkersList
+        : juniorWorkersList.filter((j) => j.categorySlug === catSlug);
     const first = list[0];
     if (first) {
       setSelectedJuniorWorkerId(first.email);
@@ -202,7 +216,7 @@ const LoginPage = () => {
     setError('');
     const list =
       tier === 'junior'
-        ? JUNIOR_WORKER_OPTIONS
+        ? juniorWorkersList
         : tier === 'rookie'
         ? ROOKIE_WORKER_OPTIONS
         : WORKER_OPTIONS;
@@ -304,7 +318,7 @@ const LoginPage = () => {
               className="seg sk auth-role-tabs"
               role="tablist"
               aria-label="Portal Role"
-              style={{ width: '100%', display: 'grid', gridTemplateColumns: 'repeat(5, minmax(0, 1fr))', marginBottom: '18px' }}
+              style={{ width: '100%', marginBottom: '18px' }}
             >
               {[
                 { id: 'customer', label: 'Customer', icon: HiOutlineUser },
@@ -430,8 +444,8 @@ const LoginPage = () => {
                           onChange={(e) => handleJuniorCategoryChange(e.target.value)}
                           aria-label="Filter junior worker category"
                         >
-                          <option value="ALL">All Categories ({JUNIOR_WORKER_OPTIONS.length} Juniors)</option>
-                          {JUNIOR_CATEGORIES.map((c) => (
+                          <option value="ALL">All Categories ({juniorWorkersList.length} Juniors)</option>
+                          {juniorCategories.map((c) => (
                             <option key={c.slug} value={c.slug}>
                               {c.name} ({c.count} Juniors)
                             </option>

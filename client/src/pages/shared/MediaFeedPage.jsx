@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import {
   HiBookmark,
   HiOutlineArrowTopRightOnSquare,
@@ -182,6 +183,7 @@ function AdPostCard({ ad, isHighlighted, onToggleSave, onTrackClick, onShare, ea
 }
 
 export default function MediaFeedPage() {
+  const { t } = useTranslation();
   const session = getSession();
   const userCity = session?.user?.city || 'Bhavnagar';
   const [searchParams, setSearchParams] = useSearchParams();
@@ -370,7 +372,7 @@ export default function MediaFeedPage() {
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '10px' }}>
               <div>
                 <h1 style={{ margin: 0, fontSize: '1.25rem', fontWeight: 800, color: '#0b1e4f', fontFamily: 'Outfit, sans-serif' }}>
-                  ServeCircle Media
+                  {t('navExtra.media', 'ServeCircle Media')}
                 </h1>
                 <p style={{ margin: '2px 0 0', fontSize: '0.76rem', color: '#64748b' }}>
                   Local offers &amp; approved community ads
@@ -440,7 +442,7 @@ export default function MediaFeedPage() {
                   onChange={(e) => setCategoryFilter(e.target.value)}
                   aria-label="Filter by category"
                 >
-                  <option value="ALL">All Categories</option>
+                  <option value="ALL">{t('managerExtra.allCategories', 'All Categories')}</option>
                   {AD_CATEGORIES.map((c) => (
                     <option key={c} value={c}>{c}</option>
                   ))}
@@ -601,9 +603,18 @@ export default function MediaFeedPage() {
       <AdApplyModal
         isOpen={showApply}
         onClose={() => setShowApply(false)}
-        onCreated={() => {
-          showToast('Ad submitted! Waiting for Admin approval.');
-          setActiveTab('my');
+        onCreated={(createdAd) => {
+          if (createdAd?.status === 'APPROVED') {
+            showToast('Ad AI Auto-Approved & Live Now!');
+            setActiveTab('feed');
+            void loadFeed(true);
+          } else if (createdAd?.status === 'REJECTED') {
+            showToast(createdAd.rejectionReason || 'Ad declined by AI safety check.');
+            setActiveTab('my');
+          } else {
+            showToast('Ad submitted! Queued for Admin review.');
+            setActiveTab('my');
+          }
           fetchMyAds().then(setMyAds).catch(() => {});
         }}
       />

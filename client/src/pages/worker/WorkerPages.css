@@ -685,7 +685,7 @@
 /* Training Module Library & Progress Bar Layout */
 .worker-page-content .training-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(290px, 100%), 1fr));
   gap: 18px;
 }
 
@@ -782,6 +782,7 @@
   padding: 12px 16px;
   font-size: 0.92rem;
   color: var(--ink, #0B1E4F);
+  border-radius: 14px;
   box-sizing: border-box;
 }
 
@@ -897,7 +898,7 @@
 }
 
 .worker-page-content .dashboard-grid:has(> .stat-card) {
-  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)) !important;
+  grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)) !important;
   gap: 18px !important;
 }
 
@@ -920,8 +921,10 @@
   transition: transform 0.35s var(--ease, cubic-bezier(0.22, 1, 0.36, 1)), box-shadow 0.35s;
 }
 
-.worker-page-content .btn-primary:hover {
-  transform: scale(1.04);
+@media (hover: hover) {
+  .worker-page-content .btn-primary:hover {
+    transform: scale(1.04);
+  }
 }
 
 .worker-page-content .btn-outline {
@@ -977,9 +980,9 @@
 .sos-modal textarea:not(.fld),
 .worker-call-modal input:not(.fld),
 .worker-call-modal textarea:not(.fld) {
-  background: var(--sunken, rgba(213, 224, 245, 0.65));
+  background-color: var(--sunken, rgba(213, 224, 245, 0.65));
   border: 1px solid rgba(255, 255, 255, 0.78);
-  border-radius: 16px;
+  border-radius: 14px;
   box-shadow: inset 2px 3px 6px rgba(11, 30, 79, 0.06), inset -1px -1px 2px rgba(255, 255, 255, 0.8);
 }
 

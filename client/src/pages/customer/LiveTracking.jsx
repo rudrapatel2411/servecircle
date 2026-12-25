@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import {
   HiOutlineArrowLeft,
   HiOutlineCheckCircle,
@@ -59,6 +60,7 @@ function getStageIndex(status, isPaymentSettled = false) {
 }
 
 export default function LiveTracking() {
+  const { t } = useTranslation();
   const { bookingId } = useParams();
   const navigate = useNavigate();
 
@@ -95,7 +97,7 @@ export default function LiveTracking() {
     setTimeout(() => setToast(''), 5000);
   };
 
-  const loadBooking = async () => {
+  const loadBooking = async (options = {}) => {
     if (loadInFlightRef.current) {
       loadQueuedRef.current = true;
       return;
@@ -104,9 +106,9 @@ export default function LiveTracking() {
     try {
       let target = null;
       if (bookingId) {
-        target = await fetchCustomerBookingById(bookingId);
+        target = await fetchCustomerBookingById(bookingId, options);
       } else {
-        const list = await fetchCustomerBookings();
+        const list = await fetchCustomerBookings(options);
         target =
           list.find((b) =>
             [
@@ -154,7 +156,7 @@ export default function LiveTracking() {
       setLoading(false);
       if (loadQueuedRef.current) {
         loadQueuedRef.current = false;
-        void loadBooking();
+        void loadBooking({ force: true });
       }
     }
   };
@@ -165,38 +167,108 @@ export default function LiveTracking() {
 
   useEffect(() => {
     if (!booking?.id) return undefined;
-    const refreshIfMatch = (payload) => {
-      if (!payload?.bookingId || payload.bookingId === booking.id) {
-        loadBooking();
-      }
-    };
     const u1 = subscribeRealtimeEvent('booking:status_updated', (p) => {
-      if (p?.bookingId === booking.id) {
-        playAlertSound(p?.isEmergency ? 'URGENT' : 'normal');
-        triggerAlertVibration();
-        loadBooking();
+      if (p?.bookingId !== booking.id) return;
+      playAlertSound(p?.isEmergency ? 'URGENT' : 'normal');
+      triggerAlertVibration();
+      // Patch scalar state immediately in-place so Customer UI updates in <300ms
+      setBooking((prev) => {
+        if (!prev) return prev;
+        return {
+          ...prev,
+          ...(p.status ? { status: p.status } : {}),
+          ...(p.subStatus ? { subStatus: p.subStatus } : {}),
+          ...(p.acceptedAt ? { acceptedAt: p.acceptedAt } : {}),
+          ...(p.enRouteAt ? { enRouteAt: p.enRouteAt } : {}),
+          ...(p.arrivedAt ? { arrivedAt: p.arrivedAt } : {}),
+          ...(p.otpVerifiedAt ? { otpVerifiedAt: p.otpVerifiedAt } : {}),
+          ...(p.startedAt ? { startedAt: p.startedAt } : {}),
+          ...(p.completedAt ? { completedAt: p.completedAt } : {}),
+          ...(p.workerContactUnlocked !== undefined ? { workerContactUnlocked: p.workerContactUnlocked } : {}),
+          ...(p.estimatedDistanceKm !== undefined ? { estimatedDistanceKm: p.estimatedDistanceKm } : {}),
+          ...(p.estimatedArrivalNote ? { estimatedArrivalNote: p.estimatedArrivalNote } : {}),
+          ...(p.workflowState
+            ? { workflowState: p.workflowState }
+            : p.aiProofAudit
+            ? { workflowState: { ...(prev.workflowState || {}), aiProofAudit: p.aiProofAudit } }
+            : {}),
+          ...(p.worker
+            ? {
+                assignedWorker: {
+                  ...(prev.assignedWorker || {}),
+                  ...p.worker,
+                  user: p.worker.user || {
+                    id: p.worker.id,
+                    fullName: p.worker.name || prev.assignedWorker?.user?.fullName,
+                    phone: p.worker.phone ?? prev.assignedWorker?.user?.phone,
+                  },
+                },
+              }
+            : {}),
+        };
+      });
+      // Only refetch full relation graph when nested lists/totals changed (proofs, completion, cancel, or missing worker details)
+      if (
+        p?.proofStage ||
+        p?.proofRemovedId ||
+        p?.status === 'COMPLETED' ||
+        p?.status === 'CANCELLED' ||
+        p?.status === 'NO_WORKER_FOUND' ||
+        (p?.status === 'ACCEPTED' && !p?.worker?.phone)
+      ) {
+        void loadBooking({ force: true });
       }
     });
     const u2 = subscribeRealtimeEvent('booking:otp_ready', (p) => {
-      if (p?.bookingId === booking.id) {
-        playAlertSound('important');
-        triggerAlertVibration();
-        loadBooking();
+      if (p?.bookingId !== booking.id) return;
+      playAlertSound('important');
+      triggerAlertVibration();
+      if (p?.otp) {
+        setBooking((prev) =>
+          prev
+            ? {
+                ...prev,
+                status: 'ARRIVED',
+                arrivedAt: p.arrivedAt || new Date().toISOString(),
+                workerContactUnlocked: true,
+                otpRecord: {
+                  ...(prev.otpRecord || {}),
+                  otp: p.otp,
+                  expiresAt: p.otpExpiresAt || prev.otpRecord?.expiresAt,
+                  verifiedAt: null,
+                },
+              }
+            : prev
+        );
+      } else {
+        void loadBooking({ force: true });
       }
     });
     const u3 = subscribeRealtimeEvent('booking:quote_received', (p) => {
       if (p?.bookingId === booking.id) {
         playAlertSound('important');
-        loadBooking();
+        loadBooking({ force: true });
       }
     });
     const u4 = subscribeRealtimeEvent('booking:payment_updated', async (p) => {
       if (!p?.bookingId || p.bookingId === booking.id) {
-        await loadBooking();
         const isDone =
           p?.status === 'CLOSED' ||
           ['PAID', 'CASH_COLLECTED'].includes(p?.paymentStatus) ||
           Boolean(p?.serviceDone);
+        if (p?.bookingId === booking.id) {
+          setBooking((prev) =>
+            prev
+              ? {
+                  ...prev,
+                  ...(p.status ? { status: p.status } : {}),
+                  ...(p.paymentStatus ? { paymentStatus: p.paymentStatus } : {}),
+                  ...(p.completedAt ? { completedAt: p.completedAt } : {}),
+                  ...(p.closedAt ? { closedAt: p.closedAt } : {}),
+                }
+              : prev
+          );
+        }
         if (isDone && !redirectedToRatingRef.current) {
           redirectedToRatingRef.current = true;
           playAlertSound('important');
@@ -205,10 +277,26 @@ export default function LiveTracking() {
           setTimeout(() => {
             navigate(`/customer/review/${booking.id}?paid=1`);
           }, 900);
+        } else {
+          void loadBooking({ force: true });
         }
       }
     });
-    const u5 = subscribeRealtimeEvent('booking:matching_stage', refreshIfMatch);
+    const u5 = subscribeRealtimeEvent('booking:matching_stage', (p) => {
+      if (p?.bookingId !== booking.id) return;
+      setBooking((prev) =>
+        prev
+          ? {
+              ...prev,
+              matchingSession: {
+                ...(prev.matchingSession || {}),
+                currentStage: p.stage ?? p.stageNumber ?? prev.matchingSession?.currentStage,
+                currentRadiusKm: p.radiusKm ?? prev.matchingSession?.currentRadiusKm,
+              },
+            }
+          : prev
+      );
+    });
     const u6 = subscribeRealtimeEvent('booking:worker_location', (p) => {
       if (p?.bookingId === booking.id) {
         setLiveWorkerLoc({
@@ -221,7 +309,7 @@ export default function LiveTracking() {
       }
     });
 
-    // Socket.IO handles instant live pushes; keep light 20s backup poll (or 8s if disconnected)
+    // Socket.IO handles instant live pushes; keep light 20s backup poll (or 10s if disconnected)
     let pollCounter = 0;
     const interval = setInterval(() => {
       if (
@@ -243,7 +331,7 @@ export default function LiveTracking() {
       if (sockConnected && pollCounter % 2 !== 0) {
         return; // 20s effective interval when live socket is active
       }
-      loadBooking();
+      loadBooking({ force: true });
     }, 10000);
 
     return () => {
@@ -254,7 +342,7 @@ export default function LiveTracking() {
 
   useEffect(() => {
     if (booking?.status !== 'EN_ROUTE') return undefined;
-    const timer = setInterval(() => setNowMs(Date.now()), 1000);
+    const timer = setInterval(() => setNowMs(Date.now()), 3000);
     return () => clearInterval(timer);
   }, [booking?.status]);
 
@@ -281,8 +369,26 @@ export default function LiveTracking() {
     if (!booking) return;
     setBusy(true);
     try {
-      await regenerateBookingOtp(booking.id);
-      await loadBooking();
+      const res = await regenerateBookingOtp(booking.id);
+      if (res?.otp) {
+        setBooking((prev) =>
+          prev
+            ? {
+                ...prev,
+                otpRecord: {
+                  ...(prev.otpRecord || {}),
+                  otp: res.otp,
+                  expiresAt: res.expiresAt || prev.otpRecord?.expiresAt,
+                  attempts: 0,
+                  lockedUntil: null,
+                  verifiedAt: null,
+                },
+              }
+            : prev
+        );
+      } else {
+        await loadBooking({ force: true });
+      }
       showToast('Fresh Start OTP generated.');
     } catch (err) {
       showToast(err.message || 'Could not regenerate OTP');
@@ -304,7 +410,7 @@ export default function LiveTracking() {
       if (res.bookingCancelled && res.pendingDue > 0) {
         setDuePendingInfo({ visitingFeeAmount: res.visitingFeeAmount, pendingDue: res.pendingDue });
       }
-      await loadBooking();
+      await loadBooking({ force: true });
       showToast(
         decision === 'APPROVED'
           ? 'Quotation approved! Total bill updated and work continues.'
@@ -323,7 +429,7 @@ export default function LiveTracking() {
     try {
       await settleWalletDue(method, booking.id);
       setDuePendingInfo(null);
-      await loadBooking();
+      await loadBooking({ force: true });
       showToast('₹199 Platform Visiting Fee settled successfully!');
     } catch (err) {
       showToast(err.message || 'Could not settle visiting fee');
@@ -364,7 +470,10 @@ export default function LiveTracking() {
       });
       setAppliedCoupon(null);
       setCouponInput('');
-      await loadBooking();
+      if (res?.booking) {
+        setBooking((prev) => (prev ? { ...prev, ...res.booking } : res.booking));
+      }
+      void loadBooking({ force: true });
       if (res?.booking?.status === 'CLOSED' || ['PAID', 'CASH_COLLECTED'].includes(res?.booking?.paymentStatus)) {
         playAlertSound('important');
         triggerAlertVibration('NORMAL');
@@ -396,7 +505,10 @@ export default function LiveTracking() {
       if (res?.pendingDue > 0) {
         setDuePendingInfo({ visitingFeeAmount: res.cancellationFee || 199, pendingDue: res.pendingDue });
       }
-      await loadBooking();
+      if (res?.booking) {
+        setBooking((prev) => (prev ? { ...prev, ...res.booking } : res.booking));
+      }
+      void loadBooking({ force: true });
       showToast(
         res?.cancellationFee > 0
           ? `Booking cancelled. ₹${res.cancellationFee} Arrival Fee applied.`
@@ -468,9 +580,9 @@ export default function LiveTracking() {
     return (
       <div className="page-content" style={{ maxWidth: '920px', margin: '0 auto' }}>
         <div className="gl gl-static" style={{ padding: '32px', textAlign: 'center', borderRadius: '26px' }}>
-          <h2 style={{ marginBottom: '8px', color: 'var(--navy, #0B1E4F)' }}>No Active Booking Found</h2>
+          <h2 style={{ marginBottom: '8px', color: 'var(--navy, #0B1E4F)' }}>{t('bookingExtra.noBookingFound', 'No Active Booking Found')}</h2>
           <p style={{ color: 'var(--ink-2, #4E5F85)', marginBottom: '18px' }}>{error || 'Create a booking to track your specialist live.'}</p>
-          <Link to="/customer/book" className="pb" style={{ textDecoration: 'none' }}>Book a Service</Link>
+          <Link to="/customer/book" className="pb" style={{ textDecoration: 'none' }}>{t('bookingExtra.bookService', 'Book a Service')}</Link>
         </div>
       </div>
     );
@@ -677,22 +789,22 @@ export default function LiveTracking() {
             <div>
               <div style={{ fontSize: '0.75rem', fontWeight: 800, textTransform: 'uppercase', letterSpacing: '0.04em', color: isArrived ? 'var(--primary, #1646D6)' : isInProgress ? '#1F6A4A' : 'var(--ink-2, #4E5F85)' }}>
                 <HiOutlineKey style={{ verticalAlign: 'middle', marginRight: '4px' }} />
-                Doorstep Entry Start OTP
+                {t('bookingExtra.startOtpTitle', 'Doorstep Entry Start OTP')}
               </div>
               {isStandby && (
                 <div style={{ fontWeight: 700, marginTop: '4px', color: 'var(--ink-2, #4E5F85)' }}>
-                  Locked — Awaiting Specialist Acceptance
+                  {t('bookingExtra.lockedSearching', 'Locked — Awaiting Specialist Acceptance')}
                 </div>
               )}
               {['ACCEPTED', 'CONFIRMED', 'ASSIGNED', 'EN_ROUTE'].includes(booking.status) && (
                 <div style={{ fontWeight: 700, marginTop: '4px', color: 'var(--navy, #0B1E4F)' }}>
-                  Locked until specialist arrives at your doorstep (generated automatically on arrival).
+                  {t('bookingExtra.lockedUntilArrived', 'Locked until specialist arrives at your doorstep (generated automatically on arrival).')}
                 </div>
               )}
               {isArrived && (
                 <div style={{ marginTop: '6px' }}>
                   <div style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--navy, #0B1E4F)', marginBottom: '6px' }}>
-                    SPECIALIST AT DOORSTEP — SHARE START OTP:
+                    {t('bookingExtra.arrivedShareOtp', 'SPECIALIST AT DOORSTEP — SHARE START OTP:')}
                   </div>
                   <div className="otp" style={{ fontSize: '1.85rem', fontWeight: 900, letterSpacing: '0.28em', color: 'var(--primary, #1646D6)' }}>
                     {booking.otpRecord?.otp || '----'}
@@ -702,13 +814,13 @@ export default function LiveTracking() {
               {isInProgress && (
                 <div style={{ fontWeight: 800, marginTop: '4px', color: '#1F6A4A' }}>
                   <HiOutlineCheckCircle style={{ verticalAlign: 'middle', marginRight: '4px' }} />
-                  Doorstep Entry Authorized! Service work is in progress.
+                  {t('bookingExtra.otpVerifiedWork', 'Doorstep Entry Authorized! Service work is in progress.')}
                 </div>
               )}
             </div>
             {isArrived && (
               <button type="button" disabled={busy} onClick={handleRegenerateOtp} className="sb gl sm sz-s">
-                Regenerate OTP
+                {t('bookingExtra.regenerateOtp', 'Regenerate OTP')}
               </button>
             )}
           </div>
@@ -811,12 +923,50 @@ export default function LiveTracking() {
         </div>
       )}
 
+      {/* AI Pre-Inspection Passport (from Chatbot Diagnosis) */}
+      {booking.serviceRequirements?.aiDiagnosis && (
+        <div className="gl gl-static" style={{ padding: '14px 18px', marginBottom: '16px', borderRadius: '22px', borderColor: 'rgba(22, 70, 214, 0.22)' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '6px', fontSize: '0.84rem', fontWeight: 800, color: 'var(--primary, #1646D6)', marginBottom: '6px' }}>
+            <HiOutlineSparkles /> {t('bookingExtra.aiPassport', 'AI Pre-Inspection Passport (Shared with Specialist)')}
+          </div>
+          {booking.serviceRequirements.aiDiagnosis.summary && (
+            <p style={{ margin: '0 0 6px 0', fontSize: '0.82rem', color: 'var(--ink-2, #4E5F85)' }}>
+              {booking.serviceRequirements.aiDiagnosis.summary}
+            </p>
+          )}
+          {Array.isArray(booking.serviceRequirements.aiDiagnosis.possibleCauses) &&
+            booking.serviceRequirements.aiDiagnosis.possibleCauses.length > 0 && (
+              <div style={{ fontSize: '0.78rem', color: 'var(--navy, #0B1E4F)' }}>
+                <strong>Likely Causes:</strong> {booking.serviceRequirements.aiDiagnosis.possibleCauses.join(' · ')}
+              </div>
+            )}
+        </div>
+      )}
+
       {/* Verified Proof of Work */}
       {(booking.proofs || []).length > 0 && (
         <div className="gl gl-static" style={{ padding: '18px 20px', marginBottom: '16px', borderRadius: '24px' }}>
-          <h3 style={{ margin: '0 0 12px 0', fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--navy, #0B1E4F)' }}>
-            <HiOutlineCamera /> Verified Proof of Work ({booking.proofs.length})
-          </h3>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px', marginBottom: '12px' }}>
+            <h3 style={{ margin: 0, fontSize: '1rem', display: 'flex', alignItems: 'center', gap: '6px', color: 'var(--navy, #0B1E4F)' }}>
+              <HiOutlineCamera /> {t('bookingExtra.verifiedProof', 'Verified Proof of Work')} ({booking.proofs.length})
+            </h3>
+            {booking.workflowState?.aiProofAudit && (
+              <span
+                className={`pill ${booking.workflowState.aiProofAudit.status === 'VERIFIED' ? 's-ok' : 's-warn'}`}
+                style={{ fontSize: '0.74rem', fontWeight: 700 }}
+                title={booking.workflowState.aiProofAudit.summary || ''}
+              >
+                <HiOutlineSparkles /> AI Audit:{' '}
+                {booking.workflowState.aiProofAudit.status === 'VERIFIED' ? t('bookingExtra.aiAuditVerified', 'Verified Work') : t('bookingExtra.aiAuditReview', 'Needs Review')}{' '}
+                ({booking.workflowState.aiProofAudit.confidence}%)
+              </span>
+            )}
+          </div>
+          {booking.workflowState?.aiProofAudit?.summary && (
+            <div style={{ fontSize: '0.78rem', color: 'var(--ink-2, #4E5F85)', marginBottom: '10px', padding: '8px 12px', borderRadius: '12px', background: 'rgba(22, 70, 214, 0.05)' }}>
+              <strong>AI Quality Audit:</strong> {booking.workflowState.aiProofAudit.summary}
+            </div>
+          )}
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(180px, 1fr))', gap: '12px' }}>
             {booking.proofs.map((pf) => (
               <div key={pf.id} className="sk" style={{ borderRadius: '16px', overflow: 'hidden' }}>

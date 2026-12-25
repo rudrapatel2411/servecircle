@@ -13,6 +13,7 @@ import { invalidateSessionCache, requireAuth } from '../middleware/auth.js';
 import { computeWorkerAccess } from '../services/permissionService.js';
 import { createNotification } from '../services/notificationService.js';
 import { decryptWorkerIdQr } from '../lib/idCardCrypto.js';
+import { screenPendingWorkerApplications } from '../services/workerAutoSchedulerService.js';
 
 export const authRouter = Router();
 const authMeCache = new TtlCache<unknown>(500);
@@ -251,6 +252,12 @@ authRouter.post(
       },
       workerProfile: created.profile,
       applications: created.applications,
+    });
+
+    // Non-blocking AI screening runs right after response so registration stays instant
+    const createdIds = created.applications.map((a) => a.id);
+    setImmediate(() => {
+      void screenPendingWorkerApplications({ applicationIds: createdIds }).catch(() => {});
     });
   })
 );

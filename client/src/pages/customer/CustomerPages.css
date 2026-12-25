@@ -5,7 +5,7 @@
   display: flex; gap: 16px; margin-bottom: 24px; flex-wrap: wrap;
 }
 .search-input-wrap {
-  flex: 1; min-width: 250px; position: relative;
+  flex: 1; min-width: min(240px, 100%); position: relative;
 }
 .search-icon {
   position: absolute; left: 16px; top: 50%; transform: translateY(-50%); color: var(--blue); font-size: 1.15rem; z-index: 2;
@@ -24,8 +24,8 @@
   display: flex; align-items: center; gap: 8px; color: var(--ink-2);
 }
 .filter-select {
-  height: 48px; padding: 10px 18px; border: 1px solid rgba(255, 255, 255, 0.7); border-radius: 16px;
-  background: rgba(255, 255, 255, 0.5); box-shadow: var(--sh-inset);
+  height: 48px; padding: 10px 42px 10px 16px; border: 1px solid rgba(255, 255, 255, 0.7); border-radius: 14px;
+  background-color: rgba(255, 255, 255, 0.5); box-shadow: var(--sh-inset);
   font-family: var(--font-body); font-size: 0.88rem; outline: none; cursor: pointer;
   color: var(--ink); font-weight: 500;
 }
@@ -1961,9 +1961,9 @@
 .payment-modal-shell input,
 .payment-modal-shell textarea,
 .payment-modal-shell select {
-  background: rgba(255, 255, 255, 0.52);
+  background-color: rgba(255, 255, 255, 0.52);
   border: 1px solid rgba(255, 255, 255, 0.72);
-  border-radius: 16px;
+  border-radius: 14px;
   box-shadow: var(--sh-inset);
   color: var(--ink);
 }
@@ -2077,9 +2077,9 @@
 .input-field:not(.fld),
 .hub-search-bar:not(.fw),
 .global-search-input:not(.fld) {
-  background: var(--sunken, rgba(213, 224, 245, 0.65));
+  background-color: var(--sunken, rgba(213, 224, 245, 0.65));
   border: 1px solid rgba(255, 255, 255, 0.78);
-  border-radius: 16px;
+  border-radius: 14px;
   box-shadow: inset 2px 3px 6px rgba(11, 30, 79, 0.06), inset -1px -1px 2px rgba(255, 255, 255, 0.8);
 }
 
@@ -2164,7 +2164,7 @@
 }
 
 .services-grid {
-  grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 18px;
 }
 

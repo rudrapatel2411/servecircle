@@ -73,8 +73,8 @@ const CustomerDashboard = () => {
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  const loadDashboardData = () => {
-    fetchCustomerBookings().then(setRealBookings).catch(() => {});
+  const loadDashboardData = (options = {}) => {
+    fetchCustomerBookings(options).then(setRealBookings).catch(() => {});
     fetchMySubscription()
       .then((d) => {
         setActivePlan(d.activePlan || null);
@@ -90,7 +90,8 @@ const CustomerDashboard = () => {
       .catch(() => setCatalogServices([]))
       .finally(() => setLoadingCatalog(false));
 
-    const unsub = subscribeRealtimeEvent('booking:status_updated', loadDashboardData);
+    const onBookingUpdated = () => loadDashboardData({ force: true });
+    const unsub = subscribeRealtimeEvent('booking:status_updated', onBookingUpdated);
     return () => unsub();
   }, []);
 

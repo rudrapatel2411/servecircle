@@ -85,7 +85,7 @@ catalogRouter.get(
         },
       })
     );
-    res.set('Cache-Control', 'public, max-age=120');
+    res.set('Cache-Control', 'public, max-age=20, stale-while-revalidate=120');
     res.json({ categories });
   })
 );
@@ -113,7 +113,7 @@ catalogRouter.get(
       });
       return rows.map(decoratePlanWithCyclePricing);
     });
-    res.set('Cache-Control', 'public, max-age=120');
+    res.set('Cache-Control', 'public, max-age=20, stale-while-revalidate=120');
     res.json({ plans, isDemoMode: true });
   })
 );
@@ -152,7 +152,9 @@ catalogRouter.get(
       : await catalogCache.getOrSet(`services:${categorySlug || 'all'}`, CATALOG_TTL_MS, loadServices);
 
     if (!search) {
-      res.set('Cache-Control', 'public, max-age=120');
+      res.set('Cache-Control', 'public, max-age=20, stale-while-revalidate=120');
+    } else {
+      res.set('Cache-Control', 'no-cache');
     }
     res.json({ services, count: services.length });
   })

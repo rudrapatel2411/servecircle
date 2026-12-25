@@ -175,8 +175,17 @@ export default function ServiceProofPhotoCapture({
         <strong style={{ fontSize: '0.88rem', color: '#0f172a', display: 'flex', alignItems: 'center', gap: '6px', minWidth: 0, overflowWrap: 'anywhere' }}>
           <HiOutlineCamera style={{ color: '#2563eb', flexShrink: 0 }} /> Before &amp; After Service Proof Photos (Camera / Gallery)
         </strong>
-        <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#475569' }}>
-          Before: <strong>{beforeProofs.length}</strong> · After: <strong>{afterProofs.length}</strong>
+        <span style={{ fontSize: '0.74rem', fontWeight: 700, color: '#475569', display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+          <span>Before: <strong>{beforeProofs.length}</strong> · After: <strong>{afterProofs.length}</strong></span>
+          {job?.workflowState?.aiProofAudit && (
+            <span
+              className={`pill ${job.workflowState.aiProofAudit.status === 'VERIFIED' ? 's-ok' : 's-warn'}`}
+              style={{ fontSize: '0.7rem' }}
+              title={job.workflowState.aiProofAudit.summary || ''}
+            >
+              AI Audit: {job.workflowState.aiProofAudit.status === 'VERIFIED' ? 'Verified' : 'Needs Review'} ({job.workflowState.aiProofAudit.confidence}%)
+            </span>
+          )}
         </span>
       </div>
 

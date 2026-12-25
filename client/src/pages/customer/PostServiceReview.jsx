@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { getLocalizedCatalogName } from '../../utils/i18nHelpers';
 import {
   HiOutlineArrowLeft,
   HiOutlineCheckCircle,
@@ -20,6 +22,7 @@ import './CustomerPages.css';
 const TIP_OPTIONS = [0, 20, 50, 100];
 
 export default function PostServiceReview() {
+  const { t } = useTranslation();
   const { bookingId } = useParams();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
@@ -102,11 +105,11 @@ export default function PostServiceReview() {
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
         <div>
           <Link to="/customer/bookings" className="sb gl sm sz-s" style={{ marginBottom: '8px', textDecoration: 'none' }}>
-            <HiOutlineArrowLeft /> Back to My Bookings
+            <HiOutlineArrowLeft /> {t('bookingExtra.backToBookings', 'Back to My Bookings')}
           </Link>
-          <h1 className="page-title" style={{ marginTop: '4px' }}>Service Completed</h1>
+          <h1 className="page-title" style={{ marginTop: '4px' }}>{t('status.COMPLETED', 'Service Completed')}</h1>
           <p className="page-subtitle">
-            {booking.service?.name} · <strong>{booking.bookingCode}</strong>
+            {getLocalizedCatalogName(t, booking.service?.slug, booking.service?.name)} · <strong>{booking.bookingCode}</strong>
             {(booking.closedAt || booking.completedAt || booking.createdAt) && (
               <>
                 {' · '}
@@ -283,7 +286,7 @@ export default function PostServiceReview() {
 
             <div className="sc-wf-actions" style={{ display: 'flex', gap: '10px', flexWrap: 'wrap', alignItems: 'center' }}>
               <button type="submit" disabled={submitting} className="pb">
-                {submitting ? 'Submitting...' : `Submit Review${effectiveTip > 0 ? ` & ₹${effectiveTip} Tip` : ''}`}
+                {submitting ? t('foodFlow.processing', 'Submitting...') : `${t('bookingExtra.submitReview', 'Submit Review')}${effectiveTip > 0 ? ` & ₹${effectiveTip}` : ''}`}
               </button>
               <button
                 type="button"

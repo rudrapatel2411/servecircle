@@ -47,7 +47,7 @@ import {
   subscribeRealtimeEvent,
   triggerAlertVibration,
 } from '../utils/realtimeClient';
-import { getSmartBrowserLocation } from '../utils/geolocationHelper';
+import { getQuickBrowserLocation, requestBrowserGpsPermission } from '../utils/geolocationHelper';
 import { fetchAdminBookings, fetchCustomerBookings, fetchMySubscription } from '../utils/bookingApi';
 import './DashboardNavbar.css';
 
@@ -71,43 +71,56 @@ export const customerTopNavLinks = [
   {
     path: '/customer',
     label: 'Dashboard',
+    labelKey: 'customer.dashboard',
     shortLabel: 'Home',
+    shortLabelKey: 'navExtra.home',
     icon: <HiOutlineHome />,
     end: true,
   },
   {
     path: '/customer/services',
     label: 'Browse Services',
+    labelKey: 'customer.browseServices',
     shortLabel: 'Services',
+    shortLabelKey: 'navExtra.services',
     icon: <HiSearch />,
     end: false,
   },
   {
     path: '/customer/general-services',
     label: 'General Services',
+    labelKey: 'navExtra.generalServices',
     shortLabel: 'General',
+    shortLabelKey: 'navExtra.general',
     icon: <HiOutlineSquares2X2 />,
     end: false,
   },
   {
     path: '/customer/events',
     label: 'Events Hub',
+    labelKey: 'customer.eventsHub',
     shortLabel: 'Events',
+    shortLabelKey: 'navExtra.events',
     icon: <HiOutlineSparkles />,
     end: false,
   },
   {
     path: '/customer/media',
     label: 'Media & Ads',
+    labelKey: 'navExtra.media',
     shortLabel: 'Media',
+    shortLabelKey: 'navExtra.media',
     icon: <HiOutlineViewColumns />,
     end: false,
   },
   {
     path: '/customer/emergency',
     label: 'Emergency 24/7',
+    labelKey: 'customer.emergencyHub',
     shortLabel: 'Emergency',
+    shortLabelKey: 'modes.EMERGENCY',
     mobileLabel: 'SOS',
+    mobileLabelKey: 'navExtra.sos',
     icon: <HiOutlineBolt />,
     end: false,
     isEmergency: true,
@@ -115,78 +128,91 @@ export const customerTopNavLinks = [
 ];
 
 export const CustomerBottomNav = () => {
+  const { t } = useTranslation();
   const location = useLocation();
   const inGeneralHub = isGeneralServicesPath(location.pathname);
 
   return (
     <nav className="sc-bottom-nav" aria-label="Mobile bottom navigation">
-      {customerTopNavLinks.map((link) => (
-        <NavLink
-          key={link.path}
-          to={link.path}
-          end={link.end}
-          title={link.label}
-          aria-label={link.label}
-          className={({ isActive }) => {
-            const active = isActive || (link.path === '/customer/general-services' && inGeneralHub);
-            return `sc-bottom-nav-link${active ? ' sc-bottom-nav-link--active' : ''}${link.isEmergency ? ' sc-bottom-nav-link--emergency' : ''}`;
-          }}
-        >
-          <span className="sc-bottom-nav-icon">{link.icon}</span>
-          <span className="sc-bottom-nav-label">{link.mobileLabel || link.shortLabel}</span>
-        </NavLink>
-      ))}
+      {customerTopNavLinks.map((link) => {
+        const lbl = link.labelKey ? t(link.labelKey, link.label) : link.label;
+        const mbl = link.mobileLabelKey
+          ? t(link.mobileLabelKey, link.mobileLabel)
+          : link.shortLabelKey
+          ? t(link.shortLabelKey, link.shortLabel)
+          : link.mobileLabel || link.shortLabel;
+        return (
+          <NavLink
+            key={link.path}
+            to={link.path}
+            end={link.end}
+            title={lbl}
+            aria-label={lbl}
+            className={({ isActive }) => {
+              const active = isActive || (link.path === '/customer/general-services' && inGeneralHub);
+              return `sc-bottom-nav-link${active ? ' sc-bottom-nav-link--active' : ''}${link.isEmergency ? ' sc-bottom-nav-link--emergency' : ''}`;
+            }}
+          >
+            <span className="sc-bottom-nav-icon">{link.icon}</span>
+            <span className="sc-bottom-nav-label">{mbl}</span>
+          </NavLink>
+        );
+      })}
     </nav>
   );
 };
 
 const panelBottomNavMap = {
   worker: [
-    { path: '/worker', label: 'Home', icon: <HiOutlineHome />, end: true },
-    { path: '/worker/jobs', label: 'Jobs', icon: <HiOutlineBriefcase />, end: false },
-    { path: '/worker/schedule', label: 'Schedule', icon: <HiOutlineCalendarDays />, end: false },
-    { path: '/worker/earnings', label: 'Earnings', icon: <HiOutlineWallet />, end: false },
+    { path: '/worker', label: 'Home', labelKey: 'navExtra.home', icon: <HiOutlineHome />, end: true },
+    { path: '/worker/jobs', label: 'Jobs', labelKey: 'navExtra.jobs', icon: <HiOutlineBriefcase />, end: false },
+    { path: '/worker/schedule', label: 'Schedule', labelKey: 'navExtra.schedule', icon: <HiOutlineCalendarDays />, end: false },
+    { path: '/worker/earnings', label: 'Earnings', labelKey: 'navExtra.earnings', icon: <HiOutlineWallet />, end: false },
   ],
   admin: [
-    { path: '/admin', label: 'Home', icon: <HiOutlineHome />, end: true },
-    { path: '/admin/bookings', label: 'Bookings', icon: <HiOutlineCalendarDays />, end: false },
-    { path: '/admin/managers', label: 'Managers', icon: <HiOutlineUsers />, end: false },
-    { path: '/admin/analytics', label: 'Analytics', icon: <HiOutlineChartBar />, end: false },
+    { path: '/admin', label: 'Home', labelKey: 'navExtra.home', icon: <HiOutlineHome />, end: true },
+    { path: '/admin/bookings', label: 'Bookings', labelKey: 'navExtra.bookings', icon: <HiOutlineCalendarDays />, end: false },
+    { path: '/admin/services', label: 'Services', labelKey: 'navExtra.services', icon: <HiOutlineSquares2X2 />, end: false },
+    { path: '/admin/analytics', label: 'Analytics', labelKey: 'navExtra.analytics', icon: <HiOutlineChartBar />, end: false },
   ],
   manager: [
-    { path: '/manager', label: 'Home', icon: <HiOutlineHome />, end: true },
-    { path: '/manager/workers', label: 'Tests', icon: <HiOutlineUsers />, end: false },
-    { path: '/manager/training', label: 'Training', icon: <HiOutlineCalendarDays />, end: false },
-    { path: '/manager/complaints', label: 'Complaints', icon: <HiOutlineExclamationTriangle />, end: false },
+    { path: '/manager', label: 'Home', labelKey: 'navExtra.home', icon: <HiOutlineHome />, end: true },
+    { path: '/manager/workers', label: 'Tests', labelKey: 'navExtra.tests', icon: <HiOutlineUsers />, end: false },
+    { path: '/manager/training', label: 'Training', labelKey: 'navExtra.training', icon: <HiOutlineCalendarDays />, end: false },
+    { path: '/manager/complaints', label: 'Complaints', labelKey: 'navExtra.complaints', icon: <HiOutlineExclamationTriangle />, end: false },
   ],
   b2b: [
-    { path: '/b2b', label: 'Home', icon: <HiOutlineHome />, end: true },
-    { path: '/b2b/services', label: 'Services', icon: <HiSearch />, end: false },
-    { path: '/b2b/contracts', label: 'Contracts', icon: <HiOutlineDocumentText />, end: false },
-    { path: '/b2b/invoices', label: 'Invoices', icon: <HiOutlineWallet />, end: false },
+    { path: '/b2b', label: 'Home', labelKey: 'navExtra.home', icon: <HiOutlineHome />, end: true },
+    { path: '/b2b/services', label: 'Services', labelKey: 'navExtra.services', icon: <HiSearch />, end: false },
+    { path: '/b2b/contracts', label: 'Contracts', labelKey: 'navExtra.contracts', icon: <HiOutlineDocumentText />, end: false },
+    { path: '/b2b/invoices', label: 'Invoices', labelKey: 'navExtra.invoices', icon: <HiOutlineWallet />, end: false },
   ],
 };
 
 export const PanelBottomNav = ({ panel, onOpenMenu }) => {
+  const { t } = useTranslation();
   const items = panelBottomNavMap[panel];
   if (!items) return null;
   return (
     <nav className="sc-bottom-nav" aria-label="Panel mobile navigation">
-      {items.map((item) => (
-        <NavLink
-          key={item.path}
-          to={item.path}
-          end={item.end}
-          title={item.label}
-          aria-label={item.label}
-          className={({ isActive }) =>
-            `sc-bottom-nav-link${isActive ? ' sc-bottom-nav-link--active' : ''}`
-          }
-        >
-          <span className="sc-bottom-nav-icon">{item.icon}</span>
-          <span className="sc-bottom-nav-label">{item.label}</span>
-        </NavLink>
-      ))}
+      {items.map((item) => {
+        const lbl = item.labelKey ? t(item.labelKey, item.label) : item.label;
+        return (
+          <NavLink
+            key={item.path}
+            to={item.path}
+            end={item.end}
+            title={lbl}
+            aria-label={lbl}
+            className={({ isActive }) =>
+              `sc-bottom-nav-link${isActive ? ' sc-bottom-nav-link--active' : ''}`
+            }
+          >
+            <span className="sc-bottom-nav-icon">{item.icon}</span>
+            <span className="sc-bottom-nav-label">{lbl}</span>
+          </NavLink>
+        );
+      })}
       <button
         type="button"
         onClick={onOpenMenu}
@@ -195,17 +221,17 @@ export const PanelBottomNav = ({ panel, onOpenMenu }) => {
         className="sc-bottom-nav-link sc-bottom-nav-btn"
       >
         <span className="sc-bottom-nav-icon"><HiBars3 /></span>
-        <span className="sc-bottom-nav-label">Menu</span>
+        <span className="sc-bottom-nav-label">{t('navExtra.menu', 'Menu')}</span>
       </button>
     </nav>
   );
 };
 
 const navbarFeedCache = new Map();
-const NAVBAR_FEED_TTL_MS = 15_000;
+const NAVBAR_FEED_TTL_MS = 30_000;
 
 const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onToggleDrawer, hamburgerBtnRef, onOpenAiChat }) => {
- const { t } = useTranslation();
+ const { t, i18n } = useTranslation();
  const session = getSession();
  const workerSession = getWorkerSession();
  const sessionUser = panel === 'worker' ? (workerSession?.user || session?.user) : session?.user;
@@ -260,7 +286,7 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
         const navRect = navRef.current.getBoundingClientRect();
         const linkRect = activeLink.getBoundingClientRect();
         setIndicatorStyle({
-          left: linkRect.left - navRect.left,
+          left: (linkRect.left - navRect.left) + navRef.current.scrollLeft,
           width: linkRect.width,
           opacity: 1,
         });
@@ -271,7 +297,7 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
 
     updateIndicator();
     const animId = requestAnimationFrame(updateIndicator);
-    const timeoutId = setTimeout(updateIndicator, 40);
+    const timeoutId = setTimeout(updateIndicator, 60);
 
     window.addEventListener('resize', updateIndicator);
     return () => {
@@ -280,7 +306,7 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
       clearTimeout(timeoutId);
       window.removeEventListener('resize', updateIndicator);
     };
-  }, [location.pathname]);
+  }, [location.pathname, i18n.language]);
 
  const unreadCount = notifications.filter((n) => !n.read).length;
 
@@ -597,7 +623,12 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
       let updatedDuty = null;
       if (targetStatus === 'online' && panel === 'worker') {
         try {
-          const loc = await getSmartBrowserLocation();
+          let loc;
+          try {
+            loc = await getQuickBrowserLocation();
+          } catch {
+            loc = await requestBrowserGpsPermission();
+          }
           coords = {
             latitude: loc.latitude,
             longitude: loc.longitude,
@@ -857,23 +888,27 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
             }}
             aria-hidden="true"
           />
-          {customerTopNavLinks.map((link) => (
-            <NavLink
-              key={link.path}
-              to={link.path}
-              end={link.end}
-              title={link.label}
-              aria-label={link.label}
-              className={({ isActive }) => {
-                const active = isActive || (link.path === '/customer/general-services' && isGeneralServicesPath(location.pathname));
-                return `customer-top-nav-link${active ? ' customer-top-nav-link--active' : ''}${link.isEmergency ? ' customer-top-nav-link--emergency' : ''}`;
-              }}
-            >
-              <span className="customer-top-nav-icon">{link.icon}</span>
-              <span className="customer-top-nav-label">{link.label}</span>
-              <span className="customer-top-nav-label-short">{link.shortLabel}</span>
-            </NavLink>
-          ))}
+          {customerTopNavLinks.map((link) => {
+            const fullLabel = link.labelKey ? t(link.labelKey, link.label) : link.label;
+            const shortLbl = link.shortLabelKey ? t(link.shortLabelKey, link.shortLabel) : link.shortLabel;
+            return (
+              <NavLink
+                key={link.path}
+                to={link.path}
+                end={link.end}
+                title={fullLabel}
+                aria-label={fullLabel}
+                className={({ isActive }) => {
+                  const active = isActive || (link.path === '/customer/general-services' && isGeneralServicesPath(location.pathname));
+                  return `customer-top-nav-link${active ? ' customer-top-nav-link--active' : ''}${link.isEmergency ? ' customer-top-nav-link--emergency' : ''}`;
+                }}
+              >
+                <span className="customer-top-nav-icon">{link.icon}</span>
+                <span className="customer-top-nav-label">{fullLabel}</span>
+                <span className="customer-top-nav-label-short">{shortLbl}</span>
+              </NavLink>
+            );
+          })}
         </nav>
       )}
 
@@ -882,7 +917,7 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
         <div className="dash-panel-title">
           <span className="dash-panel-badge">{panel}</span>
           <span className="dash-panel-label">
-            {panel === 'worker' ? 'Worker Panel' : panel === 'manager' ? 'Manager Panel' : panel === 'admin' ? 'Admin Dashboard' : 'B2B Client Portal'}
+            {t(`panels.${panel}`, panel === 'worker' ? 'Worker Panel' : panel === 'manager' ? 'Manager Panel' : panel === 'admin' ? 'Admin Panel' : 'B2B Client Portal')}
           </span>
         </div>
       )}
@@ -907,14 +942,14 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
               whiteSpace: 'nowrap',
             }}>
               {dutyLoading
-                ? 'Updating…'
+                ? t('navExtra.updating', 'Updating…')
                 : dutyStatus === 'online'
                   ? isReadyToGo
-                    ? 'Duty ON'
-                    : 'ADV/B2B Only'
+                    ? t('navExtra.dutyOn', 'Duty ON')
+                    : t('navExtra.advOnly', 'ADV/B2B Only')
                   : dutyStatus === 'paused'
-                    ? 'Paused'
-                    : 'Duty OFF'}
+                    ? t('navExtra.dutyPaused', 'Paused')
+                    : t('navExtra.dutyOff', 'Duty OFF')}
             </span>
             <button
               type="button"
@@ -938,7 +973,7 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
               title="Toggle Online/Offline duty"
             >
               <span className="dash-duty-dot" aria-hidden="true" />
-              <span>{dutyLoading ? 'Wait...' : dutyStatus === 'online' ? 'On Duty' : dutyStatus === 'paused' ? 'Paused' : 'Off Duty'}</span>
+              <span>{dutyLoading ? '...' : dutyStatus === 'online' ? t('navExtra.onDuty', 'On Duty') : dutyStatus === 'paused' ? t('navExtra.dutyPaused', 'Paused') : t('navExtra.offDuty', 'Off Duty')}</span>
             </button>
           </div>
         )}
@@ -995,7 +1030,7 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
  position: 'absolute',
  top: 'calc(100% + 10px)',
  right: 0,
- width: '360px',
+ width: 'min(360px, calc(100vw - 24px))',
  maxHeight: '480px',
  overflowY: 'auto',
  background: 'rgba(255, 255, 255, 0.97)',
@@ -1020,11 +1055,11 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
  >
  <div>
  <h4 style={{ fontSize: '15px', fontWeight: 700, color: 'var(--ink)', margin: 0 }}>
- Notifications
+ {t('navExtra.notifications', 'Notifications')}
  </h4>
  {unreadCount > 0 && (
  <span style={{ fontSize: '12px', color: 'var(--sub)' }}>
- {unreadCount} new
+ {unreadCount}
  </span>
  )}
  </div>
@@ -1036,7 +1071,7 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
  className="sb gl sm sz-s"
  style={{ padding: '5px 11px', fontSize: '11.5px', minHeight: '28px' }}
  >
- Mark all read
+ {t('navExtra.markAllRead', 'Mark all read')}
  </button>
  )}
  <button
@@ -1063,10 +1098,10 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
  <HiOutlineBell className="ti" />
  </div>
  <p style={{ fontSize: '14px', fontWeight: 600, color: 'var(--ink)', margin: 0 }}>
- No notifications yet
+ {t('navExtra.noNotifications', 'No notifications yet')}
  </p>
  <p style={{ fontSize: '12.5px', color: 'var(--sub)', marginTop: '4px' }}>
- You&apos;ll see updates here in real-time
+ {t('navExtra.realtimeUpdates', "You'll see updates here in real-time")}
  </p>
  </div>
  ) : (
@@ -1244,7 +1279,7 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
  }}
  >
  <HiOutlineQrCode className="dropdown-link-icon" style={{ color: 'var(--bl)' }} />
- <span>Verify Worker</span>
+ <span>{t('navExtra.verifyWorker', 'Verify Worker')}</span>
  </button>
 
  <Link
@@ -1253,7 +1288,7 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
  onClick={() => setIsProfileOpen(false)}
  >
  <HiOutlineShieldCheck className="dropdown-link-icon" style={{ color: 'var(--ok-tx)' }} />
- <span>Rules &amp; Privacy</span>
+ <span>{t('navExtra.rulesPrivacy', 'Rules & Privacy')}</span>
  </Link>
 
  {panel === 'customer' && (
@@ -1300,7 +1335,7 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
  onClick={() => setIsProfileOpen(false)}
  >
  <HiOutlineShieldCheck className="dropdown-link-icon" />
- <span>HomeFixr Warranty</span>
+ <span>{t('navExtra.homefixr', 'HomeFixr Warranty')}</span>
  </Link>
 
  <Link
@@ -1309,7 +1344,7 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
  onClick={() => setIsProfileOpen(false)}
  >
  <HiOutlineChatBubbleLeftRight className="dropdown-link-icon" />
- <span>My Reviews</span>
+ <span>{t('navExtra.myReviews', 'My Reviews')}</span>
  </Link>
 
  <Link
@@ -1318,7 +1353,7 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
  onClick={() => setIsProfileOpen(false)}
  >
  <HiOutlineUsers className="dropdown-link-icon" />
- <span>Group Booking</span>
+ <span>{t('navExtra.groupBooking', 'Group Booking')}</span>
  </Link>
 
  <Link
@@ -1327,7 +1362,7 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
  onClick={() => setIsProfileOpen(false)}
  >
  <HiOutlineCheckCircle className="dropdown-link-icon" style={{ color: 'var(--ok-tx)' }} />
- <span>Trust &amp; Safety</span>
+ <span>{t('navExtra.trustSafety', 'Trust & Safety')}</span>
  </Link>
  </>
  )}
@@ -1352,7 +1387,7 @@ const DashboardNavbar = ({ panel, hasSidebar = true, isDrawerOpen = false, onTog
                         }}
                       >
  <HiOutlineArrowRightOnRectangle className="dropdown-link-icon text-danger" />
- <span className="text-danger">Log Out</span>
+ <span className="text-danger">{t('navExtra.logout', 'Log Out')}</span>
  </button>
  </div>
  </div>

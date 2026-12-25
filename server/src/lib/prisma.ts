@@ -18,7 +18,7 @@ function buildPoolSafeDatabaseUrl(): string | undefined {
         parsed.searchParams.set('pgbouncer', 'true');
       }
       if (!parsed.searchParams.has('connection_limit')) {
-        parsed.searchParams.set('connection_limit', '5');
+        parsed.searchParams.set('connection_limit', '10');
       }
       if (!parsed.searchParams.has('pool_timeout')) {
         parsed.searchParams.set('pool_timeout', '30');
@@ -34,6 +34,15 @@ function buildPoolSafeDatabaseUrl(): string | undefined {
       }
       return parsed.toString();
     }
+
+    // Local / direct PostgreSQL: allow sufficient concurrent queries without pool queuing
+    if (!parsed.searchParams.has('connection_limit')) {
+      parsed.searchParams.set('connection_limit', '15');
+    }
+    if (!parsed.searchParams.has('pool_timeout')) {
+      parsed.searchParams.set('pool_timeout', '30');
+    }
+    return parsed.toString();
   } catch {
     // Fall back to raw env string cleanly if URL parsing fails
   }

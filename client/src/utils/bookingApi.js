@@ -163,19 +163,25 @@ export async function fetchCustomerBookings(params = {}) {
   if (params.summary) qs.set('summary', '1');
   const query = qs.toString();
   if (params.summary) {
-    return cachedFetch(`bookings:summary:${userCacheTag()}:${query}`, 15_000, async () => {
+    const key = `bookings:summary:${userCacheTag()}:${query}`;
+    if (params.force) invalidateBookingApiCaches([key]);
+    return cachedFetch(key, 30_000, async () => {
       const data = await requestApi(`/api/bookings${query ? `?${query}` : ''}`);
       return data.bookings || [];
     });
   }
-  return dedupeFetch(`bookings:list:${userCacheTag()}:${query}`, async () => {
+  const key = `bookings:list:${userCacheTag()}:${query}`;
+  if (params.force) invalidateBookingApiCaches([key]);
+  return cachedFetch(key, 15_000, async () => {
     const data = await requestApi(`/api/bookings${query ? `?${query}` : ''}`);
     return data.bookings || [];
   });
 }
 
-export async function fetchCustomerBookingById(bookingId) {
-  return dedupeFetch(`bookings:one:${bookingId}`, async () => {
+export async function fetchCustomerBookingById(bookingId, options = {}) {
+  const key = `bookings:one:${userCacheTag()}:${bookingId}`;
+  if (options.force) invalidateBookingApiCaches([key]);
+  return cachedFetch(key, 10_000, async () => {
     const data = await requestApi(`/api/bookings/${encodeURIComponent(bookingId)}`);
     return data.booking;
   });
@@ -191,33 +197,41 @@ export async function cancelCustomerBooking(bookingId, reason = 'Cancelled by cu
 }
 
 export async function convertBookingToAdvance(bookingId, scheduledStartAt, preferredWorkerId) {
-  return requestApi(`/api/bookings/${encodeURIComponent(bookingId)}/convert-to-advance`, {
+  const res = await requestApi(`/api/bookings/${encodeURIComponent(bookingId)}/convert-to-advance`, {
     method: 'POST',
     body: { scheduledStartAt, ...(preferredWorkerId ? { preferredWorkerId } : {}) },
   });
+  invalidateBookingApiCaches(['bookings:']);
+  return res;
 }
 
 export async function reassignAdvanceBooking(bookingId, payload = {}) {
-  return requestApi(`/api/bookings/${encodeURIComponent(bookingId)}/reassign`, {
+  const res = await requestApi(`/api/bookings/${encodeURIComponent(bookingId)}/reassign`, {
     method: 'POST',
     body: payload,
   });
+  invalidateBookingApiCaches(['bookings:']);
+  return res;
 }
 
 export async function regenerateBookingOtp(bookingId) {
-  return requestApi(`/api/bookings/${encodeURIComponent(bookingId)}/otp/regenerate`, {
+  const res = await requestApi(`/api/bookings/${encodeURIComponent(bookingId)}/otp/regenerate`, {
     method: 'POST',
   });
+  invalidateBookingApiCaches([`bookings:one:${userCacheTag()}:${bookingId}`]);
+  return res;
 }
 
 export async function decideBookingQuotation(bookingId, quotationId, decision, note = '') {
-  return requestApi(
+  const res = await requestApi(
     `/api/bookings/${encodeURIComponent(bookingId)}/quotations/${encodeURIComponent(quotationId)}/decide`,
     {
       method: 'POST',
       body: { decision, ...(note ? { note } : {}) },
     }
   );
+  invalidateBookingApiCaches(['bookings:', 'wallet:']);
+  return res;
 }
 
 export async function validateBookingCoupon(bookingId, code) {
@@ -346,8 +360,16 @@ export async function fetchAdminBookings(params = {}) {
   if (params.categoryId) qs.set('categoryId', params.categoryId);
   if (params.search) qs.set('search', params.search);
   const q = qs.toString();
-  const data = await requestApi(`/api/admin/bookings${q ? `?${q}` : ''}`);
-  return data.bookings || [];
+  if (params.search) {
+    const data = await requestApi(`/api/admin/bookings${q ? `?${q}` : ''}`);
+    return data.bookings || [];
+  }
+  const key = `admin:bookings:${q || 'all'}`;
+  if (params.force) invalidateBookingApiCaches([key]);
+  return cachedFetch(key, 15_000, async () => {
+    const data = await requestApi(`/api/admin/bookings${q ? `?${q}` : ''}`);
+    return data.bookings || [];
+  });
 }
 
 export async function fetchAdminBookingDetail(bookingId) {
@@ -385,18 +407,49 @@ export async function fetchAdminCatalogConfig() {
   return requestApi('/api/admin/catalog-config');
 }
 
+export async function createAdminService(payload) {
+  const res = await requestApi('/api/admin/catalog-config/services', {
+    method: 'POST',
+    body: payload,
+  });
+  invalidateBookingClientCache('catalog:');
+  return res;
+}
+
 export async function updateAdminServiceConfig(serviceId, payload) {
-  return requestApi(`/api/admin/catalog-config/services/${encodeURIComponent(serviceId)}`, {
+  const res = await requestApi(`/api/admin/catalog-config/services/${encodeURIComponent(serviceId)}`, {
     method: 'PATCH',
     body: payload,
   });
+  invalidateBookingClientCache('catalog:');
+  return res;
+}
+
+export async function deleteAdminService(serviceId, { archive = false } = {}) {
+  const res = await requestApi(
+    `/api/admin/catalog-config/services/${encodeURIComponent(serviceId)}${archive ? '?archive=1' : ''}`,
+    { method: 'DELETE' }
+  );
+  invalidateBookingClientCache('catalog:');
+  return res;
+}
+
+export async function createAdminSkill(payload) {
+  const res = await requestApi('/api/admin/catalog-config/skills', {
+    method: 'POST',
+    body: payload,
+  });
+  invalidateBookingClientCache('catalog:');
+  return res;
 }
 
 export async function upsertAdminPlanEntitlement(payload) {
-  return requestApi('/api/admin/catalog-config/entitlements', {
+  const res = await requestApi('/api/admin/catalog-config/entitlements', {
     method: 'PUT',
     body: payload,
   });
+  invalidateBookingClientCache('catalog:');
+  return res;
 }
 
 export async function fetchAdminConfigs() {
@@ -465,8 +518,17 @@ export async function moderateAdminReview(reviewId, isModerated, moderationNote 
   });
 }
 
-export async function fetchAdminAnalytics() {
-  return requestApi('/api/admin/analytics');
+export async function fetchAdminAnalytics(params = {}) {
+  const qs = new URLSearchParams();
+  if (params.range) qs.set('range', params.range);
+  if (params.city && params.city !== 'ALL') qs.set('city', params.city);
+  if (params.refresh) qs.set('refresh', '1');
+  const q = qs.toString();
+  return requestApi(`/api/admin/analytics${q ? `?${q}` : ''}`);
+}
+
+export async function fetchAdminOpsHeatmap() {
+  return requestApi('/api/admin/ops-heatmap');
 }
 
 export async function broadcastAdminNotification(payload) {

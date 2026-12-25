@@ -22,30 +22,30 @@ import LoadingScreen from './components/LoadingScreen';
 
 /* Public */
 const LandingPage = lazy(() => import('./pages/LandingPage'));
-const LoginPage = lazy(() => import('./pages/auth/LoginPage'));
+import LoginPage from './pages/auth/LoginPage';
 const RegisterPage = lazy(() => import('./pages/auth/RegisterPage'));
 const WorkerRegister = lazy(() => import('./pages/auth/WorkerRegister'));
 const ImpactDetail = lazy(() => import('./pages/ImpactDetail'));
 const PoliciesPage = lazy(() => import('./pages/PoliciesPage'));
 
-/* Customer */
-const CustomerDashboard = lazy(() => import('./pages/customer/CustomerDashboard'));
-const BrowseServices = lazy(() => import('./pages/customer/BrowseServices'));
-const ServiceBookingPage = lazy(() => import('./pages/customer/ServiceBookingPage'));
+/* Customer (eager-load core high-traffic routes; keep niche hubs/demos lazy) */
+import CustomerDashboard from './pages/customer/CustomerDashboard';
+import BrowseServices from './pages/customer/BrowseServices';
+import ServiceBookingPage from './pages/customer/ServiceBookingPage';
 const PaymentCheckout = lazy(() => import('./pages/customer/PaymentCheckout'));
 const GeneralServicesPage = lazy(() => import('./pages/customer/GeneralServicesPage'));
 const CategoryHub = lazy(() => import('./pages/customer/CategoryHub'));
-const ServiceDetail = lazy(() => import('./pages/customer/ServiceDetail'));
+import ServiceDetail from './pages/customer/ServiceDetail';
 const EmergencyHub = lazy(() => import('./pages/customer/EmergencyHub'));
 const EventsHub = lazy(() => import('./pages/customer/EventsHub'));
 const MyHomeDashboard = lazy(() => import('./pages/customer/MyHomeDashboard'));
 const TrustSafety = lazy(() => import('./pages/customer/TrustSafety'));
 const SecureWorkerVerification = lazy(() => import('./pages/customer/SecureWorkerVerification'));
-const BookingHistory = lazy(() => import('./pages/customer/BookingHistory'));
-const LiveTracking = lazy(() => import('./pages/customer/LiveTracking'));
+import BookingHistory from './pages/customer/BookingHistory';
+import LiveTracking from './pages/customer/LiveTracking';
 const PostServiceReview = lazy(() => import('./pages/customer/PostServiceReview'));
-const CustomerWallet = lazy(() => import('./pages/customer/CustomerWallet'));
-const CustomerSubscriptions = lazy(() => import('./pages/customer/CustomerSubscriptions'));
+import CustomerWallet from './pages/customer/CustomerWallet';
+import CustomerSubscriptions from './pages/customer/CustomerSubscriptions';
 const SubscriptionCheckout = lazy(() => import('./pages/customer/SubscriptionCheckout'));
 const CustomerReviews = lazy(() => import('./pages/customer/CustomerReviews'));
 const HomeFixrWarranty = lazy(() => import('./pages/customer/HomeFixrWarranty'));
@@ -72,11 +72,11 @@ const TravelPremiumFlow = lazy(() => import('./pages/customer/TravelPremiumFlow'
 const SocietyPremiumFlow = lazy(() => import('./pages/customer/SocietyPremiumFlow'));
 const RelocationPremiumFlow = lazy(() => import('./pages/customer/RelocationPremiumFlow'));
 
-/* Worker */
-const WorkerDashboard = lazy(() => import('./pages/worker/WorkerDashboard'));
-const WorkerJobs = lazy(() => import('./pages/worker/WorkerJobs'));
-const WorkerSchedule = lazy(() => import('./pages/worker/WorkerSchedule'));
-const WorkerEarnings = lazy(() => import('./pages/worker/WorkerEarnings'));
+/* Worker (eager-load core screens) */
+import WorkerDashboard from './pages/worker/WorkerDashboard';
+import WorkerJobs from './pages/worker/WorkerJobs';
+import WorkerSchedule from './pages/worker/WorkerSchedule';
+import WorkerEarnings from './pages/worker/WorkerEarnings';
 const WorkerTraining = lazy(() => import('./pages/worker/WorkerTraining'));
 const WorkerProfile = lazy(() => import('./pages/worker/WorkerProfile'));
 const BecomeAProHub = lazy(() => import('./pages/worker/BecomeAProHub'));
@@ -89,9 +89,10 @@ const WorkerHealthWellness = lazy(() => import('./pages/worker/WorkerHealthWelln
 const WorkerSocietyManagement = lazy(() => import('./pages/worker/WorkerSocietyManagement'));
 const WorkerEvents = lazy(() => import('./pages/worker/WorkerEvents'));
 
-/* Admin */
-const AdminDashboard = lazy(() => import('./pages/admin/AdminDashboard'));
-const AdminBookings = lazy(() => import('./pages/admin/AdminBookings'));
+/* Admin (eager-load core screens) */
+import AdminDashboard from './pages/admin/AdminDashboard';
+import AdminBookings from './pages/admin/AdminBookings';
+const AdminServices = lazy(() => import('./pages/admin/AdminServices'));
 const AdminManagers = lazy(() => import('./pages/admin/AdminManagers'));
 const AdminAnalytics = lazy(() => import('./pages/admin/AdminAnalytics'));
 const AdminCoupons = lazy(() => import('./pages/admin/AdminCoupons'));
@@ -266,6 +267,7 @@ function App() {
         <Route path="/admin" element={<DashboardLayout panel="admin" />}>
           <Route index element={<AdminDashboard />} />
           <Route path="bookings" element={<AdminBookings />} />
+          <Route path="services" element={<AdminServices />} />
           <Route path="activity" element={<ManagerActivity mode="admin" />} />
           <Route path="emergency" element={<ManagerEmergency mode="admin" />} />
           <Route path="ads" element={<AdminAds />} />

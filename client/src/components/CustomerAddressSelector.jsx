@@ -12,7 +12,11 @@ import {
   saveCustomerAddress,
   searchLocationAddress,
 } from '../utils/bookingApi';
-import { getSmartBrowserLocation } from '../utils/geolocationHelper';
+import {
+  getBrowserGpsPermissionState,
+  getSmartBrowserLocation,
+  requestBrowserGpsPermission,
+} from '../utils/geolocationHelper';
 import LocationMapPicker from './LocationMapPicker';
 
 export const EMPTY_ADDRESS_STATE = {
@@ -56,9 +60,36 @@ export default function CustomerAddressSelector({
   const [savedAddresses, setSavedAddresses] = useState([]);
   const [saveForFuture, setSaveForFuture] = useState(false);
   const [isEditingAddress, setIsEditingAddress] = useState(!value?.confirmed);
+  const [gpsPermState, setGpsPermState] = useState('unknown');
   const valueRef = useRef(value);
   valueRef.current = value;
   const pinSeqRef = useRef(0);
+
+  useEffect(() => {
+    let active = true;
+    getBrowserGpsPermissionState().then((st) => {
+      if (active) setGpsPermState(st);
+    });
+    if (typeof navigator !== 'undefined' && navigator.permissions?.query) {
+      navigator.permissions
+        .query({ name: 'geolocation' })
+        .then((perm) => {
+          if (!active) return;
+          setGpsPermState(perm.state);
+          perm.onchange = () => {
+            if (!active) return;
+            setGpsPermState(perm.state);
+            if (perm.state === 'granted' && !valueRef.current?.confirmed) {
+              void handleUseCurrentLocation();
+            }
+          };
+        })
+        .catch(() => {});
+    }
+    return () => {
+      active = false;
+    };
+  }, []);
 
   useEffect(() => {
     if (!value?.confirmed) {
@@ -102,7 +133,7 @@ export default function CustomerAddressSelector({
     });
   };
 
-  const handleUseCurrentLocation = async () => {
+  const handleUseCurrentLocation = async ({ forcePrompt = false } = {}) => {
     setLocError('');
     setConfirmError('');
     setAccuracyWarning('');
@@ -110,8 +141,23 @@ export default function CustomerAddressSelector({
     setDetecting(true);
 
     try {
+      const runner = forcePrompt ? requestBrowserGpsPermission : getSmartBrowserLocation;
       const { latitude: lat, longitude: lng, accuracyMeters: acc, isCoarse } =
-        await getSmartBrowserLocation({ onStatus: setLocStatus });
+        await runner({
+          onStatus: setLocStatus,
+          onRefined: (better) => {
+            const latest = valueRef.current;
+            if (!latest?.confirmed && latest?.source === 'GPS') {
+              onChange({
+                ...latest,
+                latitude: better.latitude,
+                longitude: better.longitude,
+                accuracyM: better.accuracyMeters,
+              });
+            }
+          },
+        });
+      setGpsPermState('granted');
 
       if (isCoarse) {
         setAccuracyWarning(
@@ -139,7 +185,7 @@ export default function CustomerAddressSelector({
         setLocStatus('Live location detected! Review fields or drag pin, then click "Confirm Service Address".');
       } catch {
         onChange({
-          ...value,
+          ...valueRef.current,
           latitude: lat,
           longitude: lng,
           accuracyM: acc,
@@ -153,7 +199,8 @@ export default function CustomerAddressSelector({
       }
     } catch (geoErr) {
       setLocStatus('');
-      setLocError(geoErr.message || 'Could not detect device location. Please enter your address manually.');
+      if (geoErr?.permState) setGpsPermState(geoErr.permState);
+      setLocError(geoErr.message || 'Could not detect device location. Allow browser GPS or enter your address manually.');
       if (geoErr?.permState === 'denied') {
         setMode('manual');
       }
@@ -404,8 +451,8 @@ export default function CustomerAddressSelector({
 
   return (
     <div id="sc-address-box" style={{ padding: '14px 16px', borderRadius: '14px', border: value.confirmed ? '1.5px solid #16a34a' : '1px solid #cbd5e1', background: '#fff', display: 'flex', flexDirection: 'column', gap: '10px' }}>
-      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
-        <strong style={{ fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '5px', whiteSpace: 'nowrap' }}>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '8px' }}>
+        <strong style={{ fontSize: '0.9rem', display: 'flex', alignItems: 'center', gap: '5px' }}>
           <HiOutlineMapPin style={{ color: 'var(--blue)' }} /> Service Address
         </strong>
         <div style={{ display: 'flex', alignItems: 'center', gap: '6px', flexShrink: 0 }}>
@@ -513,10 +560,10 @@ export default function CustomerAddressSelector({
           disabled={detecting}
           onClick={() => {
             setMode('gps');
-            handleUseCurrentLocation();
+            handleUseCurrentLocation({ forcePrompt: true });
           }}
         >
-          <HiOutlineMapPin /> {detecting ? 'Detecting Live GPS...' : 'Choose My Live Location'}
+          <HiOutlineMapPin /> {detecting ? 'Detecting Live GPS...' : gpsPermState === 'prompt' ? 'Allow Browser GPS' : 'Choose My Live Location'}
         </button>
         <button
           type="button"
@@ -568,8 +615,12 @@ export default function CustomerAddressSelector({
       {locError && (
         <div style={{ padding: '10px 12px', borderRadius: '8px', background: '#fef2f2', border: '1px solid #fecaca', color: '#991b1b', fontSize: '0.8rem', display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
           <span>{locError}</span>
-          <button type="button" className="btn btn-outline btn-sm" onClick={handleUseCurrentLocation}>
-            Retry GPS
+          <button
+            type="button"
+            className="btn btn-outline btn-sm"
+            onClick={() => handleUseCurrentLocation({ forcePrompt: true })}
+          >
+            {gpsPermState === 'denied' ? 'Unblock & Retry GPS' : 'Request Browser GPS'}
           </button>
         </div>
       )}

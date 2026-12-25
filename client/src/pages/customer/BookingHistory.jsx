@@ -107,9 +107,9 @@ const BookingHistory = () => {
     setTimeout(() => setToast(''), 5000);
   };
 
-  const loadBookings = async () => {
+  const loadBookings = async (options = {}) => {
     try {
-      const list = await fetchCustomerBookings();
+      const list = await fetchCustomerBookings(options);
       setBookings(list);
       setError('');
     } catch (err) {
@@ -146,7 +146,7 @@ const BookingHistory = () => {
           return;
         }
         playAlertSound(evt === 'booking:otp_ready' || evt === 'booking:quote_received' ? 'URGENT' : 'NORMAL');
-        loadBookings();
+        loadBookings({ force: true });
       })
     );
     return () => unsubs.forEach((u) => u());
@@ -156,7 +156,7 @@ const BookingHistory = () => {
     setBusyId(bookingId);
     try {
       await fn();
-      await loadBookings();
+      await loadBookings({ force: true });
       if (successMsg) showToast(successMsg);
     } catch (err) {
       showToast(err.message || 'Action failed');

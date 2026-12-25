@@ -1,7 +1,12 @@
 import { AppError } from '../lib/errors.js';
+import { TtlCache } from '../lib/ttlCache.js';
 
 const EARTH_RADIUS_KM = 6371;
-const NOMINATIM_HEADERS = {
+const NOMINIM_TIMEOUT_MS = 3000;
+const GEOCODE_CACHE_TTL_MS = 10 * 60_000;
+const reverseGeocodeCache = new TtlCache<GeocodedAddressResult>(400);
+const forwardGeocodeCache = new TtlCache<GeocodedAddressResult[]>(300);
+const NOMINIM_HEADERS = {
   'User-Agent': 'ServeCircle-Marketplace/1.0 (https://servecircle.in)',
   'Accept-Language': 'en-IN,en;q=0.9',
 };
@@ -114,12 +119,18 @@ export async function reverseGeocodeCoords(lat: number, lng: number): Promise<Ge
     throw new AppError(400, 'Invalid GPS coordinates provided', 'INVALID_COORDINATES');
   }
 
+  const cacheKey = `${lat.toFixed(4)},${lng.toFixed(4)}`;
+  const cached = reverseGeocodeCache.get(cacheKey);
+  if (cached) {
+    return { ...cached, latitude: lat, longitude: lng };
+  }
+
   const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&addressdetails=1`;
   let res: Response;
   try {
     res = await fetch(url, {
-      headers: NOMINATIM_HEADERS,
-      signal: AbortSignal.timeout(6000),
+      headers: NOMINIM_HEADERS,
+      signal: AbortSignal.timeout(NOMINIM_TIMEOUT_MS),
     });
   } catch {
     throw new AppError(502, 'Geocoding service unavailable or timed out. Please enter your address manually.', 'GEOCODE_UNAVAILABLE');
@@ -134,7 +145,9 @@ export async function reverseGeocodeCoords(lat: number, lng: number): Promise<Ge
     throw new AppError(404, 'Could not resolve a street address at these coordinates. Please enter address manually.', 'ADDRESS_NOT_FOUND');
   }
 
-  return mapNominatimAddress(data, lat, lng);
+  const result = mapNominatimAddress(data, lat, lng);
+  reverseGeocodeCache.set(cacheKey, result, GEOCODE_CACHE_TTL_MS);
+  return result;
 }
 
 /**
@@ -145,12 +158,17 @@ export async function forwardGeocodeAddress(query: string, limit = 5): Promise<G
   const trimmed = query.trim();
   if (trimmed.length < 3) return [];
 
-  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(trimmed)}&addressdetails=1&limit=${Math.min(10, Math.max(1, limit))}`;
+  const cappedLimit = Math.min(10, Math.max(1, limit));
+  const cacheKey = `${cappedLimit}:${trimmed.toLowerCase()}`;
+  const cached = forwardGeocodeCache.get(cacheKey);
+  if (cached) return cached;
+
+  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(trimmed)}&addressdetails=1&limit=${cappedLimit}`;
   let res: Response;
   try {
     res = await fetch(url, {
-      headers: NOMINATIM_HEADERS,
-      signal: AbortSignal.timeout(6000),
+      headers: NOMINIM_HEADERS,
+      signal: AbortSignal.timeout(NOMINIM_TIMEOUT_MS),
     });
   } catch {
     throw new AppError(502, 'Address lookup service unavailable or timed out. You can place the pin on the map instead.', 'GEOCODE_UNAVAILABLE');
@@ -163,7 +181,11 @@ export async function forwardGeocodeAddress(query: string, limit = 5): Promise<G
   const items = (await res.json()) as any[];
   if (!Array.isArray(items)) return [];
 
-  return items
+  const results = items
     .map((item) => mapNominatimAddress(item))
     .filter((r) => Number.isFinite(r.latitude) && Number.isFinite(r.longitude));
+  if (results.length > 0) {
+    forwardGeocodeCache.set(cacheKey, results, GEOCODE_CACHE_TTL_MS);
+  }
+  return results;
 }

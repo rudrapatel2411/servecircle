@@ -2,10 +2,12 @@ import type { Server as HttpServer } from 'node:http';
 import { Server as SocketIOServer, type Socket } from 'socket.io';
 import jwt from 'jsonwebtoken';
 import { AccountStatus, UserRole, WorkerRequestStatus } from '@prisma/client';
-import { env } from '../config/env.js';
+import { env, isAllowedOrigin } from '../config/env.js';
 import { prisma } from '../lib/prisma.js';
+import { TtlCache } from '../lib/ttlCache.js';
 import { buildPetSummaryForPendingRequest } from './petService.js';
 import { getValidatedAuthSession } from '../middleware/auth.js';
+import { flushOutboxForRooms } from './outboxService.js';
 import { recordWorkerHeartbeat } from './presenceService.js';
 
 interface SocketAuthData {
@@ -16,6 +18,7 @@ interface SocketAuthData {
 
 let ioInstance: SocketIOServer | null = null;
 const activeUserSockets = new Map<string, Set<string>>();
+const socketWorkerIdCache = new TtlCache<string | null>(500);
 
 export function getIO(): SocketIOServer | null {
   return ioInstance;
@@ -61,11 +64,13 @@ async function authenticateSocket(socket: Socket): Promise<SocketAuthData> {
 
   let workerProfileId: string | null = null;
   if (session.user.role === UserRole.WORKER) {
-    const wp = await prisma.workerProfile.findUnique({
-      where: { userId: session.user.id },
-      select: { id: true },
+    workerProfileId = await socketWorkerIdCache.getOrSet(session.user.id, 5 * 60_000, async () => {
+      const wp = await prisma.workerProfile.findUnique({
+        where: { userId: session.user.id },
+        select: { id: true },
+      });
+      return wp?.id ?? null;
     });
-    workerProfileId = wp?.id ?? null;
   }
 
   return {
@@ -124,7 +129,13 @@ export async function getValidPendingWorkerRequests(workerProfileId: string) {
 export function initRealtimeServer(httpServer: HttpServer): SocketIOServer {
   const io = new SocketIOServer(httpServer, {
     cors: {
-      origin: env.allowedOrigins.length === 1 ? env.allowedOrigins[0] : env.allowedOrigins,
+      origin: (origin, callback) => {
+        if (isAllowedOrigin(origin)) {
+          callback(null, true);
+        } else {
+          callback(new Error(`Origin ${origin} not allowed by Socket.IO CORS`));
+        }
+      },
       credentials: true,
     },
     path: '/socket.io',
@@ -158,15 +169,19 @@ export function initRealtimeServer(httpServer: HttpServer): SocketIOServer {
     activeUserSockets.set(auth.userId, set);
 
     if (auth.workerProfileId) {
-      await prisma.workerProfile
-        .update({
-          where: { id: auth.workerProfileId },
-          data: { socketConnected: true },
-        })
-        .catch(() => {});
-
-      const pendingRequests = await getValidPendingWorkerRequests(auth.workerProfileId).catch(() => []);
+      const [, pendingRequests] = await Promise.all([
+        prisma.workerProfile
+          .update({
+            where: { id: auth.workerProfileId },
+            data: { socketConnected: true },
+          })
+          .catch(() => null),
+        getValidPendingWorkerRequests(auth.workerProfileId).catch(() => []),
+        flushOutboxForRooms([`user:${auth.userId}`, `worker:${auth.workerProfileId}`]).catch(() => null),
+      ]);
       socket.emit('booking:requests:sync', { requests: pendingRequests });
+    } else {
+      void flushOutboxForRooms([`user:${auth.userId}`]).catch(() => null);
     }
 
     // Worker periodic socket heartbeat & live GPS sync

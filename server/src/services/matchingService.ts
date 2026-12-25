@@ -11,7 +11,12 @@ import { prisma } from '../lib/prisma.js';
 import { getCommercialConfig, getMatchingConfig, type MatchingConfig } from './configService.js';
 import { processBookingWorkflowTimeouts } from './bookingTimeoutService.js';
 import { maskCustomerArea } from './geoService.js';
-import { enqueueNotificationOutbox, flushNotificationOutbox, scheduleOutboxFlush } from './outboxService.js';
+import {
+  deliverOutboxEntriesNow,
+  enqueueNotificationOutbox,
+  flushNotificationOutbox,
+  scheduleOutboxFlush,
+} from './outboxService.js';
 import { evaluateWorkerFastEligibility, queryBoundingBoxSeniorWorkers } from './presenceService.js';
 import { getAllowedWorkerLevelsFromSnapshot } from './subscriptionService.js';
 import { emitToRoom } from './realtime.js';
@@ -115,62 +120,8 @@ export async function dispatchMatchingStage(sessionId: string): Promise<{
       booking.preferredWorkerLevel
     );
 
-    const alreadyNotifiedIds = booking.workerRequests.map((r) => r.workerProfileId);
-    const boundingCandidates = await queryBoundingBoxSeniorWorkers(
-      {
-        requiredSkillId: booking.requiredSkillId,
-        allowedLevels,
-        targetLat: booking.latitude,
-        targetLng: booking.longitude,
-        radiusKm: session.currentRadiusKm,
-        excludeWorkerIds: alreadyNotifiedIds,
-        now,
-      },
-      tx
-    );
-
-    const eligibleWorkers: Array<{
-      worker: (typeof boundingCandidates)[number];
-      distanceKm: number;
-    }> = [];
-    const skippedReasons: Array<{ workerId: string; reasons: string[] }> = [];
-
-    for (const worker of boundingCandidates) {
-      const check = evaluateWorkerFastEligibility({
-        worker,
-        requiredSkillId: booking.requiredSkillId,
-        allowedLevels,
-        targetLat: booking.latitude,
-        targetLng: booking.longitude,
-        maxRadiusKm: session.currentRadiusKm,
-        now,
-        requireLiveSocket: cfg.requireLiveSocket !== false,
-        maxLocationAccuracyM: cfg.maxLocationAccuracyM ?? 5000,
-      });
-
-      if (check.eligible && check.distanceKm !== null) {
-        eligibleWorkers.push({ worker, distanceKm: check.distanceKm });
-      } else {
-        skippedReasons.push({ workerId: worker.id, reasons: check.reasons });
-      }
-    }
-
-    // Sort by preference, distance + strike priority penalty, then rating
-    eligibleWorkers.sort((a, b) => {
-      if (booking.preferredWorkerId) {
-        if (a.worker.id === booking.preferredWorkerId) return -1;
-        if (b.worker.id === booking.preferredWorkerId) return 1;
-      }
-      const scoreA = a.distanceKm + (a.worker.matchingPriorityPenalty || 0) * 0.15;
-      const scoreB = b.distanceKm + (b.worker.matchingPriorityPenalty || 0) * 0.15;
-      if (Math.abs(scoreA - scoreB) > 0.001) return scoreA - scoreB;
-      return b.worker.ratingAvg - a.worker.ratingAvg;
-    });
-
-    const requestExpirySec = cfg.requestExpirySec ?? 60;
-    const rawExpires = new Date(now.getTime() + requestExpirySec * 1000);
-    const expiresAt = rawExpires > session.deadlineAt ? session.deadlineAt : rawExpires;
-
+    const radii = cfg.stageRadiiKm.length > 0 ? cfg.stageRadiiKm : [4, 8, 15];
+    const durations = cfg.stageDurationsSec.length > 0 ? cfg.stageDurationsSec : [45, 45, 60];
     const commercialCfg = await getCommercialConfig(tx);
     const commissionPct = ((booking.subscriptionSnapshot as Record<string, unknown>)?.commissionPctDemo as number) ?? commercialCfg.defaultCommissionPct;
     const estimatedEarning = Math.max(
@@ -178,105 +129,221 @@ export async function dispatchMatchingStage(sessionId: string): Promise<{
       Math.round((booking.baseAmount + booking.requirementsDelta) * (1 - commissionPct / 100))
     );
     const approxLocation = maskCustomerArea(booking.city, booking.address, booking.landmark);
+    const requestExpirySec = cfg.requestExpirySec ?? 60;
+    const rawExpires = new Date(now.getTime() + requestExpirySec * 1000);
+    const expiresAt = rawExpires > session.deadlineAt ? session.deadlineAt : rawExpires;
 
+    const alreadyNotifiedIds = new Set(booking.workerRequests.map((r) => r.workerProfileId));
+    const prevDiag = (session.diagnostics as { stages?: unknown[] } | null) || {};
+    const stages = Array.isArray(prevDiag.stages) ? prevDiag.stages : [];
+
+    let activeStage = session.currentStage;
+    let activeRadiusKm = session.currentRadiusKm;
+    let nextExpansionAt = session.nextExpansionAt;
     let dispatchedCount = 0;
-    for (const { worker, distanceKm } of eligibleWorkers) {
-      const createdReq = await tx.workerBookingRequest
-        .create({
-          data: {
-            bookingId: booking.id,
-            matchingSessionId: session.id,
-            workerProfileId: worker.id,
-            bookingMode: BookingMode.FAST,
-            stageNumber: session.currentStage,
-            radiusKm: session.currentRadiusKm,
-            distanceKm,
-            estimatedEarning,
-            status: WorkerRequestStatus.PENDING,
-            expiresAt,
-            eligibilitySnapshot: {
-              stageNumber: session.currentStage,
-              radiusKm: session.currentRadiusKm,
-              distanceKm,
-              skillId: booking.requiredSkillId,
-              checkedAt: now.toISOString(),
-            },
-          },
-        })
-        .catch((err: unknown) => {
-          const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : '';
-          if (code !== 'P2002') {
-            console.warn('[MatchingDispatch] workerBookingRequest.create failed:', code || (err instanceof Error ? err.message : err));
-          }
-          return null;
-        });
+    const outboxEntries: Awaited<ReturnType<typeof enqueueNotificationOutbox>>[] = [];
 
-      if (!createdReq) continue;
-      dispatchedCount++;
-
-      const payload = {
-        requestId: createdReq.id,
-        bookingId: booking.id,
-        bookingCode: booking.bookingCode,
-        bookingMode: BookingMode.FAST,
-        serviceName: booking.service.name,
-        categoryName: booking.category.name,
-        workDescription: booking.problemDescription,
-        petSummary: buildPetSummaryForPendingRequest(
-          booking.category.slug,
-          booking.serviceRequirements
-        ),
-        approxLocation,
-        distanceKm,
-        estimatedEarning,
-        stageNumber: session.currentStage,
-        radiusKm: session.currentRadiusKm,
-        expiresAt: expiresAt.toISOString(),
-      };
-
-      await enqueueNotificationOutbox(
+    // Adaptive instant radius expansion: if 0 eligible workers exist at the current radius,
+    // cascade immediately to wider stages (4 km -> 8 km -> 15 km) instead of making the customer wait 45-90s.
+    while (true) {
+      const boundingCandidates = await queryBoundingBoxSeniorWorkers(
         {
-          userId: worker.userId,
-          bookingId: booking.id,
-          eventType: 'booking:fast_request',
-          room: `worker:${worker.id}`,
-          priority: NotificationPriority.URGENT,
-          title: `Urgent FAST Job: ${booking.service.name}`,
-          message: `${approxLocation} · ${distanceKm.toFixed(1)} km away · Est. ₹${estimatedEarning}`,
-          category: booking.category.name,
-          actionUrl: '/worker/jobs',
-          expiresAt,
-          metadata: payload,
-          payload,
-          dedupeKey: `fast_req:${booking.id}:${worker.id}`,
+          requiredSkillId: booking.requiredSkillId,
+          allowedLevels,
+          targetLat: booking.latitude,
+          targetLng: booking.longitude,
+          radiusKm: activeRadiusKm,
+          excludeWorkerIds: Array.from(alreadyNotifiedIds),
+          now,
         },
         tx
       );
-    }
 
-    const prevDiag = (session.diagnostics as { stages?: unknown[] } | null) || {};
-    const stages = Array.isArray(prevDiag.stages) ? prevDiag.stages : [];
-    stages.push({
-      stage: session.currentStage,
-      radiusKm: session.currentRadiusKm,
-      evaluatedAt: now.toISOString(),
-      boundingCandidates: boundingCandidates.length,
-      dispatchedCount,
-      skippedReasons,
-    });
+      const eligibleWorkers: Array<{
+        worker: (typeof boundingCandidates)[number];
+        distanceKm: number;
+      }> = [];
+      const skippedReasons: Array<{ workerId: string; reasons: string[] }> = [];
+
+      for (const worker of boundingCandidates) {
+        const check = evaluateWorkerFastEligibility({
+          worker,
+          requiredSkillId: booking.requiredSkillId,
+          allowedLevels,
+          targetLat: booking.latitude,
+          targetLng: booking.longitude,
+          maxRadiusKm: activeRadiusKm,
+          now,
+          requireLiveSocket: cfg.requireLiveSocket !== false,
+          maxLocationAccuracyM: cfg.maxLocationAccuracyM ?? 5000,
+        });
+
+        if (check.eligible && check.distanceKm !== null) {
+          eligibleWorkers.push({ worker, distanceKm: check.distanceKm });
+        } else {
+          skippedReasons.push({ workerId: worker.id, reasons: check.reasons });
+        }
+      }
+
+      // Sort by preference, distance + accuracy quality bonus + strike priority penalty, then rating
+      eligibleWorkers.sort((a, b) => {
+        if (booking.preferredWorkerId) {
+          if (a.worker.id === booking.preferredWorkerId) return -1;
+          if (b.worker.id === booking.preferredWorkerId) return 1;
+        }
+        const accPenaltyA = typeof a.worker.locationAccuracyM === 'number' && a.worker.locationAccuracyM > 500 ? 0.35 : 0;
+        const accPenaltyB = typeof b.worker.locationAccuracyM === 'number' && b.worker.locationAccuracyM > 500 ? 0.35 : 0;
+        const scoreA = a.distanceKm + accPenaltyA + (a.worker.matchingPriorityPenalty || 0) * 0.15;
+        const scoreB = b.distanceKm + accPenaltyB + (b.worker.matchingPriorityPenalty || 0) * 0.15;
+        if (Math.abs(scoreA - scoreB) > 0.001) return scoreA - scoreB;
+        return b.worker.ratingAvg - a.worker.ratingAvg;
+      });
+
+      let stageDispatched = 0;
+      if (eligibleWorkers.length > 0) {
+        const dispatchResults = await Promise.all(
+          eligibleWorkers.map(async ({ worker, distanceKm }) => {
+            alreadyNotifiedIds.add(worker.id);
+            const createdReq = await tx.workerBookingRequest
+              .create({
+                data: {
+                  bookingId: booking.id,
+                  matchingSessionId: session.id,
+                  workerProfileId: worker.id,
+                  bookingMode: BookingMode.FAST,
+                  stageNumber: activeStage,
+                  radiusKm: activeRadiusKm,
+                  distanceKm,
+                  estimatedEarning,
+                  status: WorkerRequestStatus.PENDING,
+                  expiresAt,
+                  eligibilitySnapshot: {
+                    stageNumber: activeStage,
+                    radiusKm: activeRadiusKm,
+                    distanceKm,
+                    skillId: booking.requiredSkillId,
+                    checkedAt: now.toISOString(),
+                  },
+                },
+              })
+              .catch((err: unknown) => {
+                const code = typeof err === 'object' && err !== null && 'code' in err ? String((err as { code?: unknown }).code) : '';
+                if (code !== 'P2002') {
+                  console.warn('[MatchingDispatch] workerBookingRequest.create failed:', code || (err instanceof Error ? err.message : err));
+                }
+                return null;
+              });
+
+            if (!createdReq) return null;
+
+            const payload = {
+              requestId: createdReq.id,
+              bookingId: booking.id,
+              bookingCode: booking.bookingCode,
+              bookingMode: BookingMode.FAST,
+              serviceName: booking.service.name,
+              categoryName: booking.category.name,
+              workDescription: booking.problemDescription,
+              petSummary: buildPetSummaryForPendingRequest(
+                booking.category.slug,
+                booking.serviceRequirements
+              ),
+              approxLocation,
+              distanceKm,
+              estimatedEarning,
+              stageNumber: activeStage,
+              radiusKm: activeRadiusKm,
+              expiresAt: expiresAt.toISOString(),
+            };
+
+            return enqueueNotificationOutbox(
+              {
+                userId: worker.userId,
+                bookingId: booking.id,
+                eventType: 'booking:fast_request',
+                room: `worker:${worker.id}`,
+                priority: NotificationPriority.URGENT,
+                title: `Urgent FAST Job: ${booking.service.name}`,
+                message: `${approxLocation} · ${distanceKm.toFixed(1)} km away · Est. ₹${estimatedEarning}`,
+                category: booking.category.name,
+                actionUrl: '/worker/jobs',
+                expiresAt,
+                metadata: payload,
+                payload,
+                dedupeKey: `fast_req:${booking.id}:${worker.id}`,
+              },
+              tx
+            );
+          })
+        );
+
+        for (const entry of dispatchResults) {
+          if (entry) {
+            stageDispatched++;
+            dispatchedCount++;
+            outboxEntries.push(entry);
+          }
+        }
+      }
+
+      stages.push({
+        stage: activeStage,
+        radiusKm: activeRadiusKm,
+        evaluatedAt: now.toISOString(),
+        boundingCandidates: boundingCandidates.length,
+        dispatchedCount: stageDispatched,
+        skippedReasons,
+      });
+
+      if (stageDispatched > 0 || activeStage >= radii.length) {
+        break;
+      }
+
+      // Immediately advance to the next wider stage since zero workers qualified at current radius
+      activeStage += 1;
+      activeRadiusKm = radii[activeStage - 1];
+      const nextDurationSec = durations[activeStage - 1] ?? 60;
+      const candidateNextExp = new Date(now.getTime() + nextDurationSec * 1000);
+      nextExpansionAt = candidateNextExp > session.deadlineAt ? session.deadlineAt : candidateNextExp;
+    }
 
     await tx.matchingSession.update({
       where: { id: session.id },
       data: {
+        currentStage: activeStage,
+        currentRadiusKm: activeRadiusKm,
+        nextExpansionAt,
         diagnostics: { stages } as unknown as Prisma.InputJsonValue,
       },
     });
 
-    return { dispatchedCount, expiredNoWorker: false };
+    return {
+      dispatchedCount,
+      expiredNoWorker: false,
+      outboxEntries,
+      customerStageUpdate:
+        activeStage !== session.currentStage
+          ? {
+              customerId: booking.customerId,
+              bookingId: booking.id,
+              bookingCode: booking.bookingCode,
+              stageNumber: activeStage,
+              radiusKm: activeRadiusKm,
+              deadlineAt: session.deadlineAt.toISOString(),
+            }
+          : null,
+    };
   }, { maxWait: 10000, timeout: 25000 });
 
-  scheduleOutboxFlush();
-  return outcome;
+  if (outcome.customerStageUpdate) {
+    emitToRoom(`user:${outcome.customerStageUpdate.customerId}`, 'booking:matching_stage', outcome.customerStageUpdate);
+  }
+  if (outcome.outboxEntries && outcome.outboxEntries.length > 0) {
+    void deliverOutboxEntriesNow(outcome.outboxEntries).catch(() => scheduleOutboxFlush());
+  } else {
+    scheduleOutboxFlush();
+  }
+  return { dispatchedCount: outcome.dispatchedCount, expiredNoWorker: outcome.expiredNoWorker };
 }
 
 async function closeSessionNoWorkerFound(

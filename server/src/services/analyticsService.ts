@@ -1,4 +1,6 @@
 import {
+  ApplicationStatus,
+  BookingMode,
   BookingStatus,
   DemoPaymentPurpose,
   DemoPaymentStatus,
@@ -9,27 +11,61 @@ import {
 import { prisma } from '../lib/prisma.js';
 import { TtlCache } from '../lib/ttlCache.js';
 
-const analyticsCache = new TtlCache<unknown>(30);
+const analyticsCache = new TtlCache<unknown>(40);
 const ANALYTICS_TTL_MS = 15_000;
 
 export function invalidateAnalyticsCache() {
   analyticsCache.clear();
 }
 
+export type AnalyticsRange = '7d' | '30d' | '6m' | 'all';
+
 export interface RevenueAnalyticsOptions {
   cityFilter?: string | null;
+  range?: AnalyticsRange;
   bypassCache?: boolean;
 }
 
 const MONTH_LABELS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
+function normalizeRange(raw?: string): AnalyticsRange {
+  if (raw === '7d' || raw === '30d' || raw === '6m' || raw === 'all') return raw;
+  return '6m';
+}
+
+function getRangeBounds(range: AnalyticsRange, now: Date) {
+  if (range === '7d') {
+    return {
+      start: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 6)),
+      label: 'Last 7 Days',
+    };
+  }
+  if (range === '30d') {
+    return {
+      start: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 29)),
+      label: 'Last 30 Days',
+    };
+  }
+  if (range === 'all') {
+    return {
+      start: null as Date | null,
+      label: 'All Time',
+    };
+  }
+  return {
+    start: new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1)),
+    label: 'Last 6 Months',
+  };
+}
+
 export async function computePlatformRevenueAnalytics(options: RevenueAnalyticsOptions = {}) {
   const cityFilter = options.cityFilter?.trim() || null;
-  const cacheKey = `analytics:${(cityFilter || 'ALL').toLowerCase()}`;
+  const range = normalizeRange(options.range);
+  const cacheKey = `analytics:${(cityFilter || 'ALL').toLowerCase()}:${range}`;
 
   const loader = async () => {
     const now = new Date();
-    const sixMonthsStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - 5, 1));
+    const { start: rangeStart, label: rangeLabel } = getRangeBounds(range, now);
 
     const bookingCityWhere: Prisma.BookingWhereInput = cityFilter
       ? {
@@ -76,6 +112,9 @@ export async function computePlatformRevenueAnalytics(options: RevenueAnalyticsO
       b2bAssignmentsAgg,
       settledPlatformFeeAgg,
       cancellationsAgg,
+      totalServices,
+      pendingApplications,
+      cityBookingRows,
     ] = await Promise.all([
       prisma.booking.count({ where: bookingCityWhere }),
       prisma.booking.count({
@@ -188,11 +227,13 @@ export async function computePlatformRevenueAnalytics(options: RevenueAnalyticsO
       prisma.booking.findMany({
         where: {
           ...bookingCityWhere,
-          createdAt: { gte: sixMonthsStart },
+          ...(rangeStart ? { createdAt: { gte: rangeStart } } : {}),
         },
         select: {
           createdAt: true,
           status: true,
+          bookingMode: true,
+          isEmergency: true,
           totalAmount: true,
           depositPaid: true,
           platformFee: true,
@@ -252,6 +293,25 @@ export async function computePlatformRevenueAnalytics(options: RevenueAnalyticsO
         where: cityFilter ? { booking: bookingCityWhere } : undefined,
         _sum: { refundAmount: true, cancellationFee: true },
       }),
+      prisma.serviceCatalogItem.count({ where: { isActive: true } }),
+      prisma.workerSkillApplication.count({
+        where: {
+          status: {
+            in: [
+              ApplicationStatus.SUBMITTED,
+              ApplicationStatus.UNDER_REVIEW,
+              ApplicationStatus.INFO_REQUESTED,
+            ],
+          },
+          ...(cityFilter ? { workerProfile: workerCityWhere } : {}),
+        },
+      }),
+      prisma.booking.findMany({
+        select: { city: true },
+        distinct: ['city'],
+        orderBy: { city: 'asc' },
+        take: 30,
+      }),
     ]);
 
     let advanceDepositsCollected = 0;
@@ -297,34 +357,127 @@ export async function computePlatformRevenueAnalytics(options: RevenueAnalyticsO
     const netPlatformRevenue =
       platformCommission + customerPlatformFees + subscriptionRevenue + adRevenue + cancellationFeesRetained;
 
-    // Monthly 6-month series
-    const monthBuckets = new Map<string, { month: string; bookings: number; revenue: number; platformEarnings: number }>();
-    for (let offset = 5; offset >= 0; offset -= 1) {
-      const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - offset, 1));
-      const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
-      monthBuckets.set(key, {
-        month: `${MONTH_LABELS[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(2)}`,
-        bookings: 0,
-        revenue: 0,
-        platformEarnings: 0,
-      });
+    // Range-aware trend series + operational breakdown
+    interface TrendBucket {
+      key: string;
+      month: string;
+      bookings: number;
+      completed: number;
+      revenue: number;
+      platformEarnings: number;
+      startMs?: number;
+      endMs?: number;
+    }
+
+    const bucketsList: TrendBucket[] = [];
+    const bucketMap = new Map<string, TrendBucket>();
+
+    if (range === '7d') {
+      for (let offset = 6; offset >= 0; offset -= 1) {
+        const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - offset));
+        const key = d.toISOString().slice(0, 10);
+        const label = `${MONTH_LABELS[d.getUTCMonth()]} ${d.getUTCDate()}`;
+        const entry: TrendBucket = { key, month: label, bookings: 0, completed: 0, revenue: 0, platformEarnings: 0 };
+        bucketsList.push(entry);
+        bucketMap.set(key, entry);
+      }
+    } else if (range === '30d') {
+      // 6 crisp 5-day intervals covering the last 30 days
+      const baseStart = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 29));
+      for (let i = 0; i < 6; i += 1) {
+        const s = new Date(baseStart.getTime() + i * 5 * 86_400_000);
+        const e = new Date(s.getTime() + 5 * 86_400_000 - 1);
+        const endDate = new Date(s.getTime() + 4 * 86_400_000);
+        const label = `${MONTH_LABELS[s.getUTCMonth()]} ${s.getUTCDate()}–${endDate.getUTCDate()}`;
+        const entry: TrendBucket = {
+          key: `5d-${i}`,
+          month: label,
+          bookings: 0,
+          completed: 0,
+          revenue: 0,
+          platformEarnings: 0,
+          startMs: s.getTime(),
+          endMs: e.getTime(),
+        };
+        bucketsList.push(entry);
+      }
+    } else {
+      let monthsBack = 5;
+      if (range === 'all' && trendBookings.length > 0) {
+        const earliest = trendBookings.reduce(
+          (min, b) => (b.createdAt.getTime() < min ? b.createdAt.getTime() : min),
+          trendBookings[0].createdAt.getTime()
+        );
+        const eDate = new Date(earliest);
+        const monthDiff =
+          (now.getUTCFullYear() - eDate.getUTCFullYear()) * 12 + (now.getUTCMonth() - eDate.getUTCMonth());
+        monthsBack = Math.min(11, Math.max(5, monthDiff));
+      }
+      for (let offset = monthsBack; offset >= 0; offset -= 1) {
+        const d = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() - offset, 1));
+        const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+        const entry: TrendBucket = {
+          key,
+          month: `${MONTH_LABELS[d.getUTCMonth()]} ${String(d.getUTCFullYear()).slice(2)}`,
+          bookings: 0,
+          completed: 0,
+          revenue: 0,
+          platformEarnings: 0,
+        };
+        bucketsList.push(entry);
+        bucketMap.set(key, entry);
+      }
     }
 
     const serviceStats = new Map<string, { name: string; count: number; revenue: number }>();
     const categoryStats = new Map<string, { slug: string; name: string; count: number; completed: number; revenue: number; commission: number }>();
+    let fastCount = 0;
+    let advanceCount = 0;
+    let emergencyCount = 0;
+    let rangeCompletedCount = 0;
+    let rangeActiveCount = 0;
+    let rangeSearchingCount = 0;
+    let rangeCancelledCount = 0;
+    let rangeNoWorkerCount = 0;
+    let rangeRevenue = 0;
+    let rangePlatformEarnings = 0;
 
     for (const b of trendBookings) {
       const d = new Date(b.createdAt);
-      const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
-      const bucket = monthBuckets.get(key);
       const isValidRev = b.status !== BookingStatus.CANCELLED && b.status !== BookingStatus.NO_WORKER_FOUND;
-      const rev = isValidRev ? Number(b.earningLedger?.grossAmount || b.depositPaid || b.totalAmount || 0) : 0;
+      const isCompleted = b.status === BookingStatus.COMPLETED || b.status === BookingStatus.CLOSED;
+      const rev = isValidRev ? Number(b.earningLedger?.grossAmount || b.totalAmount || b.depositPaid || 0) : 0;
       const earn = isValidRev
         ? Number(b.earningLedger?.platformCommissionAmount || 0) + Number(b.platformFee || 0)
         : 0;
 
+      if (b.bookingMode === BookingMode.FAST) fastCount += 1;
+      else advanceCount += 1;
+      if (b.isEmergency) emergencyCount += 1;
+
+      if (isCompleted) rangeCompletedCount += 1;
+      else if (b.status === BookingStatus.SEARCHING) rangeSearchingCount += 1;
+      else if (b.status === BookingStatus.CANCELLED) rangeCancelledCount += 1;
+      else if (b.status === BookingStatus.NO_WORKER_FOUND) rangeNoWorkerCount += 1;
+      else rangeActiveCount += 1;
+
+      rangeRevenue += rev;
+      rangePlatformEarnings += earn;
+
+      let bucket: TrendBucket | undefined;
+      if (range === '7d') {
+        bucket = bucketMap.get(d.toISOString().slice(0, 10));
+      } else if (range === '30d') {
+        const ts = d.getTime();
+        bucket = bucketsList.find((x) => x.startMs !== undefined && x.endMs !== undefined && ts >= x.startMs && ts <= x.endMs);
+      } else {
+        const key = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+        bucket = bucketMap.get(key);
+      }
+
       if (bucket) {
         bucket.bookings += 1;
+        if (isCompleted) bucket.completed += 1;
         bucket.revenue += rev;
         bucket.platformEarnings += earn;
       }
@@ -346,13 +499,19 @@ export async function computePlatformRevenueAnalytics(options: RevenueAnalyticsO
         commission: 0,
       };
       curCat.count += 1;
-      if (b.status === BookingStatus.COMPLETED || b.status === BookingStatus.CLOSED) curCat.completed += 1;
+      if (isCompleted) curCat.completed += 1;
       curCat.revenue += rev;
       curCat.commission += earn;
       categoryStats.set(catSlug, curCat);
     }
 
-    const monthlyData = Array.from(monthBuckets.values());
+    const monthlyData = bucketsList.map(({ month, bookings, completed, revenue, platformEarnings }) => ({
+      month,
+      bookings,
+      completed,
+      revenue,
+      platformEarnings,
+    }));
     const topRaw = Array.from(serviceStats.values())
       .sort((a, b) => b.revenue - a.revenue || b.count - a.count)
       .slice(0, 6);
@@ -371,8 +530,19 @@ export async function computePlatformRevenueAnalytics(options: RevenueAnalyticsO
         ? Math.round(((totalBookings - noWorkerBookings - cancelledBookings) / totalBookings) * 100)
         : 100;
 
+    const availableCities = Array.from(
+      new Set(
+        cityBookingRows
+          .map((r) => String(r.city || '').trim())
+          .filter((c) => c && c.toLowerCase() !== 'local city' && c.toLowerCase() !== 'detected area')
+      )
+    );
+
     return {
       cityScope: cityFilter || 'ALL',
+      range,
+      rangeLabel,
+      availableCities,
       kpis: {
         totalCustomers,
         activeWorkers: approvedWorkers,
@@ -391,7 +561,33 @@ export async function computePlatformRevenueAnalytics(options: RevenueAnalyticsO
         pendingWithdrawalsCount: withdrawalsPendingCount,
         pendingRefundsCount,
         successRate,
+        totalServices,
+        pendingApplications,
       },
+      rangeSummary: {
+        totalBookings: trendBookings.length,
+        completedBookings: rangeCompletedCount,
+        revenue: rangeRevenue,
+        platformEarnings: rangePlatformEarnings,
+      },
+      byMode: [
+        { bookingMode: BookingMode.FAST, _count: fastCount },
+        { bookingMode: BookingMode.ADVANCE, _count: advanceCount },
+      ],
+      modeSplit: {
+        fast: fastCount,
+        advance: advanceCount,
+        emergency: emergencyCount,
+      },
+      statusBreakdown: [
+        { key: 'completed', label: 'Completed & Closed', count: rangeCompletedCount, color: '#059669' },
+        { key: 'active', label: 'Active / In Progress', count: rangeActiveCount, color: '#2563eb' },
+        { key: 'searching', label: 'Searching Worker', count: rangeSearchingCount, color: '#d97706' },
+        { key: 'cancelled', label: 'Cancelled', count: rangeCancelledCount, color: '#dc2626' },
+        { key: 'no_worker', label: 'No Worker Found', count: rangeNoWorkerCount, color: '#64748b' },
+      ],
+      totalServices,
+      pendingApplications,
       revenueBreakdown: {
         totalGrossRevenue,
         bookingGmv,

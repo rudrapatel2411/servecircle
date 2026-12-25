@@ -435,13 +435,13 @@ select,
 textarea {
   width: 100%;
   padding: 12px 16px;
-  background: rgba(255, 255, 255, 0.92);
+  background-color: rgba(255, 255, 255, 0.92);
   border: 1.5px solid rgba(22, 70, 214, 0.3);
-  border-radius: 16px;
+  border-radius: 14px;
   font-family: var(--font-sans);
   font-size: 14px;
   color: var(--ink);
-  transition: transform .45s var(--ez), box-shadow .45s var(--ez), border-color .35s var(--ez), background .35s var(--ez);
+  transition: transform .45s var(--ez), box-shadow .45s var(--ez), border-color .35s var(--ez), background-color .35s var(--ez);
   box-shadow: inset 2px 3px 6px rgba(120, 142, 190, 0.16), 0 6px 14px -8px rgba(22, 70, 214, 0.25);
   outline: none;
 }

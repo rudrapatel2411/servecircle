@@ -120,6 +120,7 @@ function hashSlug(slug) {
 
 export function getServiceImage(svc, fallbackCategoryImg) {
   if (svc?.imageUrl) return svc.imageUrl;
+  if (svc?.workflowConfig?.imageUrl) return svc.workflowConfig.imageUrl;
   const slug = svc?.slug || svc?.id || '';
   if (slug && SERVICE_SLUG_IMAGES[slug]) {
     return SERVICE_SLUG_IMAGES[slug];

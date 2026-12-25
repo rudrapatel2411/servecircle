@@ -20,8 +20,9 @@ import { env } from '../config/env.js';
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { getCommercialConfig, getMatchingConfig } from './configService.js';
-import { enqueueNotificationOutbox, scheduleOutboxFlush } from './outboxService.js';
+import { deliverOutboxEntriesNow, enqueueNotificationOutbox, scheduleOutboxFlush } from './outboxService.js';
 import { uploadImageToCloudinary } from './cloudinaryService.js';
+import { auditProofPhotosWithAi } from './aiProofAuditService.js';
 import { invalidateWorkerAccessCache } from './permissionService.js';
 import { emitToRoom } from './realtime.js';
 import { broadcastWorkerLocationToActiveBookings } from './presenceService.js';
@@ -115,34 +116,43 @@ export async function transitionWorkerArrivalStage(params: {
   let activeAccuracy = profile.locationAccuracyM;
   let activePermission = profile.locationPermissionState;
 
-  if (hasValidIncomingCoords && profile.locationPermissionState !== 'denied') {
-    const updatedProfile = await prisma.workerProfile.update({
-      where: { id: profile.id },
-      data: {
-        latitude: params.latitude,
-        longitude: params.longitude,
-        locationAccuracyM: params.accuracyMeters ?? null,
-        locationUpdatedAt: now,
-        locationPermissionState: 'granted',
-        lastHeartbeatAt: now,
-      },
-    });
-    activeLat = updatedProfile.latitude;
-    activeLng = updatedProfile.longitude;
-    activeAccuracy = updatedProfile.locationAccuracyM;
-    activePermission = updatedProfile.locationPermissionState;
-  } else if (
+  const shouldWriteNewCoords = Boolean(hasValidIncomingCoords && profile.locationPermissionState !== 'denied');
+  const shouldTouchPresence =
+    !shouldWriteNewCoords &&
     profile.latitude != null &&
     profile.longitude != null &&
     profile.locationPermissionState !== 'denied' &&
-    profile.locationPermissionState !== 'unavailable'
-  ) {
-    // Refresh timestamp when worker actively updates travel/arrival stage with valid profile location
-    await prisma.workerProfile.update({
-      where: { id: profile.id },
-      data: { locationUpdatedAt: now, lastHeartbeatAt: now },
-    });
+    profile.locationPermissionState !== 'unavailable';
+
+  if (shouldWriteNewCoords) {
+    activeLat = params.latitude!;
+    activeLng = params.longitude!;
+    activeAccuracy = params.accuracyMeters ?? null;
+    activePermission = 'granted';
   }
+
+  const buildProfileUpdateOp = (tx: Prisma.TransactionClient) => {
+    if (shouldWriteNewCoords) {
+      return tx.workerProfile.update({
+        where: { id: profile.id },
+        data: {
+          latitude: params.latitude,
+          longitude: params.longitude,
+          locationAccuracyM: params.accuracyMeters ?? null,
+          locationUpdatedAt: now,
+          locationPermissionState: 'granted',
+          lastHeartbeatAt: now,
+        },
+      });
+    }
+    if (shouldTouchPresence) {
+      return tx.workerProfile.update({
+        where: { id: profile.id },
+        data: { locationUpdatedAt: now, lastHeartbeatAt: now },
+      });
+    }
+    return Promise.resolve(null);
+  };
 
   const broadcastStageLocation = () => {
     if (
@@ -181,38 +191,41 @@ export async function transitionWorkerArrivalStage(params: {
     ) {
       throw new AppError(409, `Cannot mark En Route from status ${booking.status}`, 'INVALID_STATE');
     }
-    const updated = await prisma.$transaction(async (tx) => {
-      const b = await tx.booking.update({
-        where: { id: booking.id },
-        data: { status: BookingStatus.EN_ROUTE, enRouteAt: now },
-      });
-      await tx.bookingStatusHistory.create({
-        data: {
-          bookingId: booking.id,
-          fromStatus: booking.status,
-          toStatus: BookingStatus.EN_ROUTE,
-          actorId: params.workerUserId,
-          actorRole: 'WORKER',
-          note: `${profile.user.fullName} is on the way`,
-        },
-      });
-      await enqueueNotificationOutbox(
-        {
-          userId: booking.customerId,
-          bookingId: booking.id,
-          eventType: 'booking:status_updated',
-          room: `user:${booking.customerId}`,
-          priority: NotificationPriority.NORMAL,
-          title: 'Worker En Route',
-          message: `${profile.user.fullName} is on the way for ${booking.service.name} (${booking.bookingCode}).`,
-          payload: { bookingId: booking.id, status: BookingStatus.EN_ROUTE, enRouteAt: now.toISOString() },
-          dedupeKey: `enroute:${booking.id}`,
-        },
-        tx
-      );
-      return b;
+    const { booking: updated, outboxEntry } = await prisma.$transaction(async (tx) => {
+      const [, b, , outboxEntry] = await Promise.all([
+        buildProfileUpdateOp(tx),
+        tx.booking.update({
+          where: { id: booking.id },
+          data: { status: BookingStatus.EN_ROUTE, enRouteAt: now },
+        }),
+        tx.bookingStatusHistory.create({
+          data: {
+            bookingId: booking.id,
+            fromStatus: booking.status,
+            toStatus: BookingStatus.EN_ROUTE,
+            actorId: params.workerUserId,
+            actorRole: 'WORKER',
+            note: `${profile.user.fullName} is on the way`,
+          },
+        }),
+        enqueueNotificationOutbox(
+          {
+            userId: booking.customerId,
+            bookingId: booking.id,
+            eventType: 'booking:status_updated',
+            room: `user:${booking.customerId}`,
+            priority: NotificationPriority.NORMAL,
+            title: 'Worker En Route',
+            message: `${profile.user.fullName} is on the way for ${booking.service.name} (${booking.bookingCode}).`,
+            payload: { bookingId: booking.id, status: BookingStatus.EN_ROUTE, enRouteAt: now.toISOString() },
+            dedupeKey: `enroute:${booking.id}`,
+          },
+          tx
+        ),
+      ]);
+      return { booking: b, outboxEntry };
     });
-    scheduleOutboxFlush();
+    void deliverOutboxEntriesNow([outboxEntry]).catch(() => scheduleOutboxFlush());
     broadcastStageLocation();
     return updated;
   }
@@ -231,73 +244,77 @@ export async function transitionWorkerArrivalStage(params: {
   const otpEncrypted = encryptOtp(otpPlain);
   const expiresAt = new Date(now.getTime() + commercialCfg.otpExpiryMin * 60 * 1000);
 
-  const updated = await prisma.$transaction(async (tx) => {
-    await tx.bookingOtpRecord.upsert({
-      where: { bookingId: booking.id },
-      update: {
-        otpHash,
-        otpEncrypted,
-        attempts: 0,
-        maxAttempts: commercialCfg.otpMaxAttempts,
-        lockedUntil: null,
-        expiresAt,
-        verifiedAt: null,
-      },
-      create: {
-        bookingId: booking.id,
-        otpHash,
-        otpEncrypted,
-        maxAttempts: commercialCfg.otpMaxAttempts,
-        expiresAt,
-      },
-    });
-
-    const b = await tx.booking.update({
-      where: { id: booking.id },
-      data: {
-        status: BookingStatus.ARRIVED,
-        arrivedAt: now,
-        workerContactUnlocked: true,
-        customerContactUnlocked: true,
-      },
-    });
-
-    await tx.bookingStatusHistory.create({
-      data: {
-        bookingId: booking.id,
-        fromStatus: booking.status,
-        toStatus: BookingStatus.ARRIVED,
-        actorId: params.workerUserId,
-        actorRole: 'WORKER',
-        note: 'Worker arrived; Service OTP generated for customer verification',
-      },
-    });
-
-    await enqueueNotificationOutbox(
-      {
-        userId: booking.customerId,
-        bookingId: booking.id,
-        eventType: 'booking:otp_ready',
-        room: `user:${booking.customerId}`,
-        priority: NotificationPriority.HIGH,
-        title: 'Worker Arrived — Share Service OTP',
-        message: `${profile.user.fullName} has arrived for ${booking.service.name}. Open your booking to share the Service OTP (${otpPlain}) to begin work.`,
-        actionUrl: '/customer/bookings',
-        payload: {
-          bookingId: booking.id,
-          bookingCode: booking.bookingCode,
-          status: BookingStatus.ARRIVED,
-          otpAvailable: true,
+  const { booking: updated, outboxEntry } = await prisma.$transaction(async (tx) => {
+    const [, , b, , outboxEntry] = await Promise.all([
+      buildProfileUpdateOp(tx),
+      tx.bookingOtpRecord.upsert({
+        where: { bookingId: booking.id },
+        update: {
+          otpHash,
+          otpEncrypted,
+          attempts: 0,
+          maxAttempts: commercialCfg.otpMaxAttempts,
+          lockedUntil: null,
+          expiresAt,
+          verifiedAt: null,
         },
-        dedupeKey: `arrived_otp:${booking.id}`,
-      },
-      tx
-    );
+        create: {
+          bookingId: booking.id,
+          otpHash,
+          otpEncrypted,
+          maxAttempts: commercialCfg.otpMaxAttempts,
+          expiresAt,
+        },
+      }),
+      tx.booking.update({
+        where: { id: booking.id },
+        data: {
+          status: BookingStatus.ARRIVED,
+          arrivedAt: now,
+          workerContactUnlocked: true,
+          customerContactUnlocked: true,
+        },
+      }),
+      tx.bookingStatusHistory.create({
+        data: {
+          bookingId: booking.id,
+          fromStatus: booking.status,
+          toStatus: BookingStatus.ARRIVED,
+          actorId: params.workerUserId,
+          actorRole: 'WORKER',
+          note: 'Worker arrived; Service OTP generated for customer verification',
+        },
+      }),
+      enqueueNotificationOutbox(
+        {
+          userId: booking.customerId,
+          bookingId: booking.id,
+          eventType: 'booking:otp_ready',
+          room: `user:${booking.customerId}`,
+          priority: NotificationPriority.HIGH,
+          title: 'Worker Arrived — Share Service OTP',
+          message: `${profile.user.fullName} has arrived for ${booking.service.name}. Open your booking to share the Service OTP (${otpPlain}) to begin work.`,
+          actionUrl: '/customer/bookings',
+          payload: {
+            bookingId: booking.id,
+            bookingCode: booking.bookingCode,
+            status: BookingStatus.ARRIVED,
+            arrivedAt: now.toISOString(),
+            workerContactUnlocked: true,
+            otpAvailable: true,
+            otp: otpPlain,
+            otpExpiresAt: expiresAt.toISOString(),
+          },
+          dedupeKey: `arrived_otp:${booking.id}`,
+        },
+        tx
+      ),
+    ]);
 
-    return b;
+    return { booking: b, outboxEntry };
   });
 
-  scheduleOutboxFlush();
+  void deliverOutboxEntriesNow([outboxEntry]).catch(() => scheduleOutboxFlush());
   broadcastStageLocation();
   return updated;
 }
@@ -355,55 +372,58 @@ export async function verifyBookingOtp(params: {
     );
   }
 
-  const updated = await prisma.$transaction(async (tx) => {
-    await tx.bookingOtpRecord.update({
-      where: { id: record.id },
-      data: { verifiedAt: now },
-    });
-
+  const { booking: updated, outboxEntry } = await prisma.$transaction(async (tx) => {
     const targetStatus = params.autoStart ? BookingStatus.IN_PROGRESS : BookingStatus.OTP_VERIFIED;
+    const [, b, , outboxEntry] = await Promise.all([
+      tx.bookingOtpRecord.update({
+        where: { id: record.id },
+        data: { verifiedAt: now },
+      }),
+      tx.booking.update({
+        where: { id: booking.id },
+        data: {
+          status: targetStatus,
+          otpVerifiedAt: now,
+          ...(params.autoStart ? { startedAt: now } : {}),
+        },
+      }),
+      tx.bookingStatusHistory.create({
+        data: {
+          bookingId: booking.id,
+          fromStatus: BookingStatus.ARRIVED,
+          toStatus: targetStatus,
+          actorId: params.workerUserId,
+          actorRole: 'WORKER',
+          note: params.autoStart ? 'Service OTP verified & work started' : 'Service OTP verified on backend',
+        },
+      }),
+      enqueueNotificationOutbox(
+        {
+          userId: booking.customerId,
+          bookingId: booking.id,
+          eventType: 'booking:status_updated',
+          room: `user:${booking.customerId}`,
+          priority: NotificationPriority.HIGH,
+          title: params.autoStart ? 'Doorstep Entry Authorized!' : 'Service OTP Verified',
+          message: params.autoStart
+            ? `Doorstep entry authorized for ${booking.service.name} (${booking.bookingCode}). Service work has started.`
+            : `OTP verified for ${booking.service.name} (${booking.bookingCode}). Service can now begin.`,
+          payload: {
+            bookingId: booking.id,
+            status: targetStatus,
+            otpVerifiedAt: now.toISOString(),
+            ...(params.autoStart ? { startedAt: now.toISOString() } : {}),
+          },
+          dedupeKey: `otp_verified:${booking.id}`,
+        },
+        tx
+      ),
+    ]);
 
-    const b = await tx.booking.update({
-      where: { id: booking.id },
-      data: {
-        status: targetStatus,
-        otpVerifiedAt: now,
-        ...(params.autoStart ? { startedAt: now } : {}),
-      },
-    });
-
-    await tx.bookingStatusHistory.create({
-      data: {
-        bookingId: booking.id,
-        fromStatus: BookingStatus.ARRIVED,
-        toStatus: targetStatus,
-        actorId: params.workerUserId,
-        actorRole: 'WORKER',
-        note: params.autoStart ? 'Service OTP verified & work started' : 'Service OTP verified on backend',
-      },
-    });
-
-    await enqueueNotificationOutbox(
-      {
-        userId: booking.customerId,
-        bookingId: booking.id,
-        eventType: 'booking:status_updated',
-        room: `user:${booking.customerId}`,
-        priority: NotificationPriority.HIGH,
-        title: params.autoStart ? 'Doorstep Entry Authorized!' : 'Service OTP Verified',
-        message: params.autoStart
-          ? `Doorstep entry authorized for ${booking.service.name} (${booking.bookingCode}). Service work has started.`
-          : `OTP verified for ${booking.service.name} (${booking.bookingCode}). Service can now begin.`,
-        payload: { bookingId: booking.id, status: targetStatus },
-        dedupeKey: `otp_verified:${booking.id}`,
-      },
-      tx
-    );
-
-    return b;
+    return { booking: b, outboxEntry };
   });
 
-  scheduleOutboxFlush();
+  void deliverOutboxEntriesNow([outboxEntry]).catch(() => scheduleOutboxFlush());
   return updated;
 }
 
@@ -478,51 +498,55 @@ export async function startBookingExecution(params: {
   }
 
   const now = new Date();
-  const updated = await prisma.$transaction(async (tx) => {
+  const { booking: updated, outboxEntry } = await prisma.$transaction(async (tx) => {
     const mergedState = {
       ...((booking.workflowState as Record<string, unknown>) || {}),
       ...(params.workflowState || {}),
     };
 
-    const b = await tx.booking.update({
-      where: { id: booking.id },
-      data: {
-        status: BookingStatus.IN_PROGRESS,
-        startedAt: now,
-        workflowState: mergedState as Prisma.InputJsonValue,
-      },
-    });
+    const [b, , outboxEntry] = await Promise.all([
+      tx.booking.update({
+        where: { id: booking.id },
+        data: {
+          status: BookingStatus.IN_PROGRESS,
+          startedAt: now,
+          workflowState: mergedState as Prisma.InputJsonValue,
+        },
+      }),
+      tx.bookingStatusHistory.create({
+        data: {
+          bookingId: booking.id,
+          fromStatus: BookingStatus.OTP_VERIFIED,
+          toStatus: BookingStatus.IN_PROGRESS,
+          actorId: params.workerUserId,
+          actorRole: 'WORKER',
+          note: 'Service work started',
+        },
+      }),
+      enqueueNotificationOutbox(
+        {
+          userId: booking.customerId,
+          bookingId: booking.id,
+          eventType: 'booking:status_updated',
+          room: `user:${booking.customerId}`,
+          priority: NotificationPriority.NORMAL,
+          title: 'Service Started',
+          message: `Work has started on ${booking.service.name} (${booking.bookingCode}).`,
+          payload: {
+            bookingId: booking.id,
+            status: BookingStatus.IN_PROGRESS,
+            startedAt: now.toISOString(),
+          },
+          dedupeKey: `started:${booking.id}`,
+        },
+        tx
+      ),
+    ]);
 
-    await tx.bookingStatusHistory.create({
-      data: {
-        bookingId: booking.id,
-        fromStatus: BookingStatus.OTP_VERIFIED,
-        toStatus: BookingStatus.IN_PROGRESS,
-        actorId: params.workerUserId,
-        actorRole: 'WORKER',
-        note: 'Service work started',
-      },
-    });
-
-    await enqueueNotificationOutbox(
-      {
-        userId: booking.customerId,
-        bookingId: booking.id,
-        eventType: 'booking:status_updated',
-        room: `user:${booking.customerId}`,
-        priority: NotificationPriority.NORMAL,
-        title: 'Service Started',
-        message: `Work has started on ${booking.service.name} (${booking.bookingCode}).`,
-        payload: { bookingId: booking.id, status: BookingStatus.IN_PROGRESS },
-        dedupeKey: `started:${booking.id}`,
-      },
-      tx
-    );
-
-    return b;
+    return { booking: b, outboxEntry };
   });
 
-  scheduleOutboxFlush();
+  void deliverOutboxEntriesNow([outboxEntry]).catch(() => scheduleOutboxFlush());
   return updated;
 }
 
@@ -605,6 +629,65 @@ export async function uploadBookingProof(params: {
     proofStage: params.stage,
     proofId: proof.id,
   });
+
+  if (params.stage === 'AFTER_SERVICE') {
+    const bookingId = booking.id;
+    const customerId = booking.customerId;
+    const assignedWorkerId = booking.assignedWorkerId;
+    const serviceName = booking.service?.name || 'Service';
+    const problemDescription = booking.problemDescription;
+    setImmediate(async () => {
+      try {
+        const beforeProof = await prisma.bookingProof.findFirst({
+          where: { bookingId, stage: 'BEFORE_SERVICE' },
+          orderBy: { createdAt: 'desc' },
+          select: { imageUrl: true },
+        });
+        const audit = await auditProofPhotosWithAi({
+          serviceName,
+          problemDescription,
+          beforeImageUrl: beforeProof?.imageUrl || null,
+          afterImageUrl: uploaded.url,
+          caption: params.caption || null,
+        });
+        const latest = await prisma.booking.findUnique({
+          where: { id: bookingId },
+          select: { workflowState: true },
+        });
+        const existingWf =
+          latest?.workflowState && typeof latest.workflowState === 'object' && !Array.isArray(latest.workflowState)
+            ? (latest.workflowState as Record<string, unknown>)
+            : {};
+        const mergedWf = {
+          ...existingWf,
+          aiProofAudit: audit,
+        };
+        await prisma.booking.update({
+          where: { id: bookingId },
+          data: { workflowState: mergedWf as unknown as Prisma.InputJsonValue },
+        });
+        emitToRoom(`booking:${bookingId}`, 'booking:status_updated', {
+          bookingId,
+          aiProofAudit: audit,
+          workflowState: mergedWf,
+        });
+        emitToRoom(`user:${customerId}`, 'booking:status_updated', {
+          bookingId,
+          aiProofAudit: audit,
+          workflowState: mergedWf,
+        });
+        if (assignedWorkerId) {
+          emitToRoom(`worker:${assignedWorkerId}`, 'booking:status_updated', {
+            bookingId,
+            aiProofAudit: audit,
+            workflowState: mergedWf,
+          });
+        }
+      } catch (err) {
+        console.warn('[AiProofAudit] Async proof audit failed:', err instanceof Error ? err.message : err);
+      }
+    });
+  }
 
   return proof;
 }
@@ -699,13 +782,14 @@ export async function submitExtraWorkQuotation(params: {
         ? QuotationType.INITIAL
         : QuotationType.REVISION;
 
-    const quote = await prisma.$transaction(async (tx) => {
-      await tx.bookingQuotation.updateMany({
-        where: { bookingId: booking.id, status: QuotationStatus.PENDING },
-        data: { status: QuotationStatus.SUPERSEDED },
-      });
-
-      const prevCount = await tx.bookingQuotation.count({ where: { bookingId: booking.id } });
+    const { quote: created, outboxEntry } = await prisma.$transaction(async (tx) => {
+      const [, prevCount] = await Promise.all([
+        tx.bookingQuotation.updateMany({
+          where: { bookingId: booking.id, status: QuotationStatus.PENDING },
+          data: { status: QuotationStatus.SUPERSEDED },
+        }),
+        tx.bookingQuotation.count({ where: { bookingId: booking.id } }),
+      ]);
       const previousTotal = booking.totalAmount;
       // For Quote-First, line items represent the FULL itemized scope total!
       const revisedTotal = itemizedTotal;
@@ -735,17 +819,6 @@ export async function submitExtraWorkQuotation(params: {
         },
       });
 
-      if (resolvedQuoteType === QuotationType.INITIAL) {
-        await tx.booking.update({
-          where: { id: booking.id },
-          data: {
-            subStatus: 'quote_sent_awaiting_approval',
-            workerContactUnlocked: true,
-            customerContactUnlocked: true,
-          },
-        });
-      }
-
       const title =
         resolvedQuoteType === QuotationType.INITIAL
           ? `Quotation v${created.version} Received: ₹${revisedTotal}`
@@ -755,38 +828,50 @@ export async function submitExtraWorkQuotation(params: {
           ? `Your specialist sent an itemized quote for ${booking.service.name} (${booking.bookingCode}). Total: ₹${revisedTotal} (Advance ${adv.pct}% = ₹${adv.amount}). Review & approve to pay advance and start.`
           : `Updated quotation for ${booking.service.name} (${booking.bookingCode}): ₹${previousTotal} → ₹${revisedTotal} (${extraAmount >= 0 ? '+' : ''}₹${extraAmount}). Reason: ${params.reason}.`;
 
-      await enqueueNotificationOutbox(
-        {
-          userId: booking.customerId,
-          bookingId: booking.id,
-          eventType: 'booking:quote_received',
-          room: `user:${booking.customerId}`,
-          priority: NotificationPriority.HIGH,
-          title,
-          message,
-          actionUrl: `/customer/live-tracking/${booking.id}`,
-          payload: {
+      const [, outboxEntry] = await Promise.all([
+        resolvedQuoteType === QuotationType.INITIAL
+          ? tx.booking.update({
+              where: { id: booking.id },
+              data: {
+                subStatus: 'quote_sent_awaiting_approval',
+                workerContactUnlocked: true,
+                customerContactUnlocked: true,
+              },
+            })
+          : Promise.resolve(null),
+        enqueueNotificationOutbox(
+          {
+            userId: booking.customerId,
             bookingId: booking.id,
-            quotationId: created.id,
-            quoteType: resolvedQuoteType,
-            version: created.version,
-            previousTotal,
-            extraAmount,
-            revisedTotal,
-            suggestedAdvancePct: adv.pct,
-            suggestedAdvanceAmount: adv.amount,
-            reason: params.reason,
+            eventType: 'booking:quote_received',
+            room: `user:${booking.customerId}`,
+            priority: NotificationPriority.HIGH,
+            title,
+            message,
+            actionUrl: `/customer/live-tracking/${booking.id}`,
+            payload: {
+              bookingId: booking.id,
+              quotationId: created.id,
+              quoteType: resolvedQuoteType,
+              version: created.version,
+              previousTotal,
+              extraAmount,
+              revisedTotal,
+              suggestedAdvancePct: adv.pct,
+              suggestedAdvanceAmount: adv.amount,
+              reason: params.reason,
+            },
+            dedupeKey: `quote_received:${created.id}`,
           },
-          dedupeKey: `quote_received:${created.id}`,
-        },
-        tx
-      );
+          tx
+        ),
+      ]);
 
-      return created;
+      return { quote: created, outboxEntry };
     });
 
-    scheduleOutboxFlush();
-    return quote;
+    void deliverOutboxEntriesNow([outboxEntry]).catch(() => scheduleOutboxFlush());
+    return created;
   }
 
   // Standard (non-quote-first) extra-work quotation flow (unchanged!)
@@ -795,13 +880,14 @@ export async function submitExtraWorkQuotation(params: {
   }
 
   const extraAmount = itemizedTotal;
-  const quote = await prisma.$transaction(async (tx) => {
-    await tx.bookingQuotation.updateMany({
-      where: { bookingId: booking.id, status: QuotationStatus.PENDING },
-      data: { status: QuotationStatus.SUPERSEDED },
-    });
-
-    const prevCount = await tx.bookingQuotation.count({ where: { bookingId: booking.id } });
+  const { quote: created, outboxEntry } = await prisma.$transaction(async (tx) => {
+    const [, prevCount] = await Promise.all([
+      tx.bookingQuotation.updateMany({
+        where: { bookingId: booking.id, status: QuotationStatus.PENDING },
+        data: { status: QuotationStatus.SUPERSEDED },
+      }),
+      tx.bookingQuotation.count({ where: { bookingId: booking.id } }),
+    ]);
     const originalAmount = booking.totalAmount - booking.extraWorkAmount;
     const revisedTotal = booking.totalAmount + extraAmount;
 
@@ -823,7 +909,7 @@ export async function submitExtraWorkQuotation(params: {
       },
     });
 
-    await enqueueNotificationOutbox(
+    const outboxEntry = await enqueueNotificationOutbox(
       {
         userId: booking.customerId,
         bookingId: booking.id,
@@ -847,11 +933,11 @@ export async function submitExtraWorkQuotation(params: {
       tx
     );
 
-    return created;
+    return { quote: created, outboxEntry };
   });
 
-  scheduleOutboxFlush();
-  return quote;
+  void deliverOutboxEntriesNow([outboxEntry]).catch(() => scheduleOutboxFlush());
+  return created;
 }
 
 export const PLATFORM_VISITING_FEE = 199;
@@ -1284,55 +1370,55 @@ export async function startQuoteFirstBooking(params: {
   }
 
   const now = new Date();
-  const updated = await prisma.$transaction(async (tx) => {
+  const { booking: updated, outboxEntry } = await prisma.$transaction(async (tx) => {
     const mergedState = {
       ...((booking.workflowState as Record<string, unknown>) || {}),
       ...(params.workflowState || {}),
       ...(params.notes ? { startNotes: params.notes } : {}),
     };
 
-    const b = await tx.booking.update({
-      where: { id: booking.id },
-      data: {
-        status: BookingStatus.IN_PROGRESS,
-        subStatus: 'in_progress',
-        startedAt: now,
-        workerContactUnlocked: true,
-        customerContactUnlocked: true,
-        workflowState: mergedState as Prisma.InputJsonValue,
-      },
-    });
-
-    await tx.bookingStatusHistory.create({
-      data: {
-        bookingId: booking.id,
-        fromStatus: booking.status,
-        toStatus: BookingStatus.IN_PROGRESS,
-        actorId: params.workerUserId,
-        actorRole: 'WORKER',
-        note: params.notes || `${profile.user.fullName} started service (advance verified; GPS lock waived)`,
-      },
-    });
-
-    await enqueueNotificationOutbox(
-      {
-        userId: booking.customerId,
-        bookingId: booking.id,
-        eventType: 'booking:status_updated',
-        room: `user:${booking.customerId}`,
-        priority: NotificationPriority.HIGH,
-        title: `Service Started: ${booking.service.name}`,
-        message: `${profile.user.fullName} started your ${booking.service.name} (${booking.bookingCode}). You can still receive updated quotes if scope changes before completion.`,
-        actionUrl: `/customer/live-tracking/${booking.id}`,
-        payload: { bookingId: booking.id, status: BookingStatus.IN_PROGRESS },
-        dedupeKey: `qf_started:${booking.id}`,
-      },
-      tx
-    );
-    return b;
+    const [b, , outboxEntry] = await Promise.all([
+      tx.booking.update({
+        where: { id: booking.id },
+        data: {
+          status: BookingStatus.IN_PROGRESS,
+          subStatus: 'in_progress',
+          startedAt: now,
+          workerContactUnlocked: true,
+          customerContactUnlocked: true,
+          workflowState: mergedState as Prisma.InputJsonValue,
+        },
+      }),
+      tx.bookingStatusHistory.create({
+        data: {
+          bookingId: booking.id,
+          fromStatus: booking.status,
+          toStatus: BookingStatus.IN_PROGRESS,
+          actorId: params.workerUserId,
+          actorRole: 'WORKER',
+          note: params.notes || `${profile.user.fullName} started service (advance verified; GPS lock waived)`,
+        },
+      }),
+      enqueueNotificationOutbox(
+        {
+          userId: booking.customerId,
+          bookingId: booking.id,
+          eventType: 'booking:status_updated',
+          room: `user:${booking.customerId}`,
+          priority: NotificationPriority.HIGH,
+          title: `Service Started: ${booking.service.name}`,
+          message: `${profile.user.fullName} started your ${booking.service.name} (${booking.bookingCode}). You can still receive updated quotes if scope changes before completion.`,
+          actionUrl: `/customer/live-tracking/${booking.id}`,
+          payload: { bookingId: booking.id, status: BookingStatus.IN_PROGRESS, startedAt: now.toISOString() },
+          dedupeKey: `qf_started:${booking.id}`,
+        },
+        tx
+      ),
+    ]);
+    return { booking: b, outboxEntry };
   });
 
-  scheduleOutboxFlush();
+  void deliverOutboxEntriesNow([outboxEntry]).catch(() => scheduleOutboxFlush());
   invalidateAnalyticsCache();
   return updated;
 }
@@ -1351,7 +1437,7 @@ export async function completeBookingExecution(params: {
   const now = new Date();
   const commercialCfg = await getCommercialConfig();
 
-  const completed = await prisma.$transaction(async (tx) => {
+  const { updatedBooking: completed, outboxEntries } = await prisma.$transaction(async (tx) => {
     const pendingQuote = await tx.bookingQuotation.findFirst({
       where: { bookingId: booking.id, status: QuotationStatus.PENDING },
     });
@@ -1362,9 +1448,6 @@ export async function completeBookingExecution(params: {
         'PENDING_QUOTATION_UNDECIDED'
       );
     }
-
-    const wfCfg = (booking.service.workflowConfig as { requiresBeforePhoto?: boolean; requiresAfterPhoto?: boolean } | null) || {};
-    // Photo proofs (BEFORE_SERVICE / AFTER_SERVICE) are optional and never block completion.
 
     const mergedState = {
       ...((booking.workflowState as Record<string, unknown>) || {}),
@@ -1381,32 +1464,69 @@ export async function completeBookingExecution(params: {
       ? BookingPaymentStatus.DEPOSIT_PAID
       : BookingPaymentStatus.UNPAID;
 
-    const updatedBooking = await tx.booking.update({
-      where: { id: booking.id },
-      data: {
-        status: nextStatus,
-        completedAt: now,
-        subStatus: alreadySettled ? 'SETTLED' : 'PAYMENT_PENDING',
-        ...(alreadySettled ? { closedAt: now } : {}),
-        paymentStatus: nextPaymentStatus,
-        workflowState: mergedState as Prisma.InputJsonValue,
-      },
-    });
+    const outboxEntries: Awaited<ReturnType<typeof enqueueNotificationOutbox>>[] = [];
 
-    // Release FAST occupancy & increment total completed platform jobs
-    const updatedWorker = await tx.workerProfile.update({
-      where: { id: profile.id },
-      data: {
-        ...(booking.bookingMode === BookingMode.FAST && profile.activeFastBookingId === booking.id
-          ? { isOccupied: false, activeFastBookingId: null }
-          : {}),
-        completedBookingsCount: { increment: 1 },
-      },
-      select: { id: true, userId: true, completedBookingsCount: true },
-    });
+    // Run primary updates, history, and staff recipient lookup in parallel
+    const [updatedBooking, updatedWorker, , staffRecipients] = await Promise.all([
+      tx.booking.update({
+        where: { id: booking.id },
+        data: {
+          status: nextStatus,
+          completedAt: now,
+          subStatus: alreadySettled ? 'SETTLED' : 'PAYMENT_PENDING',
+          ...(alreadySettled ? { closedAt: now } : {}),
+          paymentStatus: nextPaymentStatus,
+          workflowState: mergedState as Prisma.InputJsonValue,
+        },
+      }),
+      tx.workerProfile.update({
+        where: { id: profile.id },
+        data: {
+          ...(booking.bookingMode === BookingMode.FAST && profile.activeFastBookingId === booking.id
+            ? { isOccupied: false, activeFastBookingId: null }
+            : {}),
+          completedBookingsCount: { increment: 1 },
+        },
+        select: { id: true, userId: true, completedBookingsCount: true },
+      }),
+      tx.bookingStatusHistory.create({
+        data: {
+          bookingId: booking.id,
+          fromStatus: BookingStatus.IN_PROGRESS,
+          toStatus: nextStatus,
+          actorId: params.workerUserId,
+          actorRole: 'WORKER',
+          note: alreadySettled
+            ? params.completionNotes || 'Service completed and already fully paid; booking closed'
+            : params.completionNotes || 'Service work finished; awaiting customer payment',
+        },
+      }),
+      tx.user.findMany({
+        where: {
+          accountStatus: AccountStatus.ACTIVE,
+          OR: [
+            { role: UserRole.ADMIN },
+            {
+              role: UserRole.MANAGER,
+              ...(booking.city
+                ? {
+                    OR: [
+                      { city: null },
+                      { city: '' },
+                      { city: { contains: booking.city, mode: 'insensitive' } },
+                    ],
+                  }
+                : {}),
+            },
+          ],
+        },
+        select: { id: true, role: true },
+      }),
+    ]);
+
+    const followUpTasks: Promise<unknown>[] = [];
 
     // Auto-promote JUNIOR -> SENIOR across all active Junior skills once 10 total platform jobs are completed
-    let promotedSkillsCount = 0;
     if (updatedWorker.completedBookingsCount >= JUNIOR_TO_SENIOR_JOB_THRESHOLD) {
       const juniorSkills = await tx.workerApprovedSkill.findMany({
         where: {
@@ -1418,59 +1538,45 @@ export async function completeBookingExecution(params: {
       });
 
       if (juniorSkills.length > 0) {
-        promotedSkillsCount = juniorSkills.length;
         invalidateWorkerAccessCache(profile.userId);
-        await tx.workerApprovedSkill.updateMany({
-          where: { id: { in: juniorSkills.map((s) => s.id) } },
-          data: { currentLevel: WorkerLevel.SENIOR },
-        });
-
-        await tx.workerLevelHistory.createMany({
-          data: juniorSkills.map((s) => ({
-            workerProfileId: profile.id,
-            skillId: s.skillId,
-            previousLevel: WorkerLevel.JUNIOR,
-            newLevel: WorkerLevel.SENIOR,
-            changedById: params.workerUserId,
-            reason: `Auto-promoted to SENIOR after completing ${updatedWorker.completedBookingsCount} jobs on ServeCircle`,
-          })),
-        });
-
         const skillNames = juniorSkills.map((s) => s.skill.name).join(', ');
-        await enqueueNotificationOutbox(
-          {
-            userId: profile.userId,
-            bookingId: booking.id,
-            eventType: 'worker:promoted_senior',
-            room: `user:${profile.userId}`,
-            priority: NotificationPriority.HIGH,
-            title: '🎉 Promoted to Senior Pro!',
-            message: `Congratulations! You completed ${updatedWorker.completedBookingsCount} jobs on ServeCircle. Your skill(s) (${skillNames}) are now SENIOR and eligible for all plans including PRO and ULTRA.`,
-            actionUrl: '/worker/profile',
-            payload: {
+        followUpTasks.push(
+          tx.workerApprovedSkill.updateMany({
+            where: { id: { in: juniorSkills.map((s) => s.id) } },
+            data: { currentLevel: WorkerLevel.SENIOR },
+          }),
+          tx.workerLevelHistory.createMany({
+            data: juniorSkills.map((s) => ({
+              workerProfileId: profile.id,
+              skillId: s.skillId,
+              previousLevel: WorkerLevel.JUNIOR,
               newLevel: WorkerLevel.SENIOR,
-              completedBookingsCount: updatedWorker.completedBookingsCount,
-              promotedSkillIds: juniorSkills.map((s) => s.skillId),
+              changedById: params.workerUserId,
+              reason: `Auto-promoted to SENIOR after completing ${updatedWorker.completedBookingsCount} jobs on ServeCircle`,
+            })),
+          }),
+          enqueueNotificationOutbox(
+            {
+              userId: profile.userId,
+              bookingId: booking.id,
+              eventType: 'worker:promoted_senior',
+              room: `user:${profile.userId}`,
+              priority: NotificationPriority.HIGH,
+              title: '🎉 Promoted to Senior Pro!',
+              message: `Congratulations! You completed ${updatedWorker.completedBookingsCount} jobs on ServeCircle. Your skill(s) (${skillNames}) are now SENIOR and eligible for all plans including PRO and ULTRA.`,
+              actionUrl: '/worker/profile',
+              payload: {
+                newLevel: WorkerLevel.SENIOR,
+                completedBookingsCount: updatedWorker.completedBookingsCount,
+                promotedSkillIds: juniorSkills.map((s) => s.skillId),
+              },
+              dedupeKey: `auto_senior:${profile.id}:${updatedWorker.completedBookingsCount}`,
             },
-            dedupeKey: `auto_senior:${profile.id}:${updatedWorker.completedBookingsCount}`,
-          },
-          tx
+            tx
+          ).then((entry) => outboxEntries.push(entry))
         );
       }
     }
-
-    await tx.bookingStatusHistory.create({
-      data: {
-        bookingId: booking.id,
-        fromStatus: BookingStatus.IN_PROGRESS,
-        toStatus: nextStatus,
-        actorId: params.workerUserId,
-        actorRole: 'WORKER',
-        note: alreadySettled
-          ? params.completionNotes || 'Service completed and already fully paid; booking closed'
-          : params.completionNotes || 'Service work finished; awaiting customer payment',
-      },
-    });
 
     if (alreadySettled) {
       const commissionPct =
@@ -1481,213 +1587,205 @@ export async function completeBookingExecution(params: {
       const workerServiceNet = Math.max(0, commissionBase - commissionAmt);
       const tipPassThrough = Math.max(0, booking.tipAmount || 0);
       const workerNet = workerServiceNet + tipPassThrough;
-
-      await tx.workerEarningLedger.upsert({
-        where: { bookingId: booking.id },
-        update: {
-          grossAmount: booking.totalAmount,
-          platformCommissionPct: commissionPct,
-          platformCommissionAmount: commissionAmt,
-          passThroughAmount: tipPassThrough,
-          workerNetAmount: workerNet,
-          paymentMethod: DemoPaymentMethod.ONLINE_DEMO,
-          status: 'CREDITED',
-        },
-        create: {
-          bookingId: booking.id,
-          workerProfileId: profile.id,
-          grossAmount: booking.totalAmount,
-          platformCommissionPct: commissionPct,
-          platformCommissionAmount: commissionAmt,
-          passThroughAmount: tipPassThrough,
-          workerNetAmount: workerNet,
-          paymentMethod: DemoPaymentMethod.ONLINE_DEMO,
-          status: 'CREDITED',
-          isDemo: true,
-        },
-      });
-
-      await activateWarrantyAndCashback(tx, booking.id);
-
       const doneMsg = `Payment done & service completed for ${booking.service.name} (${booking.bookingCode}).`;
-      await enqueueNotificationOutbox(
-        {
-          userId: booking.customerId,
-          bookingId: booking.id,
-          eventType: 'booking:payment_updated',
-          room: `user:${booking.customerId}`,
-          priority: NotificationPriority.HIGH,
-          title: 'Payment Done · Service Completed!',
-          message: `${doneMsg} You can now submit an optional rating.`,
-          actionUrl: `/customer/review/${booking.id}`,
-          payload: {
+
+      followUpTasks.push(
+        tx.workerEarningLedger.upsert({
+          where: { bookingId: booking.id },
+          update: {
+            grossAmount: booking.totalAmount,
+            platformCommissionPct: commissionPct,
+            platformCommissionAmount: commissionAmt,
+            passThroughAmount: tipPassThrough,
+            workerNetAmount: workerNet,
+            paymentMethod: DemoPaymentMethod.ONLINE_DEMO,
+            status: 'CREDITED',
+          },
+          create: {
             bookingId: booking.id,
-            bookingCode: booking.bookingCode,
-            status: BookingStatus.CLOSED,
-            paymentStatus: BookingPaymentStatus.PAID,
-            serviceDone: true,
+            workerProfileId: profile.id,
+            grossAmount: booking.totalAmount,
+            platformCommissionPct: commissionPct,
+            platformCommissionAmount: commissionAmt,
+            passThroughAmount: tipPassThrough,
+            workerNetAmount: workerNet,
+            paymentMethod: DemoPaymentMethod.ONLINE_DEMO,
+            status: 'CREDITED',
+            isDemo: true,
+          },
+        }),
+        activateWarrantyAndCashback(tx, booking.id),
+        enqueueNotificationOutbox(
+          {
+            userId: booking.customerId,
+            bookingId: booking.id,
+            eventType: 'booking:payment_updated',
+            room: `user:${booking.customerId}`,
+            priority: NotificationPriority.HIGH,
             title: 'Payment Done · Service Completed!',
             message: `${doneMsg} You can now submit an optional rating.`,
+            actionUrl: `/customer/review/${booking.id}`,
+            payload: {
+              bookingId: booking.id,
+              bookingCode: booking.bookingCode,
+              status: BookingStatus.CLOSED,
+              paymentStatus: BookingPaymentStatus.PAID,
+              completedAt: now.toISOString(),
+              closedAt: now.toISOString(),
+              serviceDone: true,
+              title: 'Payment Done · Service Completed!',
+              message: `${doneMsg} You can now submit an optional rating.`,
+            },
+            dedupeKey: `payment_done_cust_complete:${booking.id}`,
           },
-          dedupeKey: `payment_done_cust_complete:${booking.id}`,
-        },
-        tx
-      );
-
-      await enqueueNotificationOutbox(
-        {
-          userId: profile.userId,
-          bookingId: booking.id,
-          eventType: 'booking:payment_updated',
-          room: `worker:${profile.id}`,
-          priority: NotificationPriority.HIGH,
-          title: 'Payment Done · Service Completed!',
-          message: `${doneMsg} Net credit: ₹${workerNet}.`,
-          actionUrl: '/worker/jobs',
-          payload: {
+          tx
+        ).then((entry) => outboxEntries.push(entry)),
+        enqueueNotificationOutbox(
+          {
+            userId: profile.userId,
             bookingId: booking.id,
-            bookingCode: booking.bookingCode,
-            status: BookingStatus.CLOSED,
-            paymentStatus: BookingPaymentStatus.PAID,
-            workerNet,
-            serviceDone: true,
+            eventType: 'booking:payment_updated',
+            room: `worker:${profile.id}`,
+            priority: NotificationPriority.HIGH,
             title: 'Payment Done · Service Completed!',
             message: `${doneMsg} Net credit: ₹${workerNet}.`,
+            actionUrl: '/worker/jobs',
+            payload: {
+              bookingId: booking.id,
+              bookingCode: booking.bookingCode,
+              status: BookingStatus.CLOSED,
+              paymentStatus: BookingPaymentStatus.PAID,
+              workerNet,
+              serviceDone: true,
+              title: 'Payment Done · Service Completed!',
+              message: `${doneMsg} Net credit: ₹${workerNet}.`,
+            },
+            dedupeKey: `payment_done_worker_complete:${booking.id}`,
           },
-          dedupeKey: `payment_done_worker_complete:${booking.id}`,
-        },
-        tx
+          tx
+        ).then((entry) => outboxEntries.push(entry))
       );
     } else {
       const custMsg = `${profile.user.fullName} finished ${booking.service.name} (${booking.bookingCode}). Please complete payment of ₹${balanceDue} to mark the service Done.`;
-      await enqueueNotificationOutbox(
-        {
-          userId: booking.customerId,
-          bookingId: booking.id,
-          eventType: 'booking:status_updated',
-          room: `user:${booking.customerId}`,
-          priority: NotificationPriority.HIGH,
-          title: 'Work Finished — Complete Payment',
-          message: custMsg,
-          actionUrl: `/customer/live-tracking/${booking.id}`,
-          payload: {
+      followUpTasks.push(
+        enqueueNotificationOutbox(
+          {
+            userId: booking.customerId,
             bookingId: booking.id,
-            bookingCode: booking.bookingCode,
-            status: BookingStatus.COMPLETED,
-            paymentStatus: nextPaymentStatus,
-            totalAmount: booking.totalAmount,
-            balanceDue,
+            eventType: 'booking:status_updated',
+            room: `user:${booking.customerId}`,
+            priority: NotificationPriority.HIGH,
             title: 'Work Finished — Complete Payment',
             message: custMsg,
+            actionUrl: `/customer/live-tracking/${booking.id}`,
+            payload: {
+              bookingId: booking.id,
+              bookingCode: booking.bookingCode,
+              status: BookingStatus.COMPLETED,
+              paymentStatus: nextPaymentStatus,
+              completedAt: now.toISOString(),
+              totalAmount: booking.totalAmount,
+              balanceDue,
+              title: 'Work Finished — Complete Payment',
+              message: custMsg,
+            },
+            dedupeKey: `completed:${booking.id}`,
           },
-          dedupeKey: `completed:${booking.id}`,
-        },
-        tx
+          tx
+        ).then((entry) => outboxEntries.push(entry))
       );
     }
-
-    // Notify both Admin and matching-city Managers that the service is completed
-    const staffRecipients = await tx.user.findMany({
-      where: {
-        accountStatus: AccountStatus.ACTIVE,
-        OR: [
-          { role: UserRole.ADMIN },
-          {
-            role: UserRole.MANAGER,
-            ...(booking.city
-              ? {
-                  OR: [
-                    { city: null },
-                    { city: '' },
-                    { city: { contains: booking.city, mode: 'insensitive' } },
-                  ],
-                }
-              : {}),
-          },
-        ],
-      },
-      select: { id: true, role: true },
-    });
 
     const staffTitle = `✅ Service Completed: ${booking.bookingCode}`;
     const staffMsg = `${profile.user.fullName} completed ${booking.service.name} for ${booking.city || 'customer'}.`;
     if (staffRecipients.length > 0) {
-      await tx.notification.createMany({
-        data: staffRecipients.map((s) => ({
-          userId: s.id,
-          bookingId: booking.id,
-          type: 'SERVICE_COMPLETED',
-          title: staffTitle,
-          message: staffMsg,
-          actionUrl: s.role === UserRole.MANAGER ? '/manager/bookings' : '/admin/bookings',
-          metadata: {
+      followUpTasks.push(
+        tx.notification.createMany({
+          data: staffRecipients.map((s) => ({
+            userId: s.id,
             bookingId: booking.id,
-            bookingCode: booking.bookingCode,
-            serviceName: booking.service.name,
-            workerName: profile.user.fullName,
-            status: nextStatus,
-          } as Prisma.InputJsonValue,
-        })),
-      });
+            type: 'SERVICE_COMPLETED',
+            title: staffTitle,
+            message: staffMsg,
+            actionUrl: s.role === UserRole.MANAGER ? '/manager/bookings' : '/admin/bookings',
+            metadata: {
+              bookingId: booking.id,
+              bookingCode: booking.bookingCode,
+              serviceName: booking.service.name,
+              workerName: profile.user.fullName,
+              status: nextStatus,
+            } as Prisma.InputJsonValue,
+          })),
+        })
+      );
     }
 
     const firstAdmin = staffRecipients.find((s) => s.role === UserRole.ADMIN);
     const firstManager = staffRecipients.find((s) => s.role === UserRole.MANAGER);
     if (firstAdmin) {
-      await enqueueNotificationOutbox(
-        {
-          userId: firstAdmin.id,
-          bookingId: booking.id,
-          eventType: 'notification:new',
-          room: 'admin:ops',
-          priority: NotificationPriority.NORMAL,
-          title: staffTitle,
-          message: staffMsg,
-          actionUrl: '/admin/bookings',
-          payload: {
+      followUpTasks.push(
+        enqueueNotificationOutbox(
+          {
+            userId: firstAdmin.id,
             bookingId: booking.id,
-            bookingCode: booking.bookingCode,
+            eventType: 'notification:new',
+            room: 'admin:ops',
+            priority: NotificationPriority.NORMAL,
             title: staffTitle,
             message: staffMsg,
-            status: nextStatus,
+            actionUrl: '/admin/bookings',
+            payload: {
+              bookingId: booking.id,
+              bookingCode: booking.bookingCode,
+              title: staffTitle,
+              message: staffMsg,
+              status: nextStatus,
+            },
+            dedupeKey: `service_completed_admin:${booking.id}`,
+            persistInApp: false,
           },
-          dedupeKey: `service_completed_admin:${booking.id}`,
-          persistInApp: false,
-        },
-        tx
+          tx
+        ).then((entry) => outboxEntries.push(entry))
       );
     }
     if (firstManager) {
-      await enqueueNotificationOutbox(
-        {
-          userId: firstManager.id,
-          bookingId: booking.id,
-          eventType: 'notification:new',
-          room: 'manager:ops',
-          priority: NotificationPriority.NORMAL,
-          title: staffTitle,
-          message: staffMsg,
-          actionUrl: '/manager/bookings',
-          payload: {
+      followUpTasks.push(
+        enqueueNotificationOutbox(
+          {
+            userId: firstManager.id,
             bookingId: booking.id,
-            bookingCode: booking.bookingCode,
+            eventType: 'notification:new',
+            room: 'manager:ops',
+            priority: NotificationPriority.NORMAL,
             title: staffTitle,
             message: staffMsg,
-            status: nextStatus,
+            actionUrl: '/manager/bookings',
+            payload: {
+              bookingId: booking.id,
+              bookingCode: booking.bookingCode,
+              title: staffTitle,
+              message: staffMsg,
+              status: nextStatus,
+            },
+            dedupeKey: `service_completed_manager:${booking.id}`,
+            persistInApp: false,
           },
-          dedupeKey: `service_completed_manager:${booking.id}`,
-          persistInApp: false,
-        },
-        tx
+          tx
+        ).then((entry) => outboxEntries.push(entry))
       );
     }
 
-    return updatedBooking;
+    await Promise.all(followUpTasks);
+    return { updatedBooking, outboxEntries };
   });
 
   invalidateWorkerEarningsCache(profile.id);
   invalidateCustomerWalletCache(booking.customerId);
-  scheduleOutboxFlush();
+  if (outboxEntries.length > 0) {
+    void deliverOutboxEntriesNow(outboxEntries).catch(() => scheduleOutboxFlush());
+  } else {
+    scheduleOutboxFlush();
+  }
   return completed;
 }
 

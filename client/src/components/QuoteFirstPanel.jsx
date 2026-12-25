@@ -592,7 +592,7 @@ export default function QuoteFirstPanel({
               {/* Editable Line Items */}
               <div style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
                 {items.map((it, idx) => (
-                  <div key={idx} style={{ display: 'grid', gridTemplateColumns: '1fr 110px 105px 36px', gap: '6px', alignItems: 'center' }}>
+                  <div key={idx} className="sc-quote-item-row">
                     <input
                       type="text"
                       className="form-input"

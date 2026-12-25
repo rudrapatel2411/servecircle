@@ -332,14 +332,15 @@
 
   .auth-role-tabs {
     margin-bottom: 14px !important;
-    grid-template-columns: repeat(5, minmax(0, 1fr)) !important;
-    gap: 2px !important;
-    padding: 4px !important;
+    grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+    gap: 5px !important;
+    padding: 5px !important;
+    border-radius: 20px !important;
   }
 
   .auth-role-tabs > button {
-    padding: 8px 2px !important;
-    font-size: 0.7rem !important;
+    padding: 8px 6px !important;
+    font-size: 0.76rem !important;
     white-space: nowrap !important;
     min-width: 0 !important;
   }
@@ -376,6 +377,11 @@
   .auth-hint {
     text-align: center;
   }
+}
+
+.auth-role-tabs {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
 }
 
 /* Role & Worker Tier Segmented Tabs Motion + Button Styling */

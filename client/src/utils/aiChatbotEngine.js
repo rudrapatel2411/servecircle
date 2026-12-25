@@ -89,7 +89,7 @@ export const AI_UI_TEXT = {
     welcomeTitle: (name) => `Hi ${name}, how can I help today?`,
     welcomeSub:
       'Describe any home problem in English, Hindi, or Gujarati — or upload a photo for visual issue detection and verified service matches.',
-    placeholder: 'Ask in English, Hindi or Gujarati, or attach a photo...',
+    placeholder: 'Type your problem',
     placeholderListening: 'Listening... speak now',
     uploadPhoto: 'Upload Photo',
     photoHint: 'JPG, PNG or WebP · max 1.5 MB · analyzed in memory & not saved',
@@ -131,7 +131,7 @@ export const AI_UI_TEXT = {
     welcomeTitle: (name) => `नमस्ते ${name}, आज क्या मदद चाहिए?`,
     welcomeSub:
       'अपनी समस्या हिंदी, इंग्लिश या गुजराती में लिखें — या फोटो अपलोड करें ताकि सही ServeCircle सेवा सुझाई जा सके।',
-    placeholder: 'हिंदी, इंग्लिश या गुजराती में लिखें, या फोटो जोड़ें...',
+    placeholder: 'अपनी समस्या लिखें',
     placeholderListening: 'सुन रहे हैं... अब बोलिए',
     uploadPhoto: 'फोटो अपलोड',
     photoHint: 'JPG, PNG या WebP · अधिकतम 1.5 MB · फोटो डेटाबेस में सेव नहीं होती',
@@ -173,7 +173,7 @@ export const AI_UI_TEXT = {
     welcomeTitle: (name) => `નમસ્તે ${name}, આજે શું મદદ જોઈએ?`,
     welcomeSub:
       'તમારી સમસ્યા ગુજરાતી, હિન્દી કે અંગ્રેજીમાં લખો — અથવા ફોટો અપલોડ કરો અને યોગ્ય ServeCircle સેવા જાણો.',
-    placeholder: 'ગુજરાતી, હિન્દી કે અંગ્રેજીમાં લખો, અથવા ફોટો ઉમેરો...',
+    placeholder: 'તમારી સમસ્યા લખો',
     placeholderListening: 'સાંભળી રહ્યા છીએ... બોલો',
     uploadPhoto: 'ફોટો અપલોડ',
     photoHint: 'JPG, PNG અથવા WebP · વધુમાં વધુ 1.5 MB · ફોટો સેવ થતો નથી',
@@ -320,4 +320,59 @@ export function generateAiReply(userText, { userName = 'there', language = 'en' 
       { label: 'My Bookings', path: '/customer/bookings' },
     ],
   };
+}
+
+const AI_DIAGNOSTIC_PASSPORT_KEY = 'sc_ai_diagnostic_passport_v1';
+
+export function saveAiDiagnosticPassport({ rec, msg, userPrompt = '' } = {}) {
+  if (typeof window === 'undefined' || !rec?.slug) return null;
+  try {
+    const analysis = msg?.photoAnalysis || null;
+    const passport = {
+      serviceSlug: String(rec.slug),
+      serviceName: String(rec.displayName || rec.name || rec.slug),
+      categoryName: rec.categoryName ? String(rec.categoryName) : '',
+      summary: String(msg?.text || rec.reason || '').replace(/\*\*/g, '').slice(0, 420),
+      clarity: analysis?.clarity || null,
+      observations: Array.isArray(analysis?.visibleObservations) ? analysis.visibleObservations.slice(0, 4) : [],
+      possibleCauses: Array.isArray(analysis?.possibleCauses) ? analysis.possibleCauses.slice(0, 4) : [],
+      safetyWarning: analysis?.safetyWarning ? String(analysis.safetyWarning).slice(0, 260) : null,
+      userPrompt: String(userPrompt || '').slice(0, 240),
+      createdAt: Date.now(),
+    };
+    window.sessionStorage.setItem(AI_DIAGNOSTIC_PASSPORT_KEY, JSON.stringify(passport));
+    return passport;
+  } catch {
+    return null;
+  }
+}
+
+export function readAiDiagnosticPassport(serviceSlug = '') {
+  if (typeof window === 'undefined') return null;
+  try {
+    const raw = window.sessionStorage.getItem(AI_DIAGNOSTIC_PASSPORT_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object') return null;
+    // Expire after 45 minutes so stale diagnoses don't leak into unrelated bookings
+    if (Date.now() - Number(parsed.createdAt || 0) > 45 * 60 * 1000) {
+      window.sessionStorage.removeItem(AI_DIAGNOSTIC_PASSPORT_KEY);
+      return null;
+    }
+    if (serviceSlug && parsed.serviceSlug && parsed.serviceSlug !== serviceSlug) {
+      return null;
+    }
+    return parsed;
+  } catch {
+    return null;
+  }
+}
+
+export function clearAiDiagnosticPassport() {
+  if (typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(AI_DIAGNOSTIC_PASSPORT_KEY);
+  } catch {
+    // ignore
+  }
 }

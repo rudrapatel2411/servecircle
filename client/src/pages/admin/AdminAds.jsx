@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   HiOutlineCheckCircle,
   HiOutlineCog6Tooth,
@@ -28,6 +29,7 @@ const REJECT_REASONS = [
 ];
 
 export default function AdminAds({ isManagerMode = false }) {
+  const { t } = useTranslation();
   const session = getSession();
   const isAdmin = !isManagerMode && String(session?.user?.role || '').toLowerCase() === 'admin';
 
@@ -103,12 +105,12 @@ export default function AdminAds({ isManagerMode = false }) {
   };
 
   const tabs = [
-    { id: 'PENDING_APPROVAL', label: `Pending (${counts.PENDING_APPROVAL || 0})` },
-    { id: 'APPROVED', label: `Live (${counts.APPROVED || 0})` },
-    { id: 'REJECTED', label: `Rejected (${counts.REJECTED || 0})` },
-    { id: 'PAUSED', label: `Paused (${counts.PAUSED || 0})` },
-    { id: 'EXPIRED', label: `Expired (${counts.EXPIRED || 0})` },
-    ...(isAdmin ? [{ id: 'PRICING', label: 'Pricing' }] : []),
+    { id: 'PENDING_APPROVAL', label: `${t('status.PENDING_APPROVAL', 'Pending')} (${counts.PENDING_APPROVAL || 0})` },
+    { id: 'APPROVED', label: `${t('status.APPROVED', 'Live')} (${counts.APPROVED || 0})` },
+    { id: 'REJECTED', label: `${t('status.REJECTED', 'Rejected')} (${counts.REJECTED || 0})` },
+    { id: 'PAUSED', label: `${t('status.PAUSED', 'Paused')} (${counts.PAUSED || 0})` },
+    { id: 'EXPIRED', label: `${t('status.EXPIRED', 'Expired')} (${counts.EXPIRED || 0})` },
+    ...(isAdmin ? [{ id: 'PRICING', label: t('nav.pricing', 'Pricing') }] : []),
   ];
 
   return (
@@ -124,8 +126,8 @@ export default function AdminAds({ isManagerMode = false }) {
 
       <div className="page-header">
         <div>
-          <h1 className="page-title">{isManagerMode ? 'Ad Approvals' : 'Advertisement Control Tower'}</h1>
-          <p className="page-subtitle">Review Media &amp; Platform Spotlight submissions (phone &amp; PC friendly)</p>
+          <h1 className="page-title">{isManagerMode ? t('manager.ads', 'Ad Approvals') : t('adminExtra.adsTitle', 'Advertisement Control Tower')}</h1>
+          <p className="page-subtitle">{t('adminExtra.adsSub', 'Review Media & Platform Spotlight submissions (phone & PC friendly)')}</p>
         </div>
       </div>
 
@@ -246,8 +248,17 @@ export default function AdminAds({ isManagerMode = false }) {
               </div>
 
               {ad.rejectionReason && (
-                <div style={{ fontSize: '0.76rem', color: '#b91c1c', background: '#fef2f2', padding: '8px 10px', borderRadius: '10px' }}>
-                  Rejection: {ad.rejectionReason}
+                <div
+                  style={{
+                    fontSize: '0.76rem',
+                    color: ad.status === 'REJECTED' ? '#b91c1c' : '#1d4ed8',
+                    background: ad.status === 'REJECTED' ? '#fef2f2' : '#eff6ff',
+                    padding: '8px 10px',
+                    borderRadius: '10px',
+                  }}
+                >
+                  {ad.status === 'REJECTED' ? 'Rejection: ' : 'AI Triage: '}
+                  {ad.rejectionReason}
                 </div>
               )}
 

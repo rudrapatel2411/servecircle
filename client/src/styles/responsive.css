@@ -34,6 +34,46 @@ textarea:focus-visible {
   outline-offset: 2px;
 }
 
+/* Custom inset chevron for all non-multiple select dropdowns across PC & Phone */
+body select:not([multiple]):not(.fld) {
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  appearance: none !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%230B1E4F' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 14px center !important;
+  background-size: 16px 16px !important;
+  padding-right: 42px !important;
+  border-radius: 14px !important;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+body select.pagination-select:not([multiple]) {
+  background-position: right 10px center !important;
+  background-size: 14px 14px !important;
+  padding-right: 32px !important;
+  border-radius: 12px !important;
+}
+
+body .fw select.fld:not([multiple]) {
+  -webkit-appearance: none !important;
+  -moz-appearance: none !important;
+  appearance: none !important;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='15' height='15' viewBox='0 0 24 24' fill='none' stroke='%230B1E4F' stroke-width='2.25' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") !important;
+  background-repeat: no-repeat !important;
+  background-position: right 2px center !important;
+  background-size: 15px 15px !important;
+  padding-right: 26px !important;
+  cursor: pointer;
+  text-overflow: ellipsis;
+}
+
+body select:disabled {
+  cursor: not-allowed;
+  opacity: 0.72;
+}
+
 /* Shared CardGrid & ServiceCard */
 .sc-card-grid {
   display: grid;
@@ -284,6 +324,7 @@ textarea:focus-visible {
 
   /* Compact 2x2 KPI grids on Phone across Admin, Worker, B2B instead of 4 tall full-width cards */
   .page-content .stats-container,
+  .page-content .sc-analytics-kpi-grid,
   .page-content .dashboard-grid:has(> .stat-card) {
     grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
     gap: 10px !important;
@@ -295,6 +336,10 @@ textarea:focus-visible {
     border-radius: 18px !important;
     flex-direction: column !important;
     align-items: flex-start !important;
+  }
+
+  .page-content .sc-analytics-kpi-card .sc-kpi-body {
+    width: 100%;
   }
 
   .page-content .stat-card .stat-icon {
@@ -455,6 +500,15 @@ textarea:focus-visible {
     border-radius: 14px !important;
   }
 
+  body select:not([multiple]):not(.fld) {
+    padding-right: 42px !important;
+  }
+
+  body .fw select.fld:not([multiple]) {
+    font-size: 16px !important;
+    padding-right: 26px !important;
+  }
+
   .btn,
   button.btn,
   a.btn,
@@ -466,7 +520,10 @@ textarea:focus-visible {
     padding: 9px 16px !important;
     font-size: 0.8125rem !important;
     border-radius: 9999px !important;
-    white-space: nowrap !important;
+    white-space: normal !important;
+    text-align: center;
+    height: auto !important;
+    line-height: 1.25;
   }
 
   .btn-lg {
@@ -1240,5 +1297,52 @@ textarea:focus-visible {
     font-size: 0.72rem;
     font-weight: 700;
     letter-spacing: 0.01em;
+  }
+
+  /* Prevent wide Hindi/Gujarati/English CTAs from overflowing 320px-390px phone cards */
+  .page-content .pb:not(.btn-icon),
+  .page-content .sb:not(.btn-icon),
+  .auth-panel .pb,
+  .auth-panel .sb {
+    white-space: normal;
+    text-align: center;
+    max-width: 100%;
+    height: auto;
+    min-height: 40px;
+    line-height: 1.25;
+    padding-top: 8px;
+    padding-bottom: 8px;
+  }
+
+  .page-content .pb.sz-s,
+  .page-content .sb.sz-s {
+    min-height: 36px;
+  }
+}
+
+/* Responsive Quote-First Line Item Editor Row */
+.sc-quote-item-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 118px 100px 36px;
+  gap: 6px;
+  align-items: center;
+}
+
+.sc-quote-item-row > * {
+  min-width: 0;
+}
+
+@media (max-width: 559px) {
+  .sc-quote-item-row {
+    grid-template-columns: minmax(0, 1fr) 92px 38px;
+    gap: 6px;
+    padding: 8px;
+    border-radius: 12px;
+    background: rgba(248, 250, 252, 0.85);
+    border: 1px solid #e2e8f0;
+  }
+
+  .sc-quote-item-row > input:first-child {
+    grid-column: 1 / -1;
   }
 }

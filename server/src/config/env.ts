@@ -6,6 +6,33 @@ const allowedOrigins = rawClientOrigin
   .map((origin) => origin.trim().replace(/\/+$/, ''))
   .filter(Boolean);
 
+export function isAllowedOrigin(origin?: string): boolean {
+  if (!origin) return true;
+  const normalized = origin.trim().replace(/\/+$/, '');
+  const list = allowedOrigins.length > 0 ? allowedOrigins : ['http://localhost:5173'];
+  if (list.includes(normalized)) return true;
+
+  if ((process.env.NODE_ENV || 'development') !== 'production') {
+    try {
+      const parsed = new URL(normalized);
+      const host = parsed.hostname;
+      if (
+        host === 'localhost' ||
+        host === '127.0.0.1' ||
+        /^10\.\d+\.\d+\.\d+$/.test(host) ||
+        /^192\.168\.\d+\.\d+$/.test(host) ||
+        /^172\.(1[6-9]|2\d|3[01])\.\d+\.\d+$/.test(host) ||
+        /\.(lhr\.life|trycloudflare\.com|loca\.lt|ngrok-free\.app|ngrok-free\.dev|ngrok\.io)$/.test(host)
+      ) {
+        return true;
+      }
+    } catch {
+      return false;
+    }
+  }
+  return false;
+}
+
 export const env = {
   port: Number(process.env.PORT || 5000),
   nodeEnv: process.env.NODE_ENV || 'development',

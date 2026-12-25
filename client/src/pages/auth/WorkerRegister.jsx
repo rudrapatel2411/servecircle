@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import {
   HiOutlineArrowRight,
   HiOutlineArrowLeft,
@@ -72,6 +73,7 @@ const EXPERIENCE_OPTIONS = [
 ];
 
 const WorkerRegister = () => {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const [step, setStep] = useState(1); // 1 = Basic Info, 2 = Skills, 3 = Success
   const [categories, setCategories] = useState([]);
@@ -233,7 +235,7 @@ const WorkerRegister = () => {
       <div className="auth-page">
         {renderTopBar(
           <Link to="/" className="sb gl sm sz-s">
-            ← <span className="sc-hide-phone">Back to </span>Home
+            ← <span className="sc-hide-phone"> </span>{t('nav.home', 'Home')}
           </Link>
         )}
 

@@ -121,7 +121,7 @@ const DashboardLayout = ({ panel }) => {
             {isGeneralServicesRoute && <GlobalServiceSearch />}
             <ErrorBoundary inline>
               <Suspense fallback={<LoadingScreen message="Loading page…" />}>
-                <div key={location.pathname} className="page-transition-wrapper">
+                <div className="page-transition-wrapper">
                   <Outlet />
                 </div>
               </Suspense>

@@ -9,6 +9,7 @@ import {
   HiOutlineCreditCard,
   HiOutlineBolt,
   HiOutlineShieldCheck,
+  HiOutlineMapPin,
 } from 'react-icons/hi2';
 import {
   cancelCustomerBooking,
@@ -18,6 +19,7 @@ import {
   fetchAdminBookings,
   fetchAdminCatalogConfig,
   fetchAdminConfigs,
+  fetchAdminOpsHeatmap,
   fetchAdminPayments,
   fetchAdminReviews,
   fetchManagerBookingDetail,
@@ -31,8 +33,9 @@ import {
 } from '../../utils/bookingApi';
 import { playAlertSound, subscribeRealtimeEvent, triggerAlertVibration } from '../../utils/realtimeClient';
 import LocationMapPicker from '../../components/LocationMapPicker';
+import AdminDispatchRadarMap from '../../components/AdminDispatchRadarMap';
 import Pagination from '../../components/Pagination';
-import { SkeletonList, SkeletonTable } from '../../components/ui';
+import { SkeletonList, SkeletonTable, StatusPill } from '../../components/ui';
 import '../Dashboard.css';
 import './AdminPages.css';
 
@@ -75,6 +78,10 @@ const AdminBookings = ({ mode = 'admin' }) => {
   const [withdrawals, setWithdrawals] = useState([]);
   const [reviews, setReviews] = useState([]);
 
+  // Tab 5: Live Dispatch Radar & Demand Heatmap
+  const [opsRadar, setOpsRadar] = useState(null);
+  const [loadingRadar, setLoadingRadar] = useState(false);
+
   const showNotice = (msg) => {
     setToast(msg);
     setTimeout(() => setToast(''), 4500);
@@ -106,12 +113,14 @@ const AdminBookings = ({ mode = 'admin' }) => {
   useEffect(() => {
     const u1 = subscribeRealtimeEvent('booking:status_updated', () => {
       if (activeSection === 'bookings') loadBookings();
+      if (activeSection === 'radar') handleLoadOpsRadar();
     });
     const u2 = subscribeRealtimeEvent('booking:emergency_request', (p) => {
       playAlertSound('URGENT');
       triggerAlertVibration('URGENT');
       showNotice(`🚨 NEW EMERGENCY REQUEST: ${p?.emergencyScenario || p?.serviceName || p?.bookingCode || ''}`);
       loadBookings();
+      if (activeSection === 'radar') handleLoadOpsRadar();
       if (p?.bookingId) {
         openAndInspectBooking(p.bookingId);
       }
@@ -199,10 +208,19 @@ const AdminBookings = ({ mode = 'admin' }) => {
     fetchAdminReviews().then(setReviews).catch(() => {});
   };
 
+  const handleLoadOpsRadar = () => {
+    setLoadingRadar(true);
+    fetchAdminOpsHeatmap()
+      .then((res) => setOpsRadar(res))
+      .catch(() => {})
+      .finally(() => setLoadingRadar(false));
+  };
+
   useEffect(() => {
     if (activeSection === 'catalog') handleLoadCatalogConfig();
     if (activeSection === 'configs') handleLoadConfigs();
     if (activeSection === 'payments') handleLoadPaymentsReviews();
+    if (activeSection === 'radar') handleLoadOpsRadar();
   }, [activeSection]);
 
   const filteredBookings = bookings.filter((b) => {
@@ -231,9 +249,9 @@ const AdminBookings = ({ mode = 'admin' }) => {
 
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
         <div>
-          <h1 className="page-title">{t('admin.bookings', 'Booking Engine & Plan Config Hub')}</h1>
+          <h1 className="page-title">{t('adminExtra.bookingsHubTitle', 'Booking Engine & Plan Config Hub')}</h1>
           <p className="page-subtitle">
-            Monitor dispatch radius, worker matching, booking plans, and settlements.
+            {t('adminExtra.bookingsHubSub', 'Monitor dispatch radius, worker matching, booking plans, and settlements.')}
           </p>
         </div>
       </div>
@@ -252,6 +270,9 @@ const AdminBookings = ({ mode = 'admin' }) => {
           </button>
           <button className={`tab-btn ${activeSection === 'payments' ? 'active' : ''}`} onClick={() => setActiveSection('payments')}>
             <HiOutlineCreditCard /> Payments & Review Moderation
+          </button>
+          <button className={`tab-btn ${activeSection === 'radar' ? 'active' : ''}`} onClick={() => setActiveSection('radar')}>
+            <HiOutlineMapPin /> {t('adminExtra.liveRadarTab', 'Live Dispatch Radar')}
           </button>
         </div>
       )}
@@ -416,8 +437,8 @@ const AdminBookings = ({ mode = 'admin' }) => {
                           })}
                         </td>
                         <td data-label="Total"><strong>₹{b.totalAmount}</strong></td>
-                        <td data-label="Status"><span className="pl pill s-in">{b.status}</span></td>
-                        <td data-label="Payment"><span className={`pl pill ${b.paymentStatus === 'PAID' || b.paymentStatus === 'CASH_COLLECTED' ? 's-ok' : 's-wn'}`}>{b.paymentStatus}</span></td>
+                        <td data-label="Status"><StatusPill status={b.status} /></td>
+                        <td data-label="Payment"><StatusPill status={b.paymentStatus} /></td>
                         <td data-label="Inspect">
                           <button type="button" className="btn-icon-sm" onClick={() => handleExpandBooking(b.id)}>
                             <HiOutlineEye />
@@ -433,7 +454,7 @@ const AdminBookings = ({ mode = 'admin' }) => {
                               ) : (
                               <div style={{ display: 'flex', flexDirection: 'column', gap: '14px', fontSize: '0.84rem' }}>
                                 {/* Side-by-Side Customer & Worker Detailed Cards */}
-                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '12px' }}>
+                                <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(260px, 100%), 1fr))', gap: '12px' }}>
                                   {/* Customer Details */}
                                   <div style={{ padding: '12px 14px', borderRadius: '12px', border: '1px solid #dbeafe', background: '#fff', display: 'grid', gap: '5px' }}>
                                     <div style={{ fontSize: '0.72rem', fontWeight: 800, color: '#1d4ed8', textTransform: 'uppercase', letterSpacing: '0.04em' }}>
@@ -810,13 +831,18 @@ const AdminBookings = ({ mode = 'admin' }) => {
                 Control service default modes and per-plan overrides (including Ultra FAST unlocks on ADVANCE-oriented services).
               </p>
             </div>
-            <input
-              className="input-field"
-              style={{ maxWidth: '280px' }}
-              placeholder="Filter 114 catalog services..."
-              value={svcSearch}
-              onChange={(e) => setSvcSearch(e.target.value)}
-            />
+            <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>
+              <input
+                className="input-field"
+                style={{ maxWidth: '280px' }}
+                placeholder="Filter catalog services..."
+                value={svcSearch}
+                onChange={(e) => setSvcSearch(e.target.value)}
+              />
+              <Link to="/admin/services" className="pb sz-s" style={{ textDecoration: 'none', whiteSpace: 'nowrap' }}>
+                + Add / Edit Services →
+              </Link>
+            </div>
           </div>
 
           {loadingCatalog ? (
@@ -1125,6 +1151,92 @@ const AdminBookings = ({ mode = 'admin' }) => {
             </table>
             </div>
           </div>
+        </div>
+      )}
+
+      {/* SECTION 5: Live Dispatch Radar & Demand Heatmap */}
+      {!isManagerMode && activeSection === 'radar' && (
+        <div style={{ display: 'grid', gap: '16px' }}>
+          <div className="card" style={{ padding: '18px' }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '12px' }}>
+              <div>
+                <h3 style={{ margin: 0 }}>{t('adminExtra.liveRadarTitle', 'Live Dispatch Radar & Demand Heatmap')}</h3>
+                <p style={{ margin: '2px 0 0', fontSize: '0.8rem', color: 'var(--ink-3)' }}>
+                  Real-time GPS positions of approved pros, active matching radius rings (4 → 8 → 15 km), and unmet-demand zones.
+                </p>
+              </div>
+              <button type="button" className="btn btn-outline btn-sm" onClick={handleLoadOpsRadar} disabled={loadingRadar}>
+                {loadingRadar ? t('common.loading', 'Refreshing...') : t('adminExtra.refreshRadar', 'Refresh Radar')}
+              </button>
+            </div>
+
+            {opsRadar?.summary && (
+              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(145px, 1fr))', gap: '10px', marginBottom: '14px' }}>
+                <div className="sk" style={{ padding: '10px 12px', borderRadius: '12px' }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--sub)' }}>Searching Now</div>
+                  <strong style={{ fontSize: '1.15rem', color: '#2563eb' }}>{opsRadar.summary.searching}</strong>
+                </div>
+                <div className="sk" style={{ padding: '10px 12px', borderRadius: '12px' }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--sub)' }}>Emergency Open</div>
+                  <strong style={{ fontSize: '1.15rem', color: '#dc2626' }}>{opsRadar.summary.emergencyOpen}</strong>
+                </div>
+                <div className="sk" style={{ padding: '10px 12px', borderRadius: '12px' }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--sub)' }}>Workers Online/Ready</div>
+                  <strong style={{ fontSize: '1.15rem', color: '#16a34a' }}>{opsRadar.summary.workersOnline}</strong>
+                </div>
+                <div className="sk" style={{ padding: '10px 12px', borderRadius: '12px' }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--sub)' }}>Active In Execution</div>
+                  <strong style={{ fontSize: '1.15rem', color: '#0f766e' }}>{opsRadar.summary.activeExecution}</strong>
+                </div>
+                <div className="sk" style={{ padding: '10px 12px', borderRadius: '12px' }}>
+                  <div style={{ fontSize: '0.72rem', color: 'var(--sub)' }}>Unmet Demand (7d)</div>
+                  <strong style={{ fontSize: '1.15rem', color: '#b91c1c' }}>{opsRadar.summary.noWorkerFound}</strong>
+                </div>
+              </div>
+            )}
+
+            <AdminDispatchRadarMap
+              data={opsRadar}
+              onInspectBooking={(id) => {
+                setActiveSection('bookings');
+                openAndInspectBooking(id);
+              }}
+            />
+          </div>
+
+          {Array.isArray(opsRadar?.cityHotspots) && opsRadar.cityHotspots.length > 0 && (
+            <div className="card" style={{ padding: '18px' }}>
+              <h3 style={{ marginTop: 0, marginBottom: '10px' }}>City Demand vs Supply Breakdown</h3>
+              <div className="sc-table-scroll">
+                <table className="data-table sc-table-cards">
+                  <thead>
+                    <tr>
+                      <th>City</th>
+                      <th>Recent Bookings (24h/7d)</th>
+                      <th>Unmet Demand (No Worker Found)</th>
+                      <th>Alert</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {opsRadar.cityHotspots.map((ch) => (
+                      <tr key={ch.city}>
+                        <td data-label="City"><strong>{ch.city}</strong></td>
+                        <td data-label="Bookings">{ch.bookings24h}</td>
+                        <td data-label="Unmet">{ch.unmetDemand}</td>
+                        <td data-label="Alert">
+                          {ch.unmetDemand > 0 ? (
+                            <span className="pill s-danger">Needs Worker Supply</span>
+                          ) : (
+                            <span className="pill s-ok">Balanced</span>
+                          )}
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </div>
+          )}
         </div>
       )}
     </div>

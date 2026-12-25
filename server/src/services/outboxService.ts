@@ -31,25 +31,7 @@ export async function enqueueNotificationOutbox(
 ) {
   const priority = input.priority ?? NotificationPriority.NORMAL;
 
-  if (input.persistInApp !== false) {
-    await db.notification.create({
-      data: {
-        userId: input.userId,
-        type: input.eventType,
-        title: input.title,
-        message: input.message,
-        metadata: input.metadata ?? undefined,
-        channel: NotificationChannel.IN_APP,
-        priority,
-        bookingId: input.bookingId ?? null,
-        category: input.category ?? null,
-        actionUrl: input.actionUrl ?? null,
-        expiresAt: input.expiresAt ?? null,
-      },
-    });
-  }
-
-  return db.notificationOutbox.upsert({
+  const outboxPromise = db.notificationOutbox.upsert({
     where: { dedupeKey: input.dedupeKey },
     update: {},
     create: {
@@ -64,6 +46,30 @@ export async function enqueueNotificationOutbox(
       nextRetryAt: new Date(),
     },
   });
+
+  if (input.persistInApp !== false) {
+    const [, outboxRow] = await Promise.all([
+      db.notification.create({
+        data: {
+          userId: input.userId,
+          type: input.eventType,
+          title: input.title,
+          message: input.message,
+          metadata: input.metadata ?? undefined,
+          channel: NotificationChannel.IN_APP,
+          priority,
+          bookingId: input.bookingId ?? null,
+          category: input.category ?? null,
+          actionUrl: input.actionUrl ?? null,
+          expiresAt: input.expiresAt ?? null,
+        },
+      }),
+      outboxPromise,
+    ]);
+    return outboxRow;
+  }
+
+  return outboxPromise;
 }
 
 /**
@@ -72,6 +78,130 @@ export async function enqueueNotificationOutbox(
  */
 let outboxFlushScheduled = false;
 let outboxFlushRunning = false;
+let fastRetryTimer: NodeJS.Timeout | null = null;
+
+function scheduleFastOutboxRetry(delayMs = 1500) {
+  if (fastRetryTimer) return;
+  fastRetryTimer = setTimeout(() => {
+    fastRetryTimer = null;
+    scheduleOutboxFlush();
+  }, delayMs);
+}
+
+/**
+ * Immediately emits newly committed outbox entries over Socket.IO in memory without
+ * re-querying the outbox table first, then batch-marks DELIVERED rows.
+ */
+export async function deliverOutboxEntriesNow(
+  entries: Array<{
+    id: string;
+    room: string;
+    eventType: string;
+    priority: NotificationPriority;
+    payload: Prisma.JsonValue;
+    attempts?: number;
+    maxAttempts?: number;
+  }>
+): Promise<{ delivered: number; deferred: number }> {
+  if (!entries || entries.length === 0) return { delivered: 0, deferred: 0 };
+  const io = getIO();
+  const deliveredIds: string[] = [];
+  const failedEntries: Array<{
+    id: string;
+    attempts: number;
+    maxAttempts: number;
+    errReason: string;
+  }> = [];
+
+  for (const evt of entries) {
+    let ok = false;
+    let errReason = 'Socket.IO server not initialized';
+    if (io) {
+      ok = emitToRoom(evt.room, evt.eventType, {
+        ...(evt.payload as Record<string, unknown>),
+        outboxId: evt.id,
+        eventType: evt.eventType,
+        priority: evt.priority,
+      });
+      if (!ok) {
+        errReason = `Target room ${evt.room} has no active connected socket`;
+      }
+    }
+    if (ok) {
+      deliveredIds.push(evt.id);
+    } else {
+      failedEntries.push({
+        id: evt.id,
+        attempts: evt.attempts ?? 0,
+        maxAttempts: evt.maxAttempts ?? 5,
+        errReason,
+      });
+    }
+  }
+
+  const now = new Date();
+  const dbUpdates: Promise<unknown>[] = [];
+
+  if (deliveredIds.length > 0) {
+    dbUpdates.push(
+      prisma.notificationOutbox.updateMany({
+        where: { id: { in: deliveredIds } },
+        data: {
+          status: OutboxStatus.DELIVERED,
+          attempts: { increment: 1 },
+          deliveredAt: now,
+          lastError: null,
+        },
+      })
+    );
+  }
+
+  let hasQuickRetry = false;
+  for (const f of failedEntries) {
+    const nextAttempts = f.attempts + 1;
+    const isDead = nextAttempts >= f.maxAttempts;
+    const backoffMs = nextAttempts === 1 ? 1500 : Math.min(30000, Math.pow(2, nextAttempts) * 1000);
+    if (!isDead && backoffMs <= 4000) hasQuickRetry = true;
+    dbUpdates.push(
+      prisma.notificationOutbox.update({
+        where: { id: f.id },
+        data: {
+          status: isDead ? OutboxStatus.DEAD : OutboxStatus.FAILED,
+          attempts: nextAttempts,
+          nextRetryAt: new Date(Date.now() + backoffMs),
+          lastError: f.errReason,
+        },
+      })
+    );
+  }
+
+  if (dbUpdates.length > 0) {
+    await Promise.all(dbUpdates);
+  }
+  if (hasQuickRetry) {
+    scheduleFastOutboxRetry(1500);
+  }
+
+  return { delivered: deliveredIds.length, deferred: failedEntries.length };
+}
+
+/**
+ * Flushes any pending/failed outbox events targeting specific rooms right on socket reconnect.
+ */
+export async function flushOutboxForRooms(rooms: string[]) {
+  if (!rooms || rooms.length === 0) return { delivered: 0, deferred: 0 };
+  const dueEvents = await prisma.notificationOutbox.findMany({
+    where: {
+      room: { in: rooms },
+      status: { in: [OutboxStatus.PENDING, OutboxStatus.FAILED] },
+      attempts: { lt: 5 },
+    },
+    orderBy: { createdAt: 'asc' },
+    take: 25,
+  });
+  if (dueEvents.length === 0) return { delivered: 0, deferred: 0 };
+  return deliverOutboxEntriesNow(dueEvents);
+}
 
 /**
  * Schedules a non-blocking coalesced background flush right after a transaction commits.
@@ -129,53 +259,5 @@ export async function flushNotificationOutbox(limit = 50): Promise<{ delivered: 
     });
   });
 
-  let delivered = 0;
-  let deferred = 0;
-  const io = getIO();
-
-  for (const evt of dueEvents) {
-    let ok = false;
-    let errReason = 'Socket.IO server not initialized';
-
-    if (io) {
-      ok = emitToRoom(evt.room, evt.eventType, {
-        ...(evt.payload as Record<string, unknown>),
-        outboxId: evt.id,
-        eventType: evt.eventType,
-        priority: evt.priority,
-      });
-      if (!ok) {
-        errReason = `Target room ${evt.room} has no active connected socket`;
-      }
-    }
-
-    if (ok) {
-      await prisma.notificationOutbox.update({
-        where: { id: evt.id },
-        data: {
-          status: OutboxStatus.DELIVERED,
-          attempts: evt.attempts + 1,
-          deliveredAt: new Date(),
-          lastError: null,
-        },
-      });
-      delivered++;
-    } else {
-      const nextAttempts = evt.attempts + 1;
-      const isDead = nextAttempts >= evt.maxAttempts;
-      const backoffMs = Math.min(30000, Math.pow(2, nextAttempts) * 1000);
-      await prisma.notificationOutbox.update({
-        where: { id: evt.id },
-        data: {
-          status: isDead ? OutboxStatus.DEAD : OutboxStatus.FAILED,
-          attempts: nextAttempts,
-          nextRetryAt: new Date(Date.now() + backoffMs),
-          lastError: errReason,
-        },
-      });
-      deferred++;
-    }
-  }
-
-  return { delivered, deferred };
+  return deliverOutboxEntriesNow(dueEvents);
 }

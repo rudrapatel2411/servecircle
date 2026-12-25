@@ -67,9 +67,9 @@
 .b2b-modal-content input,
 .b2b-modal-content textarea,
 .b2b-modal-content select {
-  background: rgba(255, 255, 255, 0.52);
+  background-color: rgba(255, 255, 255, 0.52);
   border: 1px solid rgba(255, 255, 255, 0.72);
-  border-radius: 16px;
+  border-radius: 14px;
   box-shadow: var(--sh-inset);
 }
 
@@ -270,9 +270,9 @@
 .b2b-modal-content input:not(.fld),
 .b2b-modal-content select:not(.fld),
 .b2b-modal-content textarea:not(.fld) {
-  background: var(--sunken, rgba(213, 224, 245, 0.65)) !important;
+  background-color: var(--sunken, rgba(213, 224, 245, 0.65)) !important;
   border: 1px solid rgba(255, 255, 255, 0.82) !important;
-  border-radius: 16px !important;
+  border-radius: 14px !important;
   box-shadow: inset 2px 3px 6px rgba(11, 30, 79, 0.06), inset -1px -1px 2px rgba(255, 255, 255, 0.8) !important;
   color: var(--navy, #0B1E4F) !important;
   font-size: 0.94rem !important;

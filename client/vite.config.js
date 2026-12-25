@@ -18,9 +18,20 @@ export default defineConfig(({ mode }) => {
     build: {
       emptyOutDir: true,
       cssCodeSplit: false,
+      rollupOptions: {
+        output: {
+          manualChunks: {
+            'vendor-react': ['react', 'react-dom', 'react-router-dom'],
+            'vendor-leaflet': ['leaflet'],
+            'vendor-motion': ['framer-motion'],
+            'vendor-socket': ['socket.io-client'],
+          },
+        },
+      },
     },
     server: {
       host: true,
+      allowedHosts: true,
       open: true,
       ...(useHttps
         ? {

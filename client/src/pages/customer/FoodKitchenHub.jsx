@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { getLocalizedCatalogName } from '../../utils/i18nHelpers';
 import {
   HiOutlineArrowLeft,
   HiOutlineArrowRight,
@@ -62,6 +64,7 @@ const FOOD_SERVICES = [
 ];
 
 const FoodKitchenHub = () => {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const [selectedSlug, setSelectedSlug] = useState(null); // Modal opens ONLY on click!
   const [recentOrders, setRecentOrders] = useState([]);
@@ -184,9 +187,9 @@ const FoodKitchenHub = () => {
       <div className="vh-topbar">
         <div>
           <Link to="/customer/general-services" className="sb gl sm sz-s" style={{ textDecoration: 'none', display: 'inline-flex', marginBottom: '6px' }}>
-            <HiOutlineArrowLeft /> Services
+            <HiOutlineArrowLeft /> {t('nav.services', 'Services')}
           </Link>
-          <h1 className="vh-heading">Food &amp; Kitchen</h1>
+          <h1 className="vh-heading">{t('categories.foodKitchen', 'Food & Kitchen')}</h1>
           <p className="vh-sub">Tap any service photo to view process &amp; request a free quotation.</p>
           <div className="vh-trust-row">
             <span className="vh-trust-chip"><HiOutlineShieldCheck color="#059669" /> FSSAI &amp; Hygiene</span>
@@ -226,7 +229,7 @@ const FoodKitchenHub = () => {
               <span className="vh-card-badge" style={{ color: svc.accent }}>{svc.badge}</span>
             </div>
             <div className="vh-card-body">
-              <h3 className="vh-card-title">{svc.title}</h3>
+              <h3 className="vh-card-title">{getLocalizedCatalogName(t, svc.slug, svc.title)}</h3>
               <div className="vh-card-footer">
                 <span className="vh-card-price">{svc.estLabel}</span>
                 <span className="vh-card-cta" style={{ background: svc.accent }}>

@@ -12,7 +12,8 @@ import { AppError } from '../lib/errors.js';
 import { TtlCache } from '../lib/ttlCache.js';
 import { uploadImageToCloudinary } from './cloudinaryService.js';
 import { getActiveCustomerSubscription } from './subscriptionService.js';
-import { enqueueNotificationOutbox, flushNotificationOutbox } from './outboxService.js';
+import { deliverOutboxEntriesNow, enqueueNotificationOutbox, flushNotificationOutbox } from './outboxService.js';
+import { moderateAdvertisementWithAi } from './aiAdModeratorService.js';
 
 export const AD_PRICING_CONFIG_KEY = 'ad_pricing_config';
 const AD_SPOTLIGHT_TTL_MS = 30_000;
@@ -304,17 +305,27 @@ export async function createAdvertisement(params: {
     throw new AppError(400, `Upload between 1 and ${config.maxPhotos} photos.`, 'INVALID_IMAGES');
   }
 
-  // Upload all data-URL images straight to Cloudinary in parallel (servecircle/ads folder)
-  const uploadedUrls = await Promise.all(
-    params.images.map(async (rawImg, i) => {
-      const res = await uploadImageToCloudinary(
-        rawImg.trim(),
-        'ads',
-        `ad_${params.creatorId.slice(0, 8)}_${Date.now()}_${i}`
-      );
-      return res.url;
-    })
-  );
+  // Run fast AI moderation & image safety check in parallel with Cloudinary upload
+  const [uploadedUrls, moderation] = await Promise.all([
+    Promise.all(
+      params.images.map(async (rawImg, i) => {
+        const res = await uploadImageToCloudinary(
+          rawImg.trim(),
+          'ads',
+          `ad_${params.creatorId.slice(0, 8)}_${Date.now()}_${i}`
+        );
+        return res.url;
+      })
+    ),
+    moderateAdvertisementWithAi({
+      title: params.title.trim(),
+      description: params.description.trim(),
+      category: params.category.trim() || 'General',
+      city: params.city.trim() || 'Bhavnagar',
+      ctaUrl: params.ctaUrl?.trim(),
+      images: params.images,
+    }),
+  ]);
 
   const price = computeAdPriceQuote({
     placement: params.placement,
@@ -322,6 +333,16 @@ export async function createAdvertisement(params: {
     targetAllCities: Boolean(params.targetAllCities),
     config,
   });
+
+  const now = new Date();
+  const autoApproved = moderation.decision === 'APPROVE';
+  const autoRejected = moderation.decision === 'REJECT';
+  const initialStatus = autoApproved
+    ? AdStatus.APPROVED
+    : autoRejected
+    ? AdStatus.REJECTED
+    : AdStatus.PENDING_APPROVAL;
+  const expiresAt = autoApproved ? new Date(now.getTime() + price.durationDays * 24 * 60 * 60 * 1000) : null;
 
   const ad = await prisma.advertisement.create({
     data: {
@@ -342,7 +363,9 @@ export async function createAdvertisement(params: {
       discountPct: price.discountPct,
       totalAmountInr: price.totalAmountInr,
       paymentStatus: 'PAID_DEMO',
-      status: AdStatus.PENDING_APPROVAL,
+      status: initialStatus,
+      ...(autoApproved ? { startsAt: now, expiresAt, reviewedAt: now } : {}),
+      ...(autoRejected ? { rejectionReason: `AI Moderation: ${moderation.reason}`, reviewedAt: now } : {}),
     },
     include: {
       creator: {
@@ -351,23 +374,55 @@ export async function createAdvertisement(params: {
     },
   });
 
-  // Notify admins/managers asynchronously in parallel so POST /api/ads returns fast
+  if (autoApproved) {
+    invalidateAdSpotlightCache();
+  }
+
+  // Notify creator (if auto-approved/rejected) or admins/managers asynchronously
   void (async () => {
     try {
+      if (autoApproved || autoRejected) {
+        const entry = await enqueueNotificationOutbox({
+          userId: ad.creatorId,
+          eventType: 'ad:status_updated',
+          room: `user:${ad.creatorId}`,
+          priority: NotificationPriority.HIGH,
+          title: autoApproved ? 'Your Ad Was AI Auto-Approved & Is Live!' : 'Advertisement Declined by AI Review',
+          message: autoApproved
+            ? `"${ad.title}" passed AI safety & quality checks (${moderation.confidence}%) and is now live.`
+            : `"${ad.title}" was declined: ${moderation.reason}`,
+          actionUrl: ad.creatorRole === UserRole.WORKER ? '/worker/media' : '/customer/media',
+          payload: {
+            adId: ad.id,
+            status: ad.status,
+            title: ad.title,
+            aiModeration: {
+              decision: moderation.decision,
+              confidence: moderation.confidence,
+              reason: moderation.reason,
+              flags: moderation.flags,
+            },
+          },
+          dedupeKey: `ad_ai_mod:${ad.id}`,
+        });
+        await deliverOutboxEntriesNow([entry]).catch(() => {});
+        return;
+      }
+
       const admins = await prisma.user.findMany({
         where: { role: { in: [UserRole.ADMIN, UserRole.MANAGER] } },
         select: { id: true, role: true },
         take: 10,
       });
-      await Promise.all(
+      const entries = await Promise.all(
         admins.map((admin) =>
           enqueueNotificationOutbox({
             userId: admin.id,
             eventType: 'ad:submitted',
             room: admin.role === UserRole.ADMIN ? 'admin:ops' : 'manager:ops',
             priority: NotificationPriority.HIGH,
-            title: 'New Advertisement Pending Approval',
-            message: `${ad.creator?.fullName || 'User'} submitted "${ad.title}" (${ad.placement === 'PLATFORM_AND_MEDIA' ? 'Platform + Media' : 'Media Only'}, ${ad.durationDays}d · ₹${ad.totalAmountInr}).`,
+            title: 'New Advertisement Needs Quick Review',
+            message: `${ad.creator?.fullName || 'User'} submitted "${ad.title}" — AI check (${moderation.confidence}%): ${moderation.reason}`,
             actionUrl: admin.role === UserRole.ADMIN ? '/admin/ads' : '/manager/ads',
             payload: {
               adId: ad.id,
@@ -375,18 +430,30 @@ export async function createAdvertisement(params: {
               title: ad.title,
               city: ad.city,
               placement: ad.placement,
+              aiModeration: {
+                decision: moderation.decision,
+                confidence: moderation.confidence,
+                reason: moderation.reason,
+                flags: moderation.flags,
+              },
             },
             dedupeKey: `ad_submitted:${ad.id}:${admin.id}`,
-          }).catch(() => {})
+          }).catch(() => null)
         )
       );
-      await flushNotificationOutbox(10).catch(() => {});
+      const valid = entries.filter((e): e is NonNullable<typeof e> => Boolean(e));
+      if (valid.length > 0) {
+        await deliverOutboxEntriesNow(valid).catch(() => flushNotificationOutbox(10));
+      }
     } catch {
       // Non-blocking notification failure should never break ad submission
     }
   })();
 
-  return serializeAd(ad, false, { includeCreatorPhone: true });
+  return {
+    ...serializeAd(ad, false, { includeCreatorPhone: true }),
+    aiModeration: moderation,
+  };
 }
 
 /**

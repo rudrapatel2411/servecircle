@@ -3,7 +3,7 @@ import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
 import compression from 'compression';
-import { env } from './config/env.js';
+import { env, isAllowedOrigin } from './config/env.js';
 import { errorHandler } from './lib/errors.js';
 import { prisma } from './lib/prisma.js';
 import { authRouter } from './routes/authRoutes.js';
@@ -28,7 +28,13 @@ export function createApp() {
   app.use(compression());
   app.use(
     cors({
-      origin: env.allowedOrigins.length === 1 ? env.allowedOrigins[0] : env.allowedOrigins,
+      origin: (origin, callback) => {
+        if (isAllowedOrigin(origin)) {
+          callback(null, true);
+        } else {
+          callback(new Error(`Origin ${origin} not allowed by CORS`));
+        }
+      },
       credentials: true,
     })
   );

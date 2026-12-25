@@ -10,6 +10,7 @@
     "prisma:generate": "prisma generate",
     "prisma:migrate": "prisma migrate dev",
     "prisma:seed": "tsx prisma/seed.ts",
+    "prisma:seed:ads": "tsx prisma/seedAds.ts",
     "migrate:cloudinary": "tsx src/scripts/migrateImagesToCloudinary.ts",
     "test": "vitest run"
   },

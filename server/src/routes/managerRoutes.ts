@@ -70,6 +70,10 @@ import {
   updateWithdrawalStatusAdmin,
 } from '../services/workerPayoutService.js';
 import { computePlatformRevenueAnalytics } from '../services/analyticsService.js';
+import {
+  autoScheduleDailyInterviews,
+  screenPendingWorkerApplications,
+} from '../services/workerAutoSchedulerService.js';
 
 export const managerRouter = Router();
 
@@ -259,16 +263,41 @@ managerRouter.get(
     const status = typeof req.query.status === 'string' && req.query.status ? req.query.status : undefined;
     const categorySlug = typeof req.query.categorySlug === 'string' && req.query.categorySlug ? req.query.categorySlug : undefined;
     const skillId = typeof req.query.skillId === 'string' && req.query.skillId ? req.query.skillId : undefined;
+    const experienceBand =
+      typeof req.query.experienceBand === 'string' && req.query.experienceBand
+        ? req.query.experienceBand.trim()
+        : undefined;
+    const minYears = req.query.minYears !== undefined && req.query.minYears !== '' ? Number(req.query.minYears) : undefined;
+    const maxYears = req.query.maxYears !== undefined && req.query.maxYears !== '' ? Number(req.query.maxYears) : undefined;
+    const sortBy = typeof req.query.sortBy === 'string' ? req.query.sortBy : 'newest';
     const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
     const page = Math.max(1, Number(req.query.page || 1));
     const limit = Math.min(50, Math.max(1, Number(req.query.limit || 20)));
 
     const { activeCityFilter } = await getManagerCityScope(req);
+    const workerProfileFilter: Prisma.WorkerProfileWhereInput = {
+      ...(activeCityFilter
+        ? {
+            OR: [
+              { city: { equals: activeCityFilter, mode: 'insensitive' } },
+              { user: { city: { equals: activeCityFilter, mode: 'insensitive' } } },
+            ],
+          }
+        : {}),
+      ...(experienceBand ? { experienceBand } : {}),
+    };
+
+    const expYearFilter: Prisma.IntFilter = {
+      ...(Number.isFinite(minYears) ? { gte: minYears } : {}),
+      ...(Number.isFinite(maxYears) ? { lte: maxYears } : {}),
+    };
+
     const where: Prisma.WorkerSkillApplicationWhereInput = {
-      ...(activeCityFilter ? { workerProfile: { OR: [{ city: { equals: activeCityFilter, mode: 'insensitive' } }, { user: { city: { equals: activeCityFilter, mode: 'insensitive' } } }] } } : {}),
+      ...(Object.keys(workerProfileFilter).length > 0 ? { workerProfile: workerProfileFilter } : {}),
       ...(status ? { status: status as ApplicationStatus } : {}),
       ...(skillId ? { skillId } : {}),
       ...(categorySlug ? { skill: { category: { slug: categorySlug } } } : {}),
+      ...(Object.keys(expYearFilter).length > 0 ? { experienceYears: expYearFilter } : {}),
       ...(search
         ? {
             OR: [
@@ -281,6 +310,13 @@ managerRouter.get(
           }
         : {}),
     };
+
+    const orderBy: Prisma.WorkerSkillApplicationOrderByWithRelationInput[] =
+      sortBy === 'experience_desc'
+        ? [{ experienceYears: 'desc' }, { submittedAt: 'desc' }]
+        : sortBy === 'experience_asc'
+        ? [{ experienceYears: 'asc' }, { submittedAt: 'desc' }]
+        : [{ submittedAt: 'desc' }];
 
     const [total, applications] = await Promise.all([
       prisma.workerSkillApplication.count({ where }),
@@ -302,7 +338,7 @@ managerRouter.get(
             orderBy: { attemptNumber: 'desc' },
           },
         },
-        orderBy: { submittedAt: 'desc' },
+        orderBy,
         skip: (page - 1) * limit,
         take: limit,
       }),
@@ -312,6 +348,48 @@ managerRouter.get(
       applications,
       pagination: { page, limit, total, totalPages: Math.ceil(total / limit) },
     });
+  })
+);
+
+managerRouter.post(
+  '/applications/ai-screen',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      categorySlug: z.string().trim().optional(),
+      experienceBand: z.string().trim().optional(),
+    });
+    const data = schema.parse(req.body || {});
+    const { activeCityFilter } = getManagerCityScope(req);
+    const result = await screenPendingWorkerApplications({
+      cityFilter: activeCityFilter,
+      categorySlug: data.categorySlug || undefined,
+      experienceBand: data.experienceBand || undefined,
+      actorId: req.auth!.userId,
+    });
+    res.json(result);
+  })
+);
+
+managerRouter.post(
+  '/appointments/auto-schedule-daily',
+  asyncHandler(async (req, res) => {
+    const schema = z.object({
+      categorySlug: z.string().trim().optional(),
+      experienceBand: z.string().trim().optional(),
+      startDate: z.string().trim().optional(),
+      autoScreenFirst: z.boolean().optional(),
+    });
+    const data = schema.parse(req.body || {});
+    const { activeCityFilter } = getManagerCityScope(req);
+    const result = await autoScheduleDailyInterviews({
+      managerUserId: req.auth!.userId,
+      cityFilter: activeCityFilter,
+      categorySlug: data.categorySlug || undefined,
+      experienceBand: data.experienceBand || undefined,
+      startDate: data.startDate || undefined,
+      autoScreenFirst: data.autoScreenFirst,
+    });
+    res.json(result);
   })
 );
 

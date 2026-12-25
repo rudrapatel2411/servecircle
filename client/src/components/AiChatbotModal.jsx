@@ -35,6 +35,7 @@ import {
   getQuickPrompts,
   loadConversations,
   normalizeAiLang,
+  saveAiDiagnosticPassport,
   saveConversations,
   sendCustomerAiMessage,
 } from '../utils/aiChatbotEngine.js';
@@ -83,7 +84,9 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer', la
   const [isHistoryOpenMobile, setIsHistoryOpenMobile] = useState(false);
   const [aiStatus, setAiStatus] = useState(null);
   const [savedLocation, setSavedLocation] = useState(null);
+  const [mobileShellHeight, setMobileShellHeight] = useState(null);
 
+  const messagesContainerRef = useRef(null);
   const messagesEndRef = useRef(null);
   const textareaRef = useRef(null);
   const fileInputRef = useRef(null);
@@ -162,11 +165,45 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer', la
     [conversations, activeId]
   );
 
-  // Scroll to bottom when messages change
+  // Scroll to bottom ONLY when conversation has messages or assistant is thinking
   useEffect(() => {
     if (!isOpen) return;
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const msgCount = activeConversation?.messages?.length || 0;
+    if (msgCount === 0 && !isThinking) {
+      if (messagesContainerRef.current) {
+        messagesContainerRef.current.scrollTop = 0;
+      }
+      return;
+    }
+    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'end' });
   }, [isOpen, activeConversation?.messages?.length, isThinking]);
+
+  // Fit modal shell to visualViewport height when mobile virtual keyboard opens
+  useEffect(() => {
+    if (!isOpen || typeof window === 'undefined') {
+      setMobileShellHeight(null);
+      return undefined;
+    }
+    const updateViewportHeight = () => {
+      if (window.innerWidth >= 768) {
+        setMobileShellHeight(null);
+        return;
+      }
+      const vh = window.visualViewport?.height || window.innerHeight;
+      if (vh > 200) {
+        setMobileShellHeight(Math.round(vh));
+      }
+    };
+    updateViewportHeight();
+    window.visualViewport?.addEventListener('resize', updateViewportHeight);
+    window.visualViewport?.addEventListener('scroll', updateViewportHeight);
+    window.addEventListener('resize', updateViewportHeight);
+    return () => {
+      window.visualViewport?.removeEventListener('resize', updateViewportHeight);
+      window.visualViewport?.removeEventListener('scroll', updateViewportHeight);
+      window.removeEventListener('resize', updateViewportHeight);
+    };
+  }, [isOpen]);
 
   // Lock body scroll & handle Escape key
   useEffect(() => {
@@ -524,7 +561,10 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer', la
     }
   };
 
-  const handleActionClick = (path) => {
+  const handleActionClick = (path, diagContext = null) => {
+    if (diagContext?.rec) {
+      saveAiDiagnosticPassport(diagContext);
+    }
     onClose();
     navigate(path);
   };
@@ -545,7 +585,10 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer', la
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="sc-ai-shell">
+      <div
+        className="sc-ai-shell"
+        style={mobileShellHeight ? { height: `${mobileShellHeight}px`, maxHeight: `${mobileShellHeight}px` } : undefined}
+      >
         {isHistoryOpenMobile && (
           <div
             className="sc-ai-history-scrim"
@@ -681,7 +724,7 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer', la
           </header>
 
           {/* Messages Stream */}
-          <div className="sc-ai-messages">
+          <div ref={messagesContainerRef} className="sc-ai-messages">
             {messages.length === 0 ? (
               <div className="sc-ai-welcome">
                 <MovingAiAvatar size={88} state={avatarState} />
@@ -881,7 +924,14 @@ export default function AiChatbotModal({ isOpen, onClose, panel = 'customer', la
                                 <button
                                   type="button"
                                   className="sc-ai-book-btn"
-                                  onClick={() => handleActionClick(rec.bookingUrl)}
+                                  onClick={() => {
+                                    const lastUser = [...messages].reverse().find((m) => m.role === 'user');
+                                    handleActionClick(rec.bookingUrl, {
+                                      rec,
+                                      msg,
+                                      userPrompt: lastUser?.text || '',
+                                    });
+                                  }}
                                 >
                                   <span>{ui.bookNow}</span>
                                   <HiOutlineArrowRight />

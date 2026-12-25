@@ -12,7 +12,7 @@ import {
 import { prisma } from '../lib/prisma.js';
 import { AppError } from '../lib/errors.js';
 import { getCommercialConfig } from './configService.js';
-import { enqueueNotificationOutbox, scheduleOutboxFlush } from './outboxService.js';
+import { deliverOutboxEntriesNow, enqueueNotificationOutbox, scheduleOutboxFlush } from './outboxService.js';
 import {
   getOrCreateCustomerWallet,
   invalidateCustomerWalletCache,
@@ -382,84 +382,91 @@ export async function processDemoPayment(params: {
         },
       });
 
-      await enqueueNotificationOutbox(
-        {
-          userId: params.customerId,
-          bookingId: booking.id,
-          eventType: 'booking:status_updated',
-          room: `user:${params.customerId}`,
-          priority: NotificationPriority.HIGH,
-          title: 'ADVANCE Booking Confirmed!',
-          message: `Demo payment ₹${amountToCharge} succeeded. ${booking.assignedWorker?.user.fullName || 'Your pro'} is confirmed for ${booking.scheduledStartAt?.toLocaleString('en-IN')}. Contact details unlocked.`,
-          actionUrl: '/customer/bookings',
-          payload: {
-            bookingId: booking.id,
-            status: BookingStatus.CONFIRMED,
-            workerContactUnlocked: true,
-            workerPhone: booking.assignedWorker?.user.phone ?? null,
-          },
-          dedupeKey: `adv_confirmed_cust:${booking.id}`,
-        },
-        tx
-      );
-
-      if (booking.assignedWorker) {
-        await enqueueNotificationOutbox(
+      const outboxEntries: Awaited<ReturnType<typeof enqueueNotificationOutbox>>[] = [];
+      const [custEntry] = await Promise.all([
+        enqueueNotificationOutbox(
           {
-            userId: booking.assignedWorker.userId,
+            userId: params.customerId,
             bookingId: booking.id,
             eventType: 'booking:status_updated',
-            room: `worker:${booking.assignedWorker.id}`,
+            room: `user:${params.customerId}`,
             priority: NotificationPriority.HIGH,
-            title: 'Scheduled Booking Confirmed!',
-            message: `Customer completed demo payment for ${booking.service.name} (${booking.bookingCode}) on ${booking.scheduledStartAt?.toLocaleString('en-IN')}.`,
-            actionUrl: '/worker/schedule',
-            payload: { bookingId: booking.id, status: BookingStatus.CONFIRMED },
-            dedupeKey: `adv_confirmed_worker:${booking.id}`,
+            title: 'ADVANCE Booking Confirmed!',
+            message: `Demo payment ₹${amountToCharge} succeeded. ${booking.assignedWorker?.user.fullName || 'Your pro'} is confirmed for ${booking.scheduledStartAt?.toLocaleString('en-IN')}. Contact details unlocked.`,
+            actionUrl: '/customer/bookings',
+            payload: {
+              bookingId: booking.id,
+              status: BookingStatus.CONFIRMED,
+              workerContactUnlocked: true,
+              workerPhone: booking.assignedWorker?.user.phone ?? null,
+            },
+            dedupeKey: `adv_confirmed_cust:${booking.id}`,
           },
           tx
-        );
-      }
+        ),
+        booking.assignedWorker
+          ? enqueueNotificationOutbox(
+              {
+                userId: booking.assignedWorker.userId,
+                bookingId: booking.id,
+                eventType: 'booking:status_updated',
+                room: `worker:${booking.assignedWorker.id}`,
+                priority: NotificationPriority.HIGH,
+                title: 'Scheduled Booking Confirmed!',
+                message: `Customer completed demo payment for ${booking.service.name} (${booking.bookingCode}) on ${booking.scheduledStartAt?.toLocaleString('en-IN')}.`,
+                actionUrl: '/worker/schedule',
+                payload: { bookingId: booking.id, status: BookingStatus.CONFIRMED },
+                dedupeKey: `adv_confirmed_worker:${booking.id}`,
+              },
+              tx
+            ).then((e) => outboxEntries.push(e))
+          : Promise.resolve(null),
+      ]);
+      outboxEntries.push(custEntry);
 
-      return { payment, booking: updatedBooking, message: 'ADVANCE booking confirmed (Demo payment).' };
+      return { payment, booking: updatedBooking, message: 'ADVANCE booking confirmed (Demo payment).', outboxEntries };
     }
 
     // FINAL_SETTLEMENT on COMPLETED booking
     if (params.method === DemoPaymentMethod.CASH_DEMO) {
-      const updatedBooking = await tx.booking.update({
-        where: { id: booking.id },
-        data: { paymentStatus: BookingPaymentStatus.CASH_PENDING },
-      });
-
-      if (booking.assignedWorker) {
-        const cashTitle = 'Customer Selected Cash Payment';
-        const cashMsg = `Collect ₹${amountToCharge} cash for ${booking.bookingCode} and confirm collection to finish the service.`;
-        await enqueueNotificationOutbox(
-          {
-            userId: booking.assignedWorker.userId,
-            bookingId: booking.id,
-            eventType: 'booking:payment_updated',
-            room: `worker:${booking.assignedWorker.id}`,
-            priority: NotificationPriority.HIGH,
-            title: cashTitle,
-            message: cashMsg,
-            actionUrl: '/worker/jobs',
-            payload: {
-              bookingId: booking.id,
-              bookingCode: booking.bookingCode,
-              status: updatedBooking.status,
-              paymentStatus: BookingPaymentStatus.CASH_PENDING,
-              amount: amountToCharge,
-              serviceDone: false,
-              title: cashTitle,
-              message: cashMsg,
-            },
-            dedupeKey: `cash_pending:${payment.id}`,
-          },
-          tx
-        );
-      }
-      return { payment, booking: updatedBooking, message: 'Cash demo payment selected; awaiting worker collection confirmation.' };
+      const [updatedBooking, workerOutbox] = await Promise.all([
+        tx.booking.update({
+          where: { id: booking.id },
+          data: { paymentStatus: BookingPaymentStatus.CASH_PENDING },
+        }),
+        booking.assignedWorker
+          ? enqueueNotificationOutbox(
+              {
+                userId: booking.assignedWorker.userId,
+                bookingId: booking.id,
+                eventType: 'booking:payment_updated',
+                room: `worker:${booking.assignedWorker.id}`,
+                priority: NotificationPriority.HIGH,
+                title: 'Customer Selected Cash Payment',
+                message: `Collect ₹${amountToCharge} cash for ${booking.bookingCode} and confirm collection to finish the service.`,
+                actionUrl: '/worker/jobs',
+                payload: {
+                  bookingId: booking.id,
+                  bookingCode: booking.bookingCode,
+                  status: booking.status,
+                  paymentStatus: BookingPaymentStatus.CASH_PENDING,
+                  amount: amountToCharge,
+                  serviceDone: false,
+                  title: 'Customer Selected Cash Payment',
+                  message: `Collect ₹${amountToCharge} cash for ${booking.bookingCode} and confirm collection to finish the service.`,
+                },
+                dedupeKey: `cash_pending:${payment.id}`,
+              },
+              tx
+            )
+          : Promise.resolve(null),
+      ]);
+      return {
+        payment,
+        booking: updatedBooking,
+        message: 'Cash demo payment selected; awaiting worker collection confirmation.',
+        outboxEntries: workerOutbox ? [workerOutbox] : [],
+      };
     }
 
     // ONLINE_DEMO final settlement -> mark PAID, create WorkerEarningLedger, close booking
@@ -549,62 +556,66 @@ export async function processDemoPayment(params: {
 
     const custDoneTitle = 'Payment Done · Service Completed!';
     const custDoneMsg = `Payment of ₹${amountToCharge} confirmed for ${booking.service.name} (${booking.bookingCode}). Service is now Done! You can submit an optional rating.`;
-    await enqueueNotificationOutbox(
-      {
-        userId: booking.customerId,
-        bookingId: booking.id,
-        eventType: 'booking:payment_updated',
-        room: `user:${booking.customerId}`,
-        priority: NotificationPriority.HIGH,
-        title: custDoneTitle,
-        message: custDoneMsg,
-        actionUrl: `/customer/review/${booking.id}`,
-        payload: {
-          bookingId: booking.id,
-          bookingCode: booking.bookingCode,
-          status: BookingStatus.CLOSED,
-          paymentStatus: BookingPaymentStatus.PAID,
-          amountPaid: amountToCharge,
-          serviceDone: true,
-          title: custDoneTitle,
-          message: custDoneMsg,
-        },
-        dedupeKey: `online_settled_cust:${payment.id}`,
-      },
-      tx
-    );
+    const workerDoneTitle = 'Payment Done · Service Completed!';
+    const workerDoneMsg = `Customer completed payment of ₹${amountToCharge} for ${booking.service.name} (${booking.bookingCode}). Service is now Done! Net credit: ₹${workerNet}.`;
 
-    if (booking.assignedWorker) {
-      const workerDoneTitle = 'Payment Done · Service Completed!';
-      const workerDoneMsg = `Customer completed payment of ₹${amountToCharge} for ${booking.service.name} (${booking.bookingCode}). Service is now Done! Net credit: ₹${workerNet}.`;
-      await enqueueNotificationOutbox(
+    const outboxEntries: Awaited<ReturnType<typeof enqueueNotificationOutbox>>[] = [];
+    const [custOutbox] = await Promise.all([
+      enqueueNotificationOutbox(
         {
-          userId: booking.assignedWorker.userId,
+          userId: booking.customerId,
           bookingId: booking.id,
           eventType: 'booking:payment_updated',
-          room: `worker:${booking.assignedWorker.id}`,
+          room: `user:${booking.customerId}`,
           priority: NotificationPriority.HIGH,
-          title: workerDoneTitle,
-          message: workerDoneMsg,
-          actionUrl: '/worker/jobs',
+          title: custDoneTitle,
+          message: custDoneMsg,
+          actionUrl: `/customer/review/${booking.id}`,
           payload: {
             bookingId: booking.id,
             bookingCode: booking.bookingCode,
             status: BookingStatus.CLOSED,
             paymentStatus: BookingPaymentStatus.PAID,
             amountPaid: amountToCharge,
-            workerNet,
             serviceDone: true,
-            title: workerDoneTitle,
-            message: workerDoneMsg,
+            title: custDoneTitle,
+            message: custDoneMsg,
           },
-          dedupeKey: `online_settled:${payment.id}`,
+          dedupeKey: `online_settled_cust:${payment.id}`,
         },
         tx
-      );
-    }
+      ),
+      booking.assignedWorker
+        ? enqueueNotificationOutbox(
+            {
+              userId: booking.assignedWorker.userId,
+              bookingId: booking.id,
+              eventType: 'booking:payment_updated',
+              room: `worker:${booking.assignedWorker.id}`,
+              priority: NotificationPriority.HIGH,
+              title: workerDoneTitle,
+              message: workerDoneMsg,
+              actionUrl: '/worker/jobs',
+              payload: {
+                bookingId: booking.id,
+                bookingCode: booking.bookingCode,
+                status: BookingStatus.CLOSED,
+                paymentStatus: BookingPaymentStatus.PAID,
+                amountPaid: amountToCharge,
+                workerNet,
+                serviceDone: true,
+                title: workerDoneTitle,
+                message: workerDoneMsg,
+              },
+              dedupeKey: `online_settled:${payment.id}`,
+            },
+            tx
+          ).then((e) => outboxEntries.push(e))
+        : Promise.resolve(null),
+    ]);
+    outboxEntries.push(custOutbox);
 
-    return { payment, booking: updatedBooking, message: 'Payment done! Service is now completed.' };
+    return { payment, booking: updatedBooking, message: 'Payment done! Service is now completed.', outboxEntries };
   });
 
   invalidateCustomerWalletCache(params.customerId);
@@ -612,8 +623,17 @@ export async function processDemoPayment(params: {
   if (result.booking?.assignedWorkerId) {
     invalidateWorkerEarningsCache(result.booking.assignedWorkerId);
   }
-  scheduleOutboxFlush();
-  return result;
+  const outboxList = (result as { outboxEntries?: Awaited<ReturnType<typeof enqueueNotificationOutbox>>[] }).outboxEntries || [];
+  if (outboxList.length > 0) {
+    void deliverOutboxEntriesNow(outboxList).catch(() => scheduleOutboxFlush());
+  } else {
+    scheduleOutboxFlush();
+  }
+  return {
+    payment: result.payment,
+    booking: result.booking,
+    message: result.message,
+  };
 }
 
 export async function confirmCashDemoCollected(workerUserId: string, bookingId: string) {
@@ -724,67 +744,69 @@ export async function confirmCashDemoCollected(workerUserId: string, bookingId: 
 
     const custCashTitle = 'Payment Done · Service Completed!';
     const custCashMsg = `Cash payment ₹${cashDueFromCustomer} confirmed for ${booking.service.name} (${booking.bookingCode}). Service is now Done! You can submit an optional rating.`;
-    await enqueueNotificationOutbox(
-      {
-        userId: booking.customerId,
-        bookingId: booking.id,
-        eventType: 'booking:payment_updated',
-        room: `user:${booking.customerId}`,
-        priority: NotificationPriority.HIGH,
-        title: custCashTitle,
-        message: custCashMsg,
-        actionUrl: `/customer/review/${booking.id}`,
-        payload: {
-          bookingId: booking.id,
-          bookingCode: booking.bookingCode,
-          status: BookingStatus.CLOSED,
-          paymentStatus: BookingPaymentStatus.CASH_COLLECTED,
-          amountPaid: cashDueFromCustomer,
-          serviceDone: true,
-          title: custCashTitle,
-          message: custCashMsg,
-        },
-        dedupeKey: `cash_collected:${booking.id}`,
-      },
-      tx
-    );
-
     const workerCashTitle = 'Payment Done · Service Completed!';
     const workerCashMsg = `Cash payment ₹${cashDueFromCustomer} confirmed for ${booking.service.name} (${booking.bookingCode}). Service is now Done! Net earning: ₹${workerNet}.`;
-    await enqueueNotificationOutbox(
-      {
-        userId: workerUserId,
-        bookingId: booking.id,
-        eventType: 'booking:payment_updated',
-        room: `worker:${worker.id}`,
-        priority: NotificationPriority.HIGH,
-        title: workerCashTitle,
-        message: workerCashMsg,
-        actionUrl: '/worker/jobs',
-        payload: {
+
+    const [custOutbox, workerOutbox] = await Promise.all([
+      enqueueNotificationOutbox(
+        {
+          userId: booking.customerId,
           bookingId: booking.id,
-          bookingCode: booking.bookingCode,
-          status: BookingStatus.CLOSED,
-          paymentStatus: BookingPaymentStatus.CASH_COLLECTED,
-          amountPaid: cashDueFromCustomer,
-          workerNet,
-          serviceDone: true,
+          eventType: 'booking:payment_updated',
+          room: `user:${booking.customerId}`,
+          priority: NotificationPriority.HIGH,
+          title: custCashTitle,
+          message: custCashMsg,
+          actionUrl: `/customer/review/${booking.id}`,
+          payload: {
+            bookingId: booking.id,
+            bookingCode: booking.bookingCode,
+            status: BookingStatus.CLOSED,
+            paymentStatus: BookingPaymentStatus.CASH_COLLECTED,
+            amountPaid: cashDueFromCustomer,
+            serviceDone: true,
+            title: custCashTitle,
+            message: custCashMsg,
+          },
+          dedupeKey: `cash_collected:${booking.id}`,
+        },
+        tx
+      ),
+      enqueueNotificationOutbox(
+        {
+          userId: workerUserId,
+          bookingId: booking.id,
+          eventType: 'booking:payment_updated',
+          room: `worker:${worker.id}`,
+          priority: NotificationPriority.HIGH,
           title: workerCashTitle,
           message: workerCashMsg,
+          actionUrl: '/worker/jobs',
+          payload: {
+            bookingId: booking.id,
+            bookingCode: booking.bookingCode,
+            status: BookingStatus.CLOSED,
+            paymentStatus: BookingPaymentStatus.CASH_COLLECTED,
+            amountPaid: cashDueFromCustomer,
+            workerNet,
+            serviceDone: true,
+            title: workerCashTitle,
+            message: workerCashMsg,
+          },
+          dedupeKey: `cash_collected_worker:${booking.id}`,
         },
-        dedupeKey: `cash_collected_worker:${booking.id}`,
-      },
-      tx
-    );
+        tx
+      ),
+    ]);
 
-    return updated;
+    return { updated, outboxEntries: [custOutbox, workerOutbox] };
   });
 
-  invalidateCustomerWalletCache(result.customerId);
+  invalidateCustomerWalletCache(result.updated.customerId);
   invalidateAnalyticsCache();
-  if (result.assignedWorkerId) {
-    invalidateWorkerEarningsCache(result.assignedWorkerId);
+  if (result.updated.assignedWorkerId) {
+    invalidateWorkerEarningsCache(result.updated.assignedWorkerId);
   }
-  scheduleOutboxFlush();
-  return result;
+  void deliverOutboxEntriesNow(result.outboxEntries).catch(() => scheduleOutboxFlush());
+  return result.updated;
 }

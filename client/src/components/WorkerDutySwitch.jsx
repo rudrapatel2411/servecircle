@@ -7,7 +7,7 @@ import {
   HiOutlineExclamationCircle,
 } from 'react-icons/hi2';
 import { getWorkerSession, updateDutyStatus } from '../pages/worker/workerApi';
-import { getSmartBrowserLocation } from '../utils/geolocationHelper';
+import { getQuickBrowserLocation, requestBrowserGpsPermission } from '../utils/geolocationHelper';
 import { connectRealtime, unlockAlertAudio } from '../utils/realtimeClient';
 import { AlertBanner, GlassButton, StatusPill } from './ui';
 
@@ -76,37 +76,57 @@ export default function WorkerDutySwitch({
 
     setLoading(true);
     if (targetStatus === 'online') {
-      await unlockAlertAudio();
+      void unlockAlertAudio();
       connectRealtime();
     }
 
     let coords = {};
     if (targetStatus === 'online') {
-      try {
-        const loc = await getSmartBrowserLocation({ onStatus: setLocationNote });
+      const freshMeta =
+        gpsMeta.permission === 'granted' &&
+        gpsMeta.lat != null &&
+        gpsMeta.lng != null &&
+        gpsMeta.updatedAt &&
+        Date.now() - new Date(gpsMeta.updatedAt).getTime() < 45_000 &&
+        (gpsMeta.accuracyM == null || gpsMeta.accuracyM <= 5000);
+
+      if (freshMeta) {
         coords = {
-          latitude: loc.latitude,
-          longitude: loc.longitude,
-          accuracyMeters: loc.accuracyMeters,
+          latitude: gpsMeta.lat,
+          longitude: gpsMeta.lng,
+          accuracyMeters: gpsMeta.accuracyM ?? 0,
           locationPermissionState: 'granted',
         };
-        setGpsMeta({
-          permission: 'granted',
-          lat: coords.latitude,
-          lng: coords.longitude,
-          accuracyM: coords.accuracyMeters,
-          updatedAt: new Date().toISOString(),
-        });
-        setLocationNote(
-          `Live location locked (${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}, ±${coords.accuracyMeters}m).`
-        );
-      } catch (geoErr) {
-        const permState = geoErr?.permState || 'unavailable';
-        setGpsMeta((prev) => ({ ...prev, permission: permState }));
-        updateDutyStatus(token, { dutyStatus: 'offline', locationPermissionState: permState }).catch(() => {});
-        setError(geoErr.message || 'Location access is required to go online.');
-        setLoading(false);
-        return;
+      } else {
+        try {
+          const loc =
+            gpsMeta.permission === 'prompt' || gpsMeta.permission === 'denied'
+              ? await requestBrowserGpsPermission({ onStatus: setLocationNote })
+              : await getQuickBrowserLocation({ onStatus: setLocationNote });
+          coords = {
+            latitude: loc.latitude,
+            longitude: loc.longitude,
+            accuracyMeters: loc.accuracyMeters,
+            locationPermissionState: 'granted',
+          };
+          setGpsMeta({
+            permission: 'granted',
+            lat: coords.latitude,
+            lng: coords.longitude,
+            accuracyM: coords.accuracyMeters,
+            updatedAt: new Date().toISOString(),
+          });
+          setLocationNote(
+            `Live location locked (${coords.latitude.toFixed(4)}, ${coords.longitude.toFixed(4)}, ±${coords.accuracyMeters}m).`
+          );
+        } catch (geoErr) {
+          const permState = geoErr?.permState || 'unavailable';
+          setGpsMeta((prev) => ({ ...prev, permission: permState }));
+          updateDutyStatus(token, { dutyStatus: 'offline', locationPermissionState: permState }).catch(() => {});
+          setError(geoErr.message || 'Location access is required to go online.');
+          setLoading(false);
+          return;
+        }
       }
     }
 
@@ -253,12 +273,12 @@ export default function WorkerDutySwitch({
         <AlertBanner
           tone="er"
           icon={HiOutlineExclamationCircle}
-          title="GPS / Duty Blocked"
+          title={gpsMeta.permission === 'denied' ? 'Browser GPS Blocked' : 'GPS / Duty Blocked'}
           message={error}
           style={{ marginTop: '12px' }}
           action={
             <GlassButton size="s" onClick={() => handleToggle('online')}>
-              Retry GPS
+              {gpsMeta.permission === 'prompt' ? 'Allow Browser GPS' : 'Retry GPS'}
             </GlassButton>
           }
         />

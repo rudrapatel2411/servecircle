@@ -1,5 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
+import { getLocalizedCatalogName } from '../../utils/i18nHelpers';
 import {
   HiOutlineArrowLeft,
   HiOutlineBolt,
@@ -42,6 +44,10 @@ import {
 } from '../../utils/petApi';
 import { computeTrackedWorkerPosition } from '../../utils/trackingProgress';
 import { getSession, saveSession } from '../../utils/authSession';
+import {
+  clearAiDiagnosticPassport,
+  readAiDiagnosticPassport,
+} from '../../utils/aiChatbotEngine';
 import { AlertBanner, SegmentedTabs, StatusPill } from '../../components/ui';
 import '../Dashboard.css';
 import './CustomerPages.css';
@@ -54,6 +60,7 @@ function defaultTomorrowLocalInput() {
 }
 
 const ServiceBookingPage = () => {
+  const { t } = useTranslation();
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
 
@@ -94,6 +101,9 @@ const ServiceBookingPage = () => {
     contactPhone: sessionUser?.phone || '',
   }));
   const [problemDescription, setProblemDescription] = useState(initialProblem);
+  const [aiDiagnosticPassport, setAiDiagnosticPassport] = useState(() =>
+    readAiDiagnosticPassport(initialSlug)
+  );
   const [requirements, setRequirements] = useState(() => initialRequirementsFromUrl);
   const [scheduledLocal, setScheduledLocal] = useState(defaultTomorrowLocalInput);
   const [preferredLevel, setPreferredLevel] = useState('');
@@ -137,6 +147,16 @@ const ServiceBookingPage = () => {
     searchParams.get('category') === 'pet-services';
 
   useEffect(() => {
+    const pass = readAiDiagnosticPassport(selectedSlug);
+    setAiDiagnosticPassport(pass);
+    if (pass && !initialProblem) {
+      setProblemDescription((prev) =>
+        prev.trim() ? prev : pass.userPrompt || pass.summary?.slice(0, 160) || ''
+      );
+    }
+  }, [selectedSlug, initialProblem]);
+
+  useEffect(() => {
     if (!isPetCategory) return;
     let active = true;
     (async () => {
@@ -170,6 +190,16 @@ const ServiceBookingPage = () => {
       active = false;
     };
   }, [isPetCategory]);
+
+  useEffect(() => {
+    const pass = readAiDiagnosticPassport(selectedSlug);
+    setAiDiagnosticPassport(pass);
+    if (pass && !initialProblem) {
+      setProblemDescription((prev) =>
+        prev.trim() ? prev : pass.userPrompt || pass.summary?.slice(0, 160) || ''
+      );
+    }
+  }, [selectedSlug, initialProblem]);
 
   useEffect(() => {
     if (!isPetCategory) return;
@@ -227,10 +257,14 @@ const ServiceBookingPage = () => {
     }
   };
 
-  useEffect(() => {
+  const ensureAllServicesLoaded = () => {
+    if (allServices.length > 0) return;
     fetchCatalogServices()
       .then((list) => setAllServices(list))
       .catch(() => {});
+  };
+
+  useEffect(() => {
     fetchMyWallet()
       .then((w) => setWalletInfo({ balance: w.balance || 0, pendingDue: w.pendingDue || 0 }))
       .catch(() => {});
@@ -438,6 +472,19 @@ const ServiceBookingPage = () => {
         problemDescription: problemDescription.trim(),
         serviceRequirements: {
           ...requirements,
+          ...(aiDiagnosticPassport
+            ? {
+                aiDiagnosis: {
+                  serviceSlug: aiDiagnosticPassport.serviceSlug,
+                  summary: aiDiagnosticPassport.summary,
+                  clarity: aiDiagnosticPassport.clarity,
+                  observations: aiDiagnosticPassport.observations,
+                  possibleCauses: aiDiagnosticPassport.possibleCauses,
+                  safetyWarning: aiDiagnosticPassport.safetyWarning,
+                  createdAt: aiDiagnosticPassport.createdAt,
+                },
+              }
+            : {}),
           ...(isPetCategory
             ? {
                 ...(activePetProfile
@@ -491,6 +538,7 @@ const ServiceBookingPage = () => {
       }
       setIdempotencyKey(`sc-bk-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
       if (isPetCategory) clearPendingPetFlow();
+      if (aiDiagnosticPassport) clearAiDiagnosticPassport();
       navigate(`/customer/live-tracking/${res.booking.id}`, { replace: true });
     } catch (err) {
       setSubmitError(err.message || 'Could not create booking. Please review details.');
@@ -729,13 +777,13 @@ const ServiceBookingPage = () => {
     <div className="page-content sc-wf-page" style={{ maxWidth: '1160px', margin: '0 auto', paddingBottom: '80px' }}>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px', marginBottom: '18px' }}>
         <Link to="/customer/services" className="sb gl sm sz-s" style={{ textDecoration: 'none' }}>
-          <HiOutlineArrowLeft /> All Services
+          <HiOutlineArrowLeft /> {t('landing.viewAllServices', 'All Services')}
         </Link>
         {plan && (
           <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
-            <StatusPill tone="inf" label={`Active Plan: ${plan.name} (${plan.code})`} />
+            <StatusPill tone="inf" label={`${t('pricing.currentPlan', 'Active Plan')}: ${plan.name} (${plan.code})`} />
             <Link to="/customer/subscriptions" style={{ fontSize: '0.84rem', fontWeight: 700, color: 'var(--primary, #1646D6)' }}>
-              Change Plan →
+              {t('pricing.choosePlan', 'Change Plan')} →
             </Link>
           </div>
         )}
@@ -774,6 +822,8 @@ const ServiceBookingPage = () => {
                     className="input-field"
                     style={{ marginTop: '6px' }}
                     value={serviceDetail?.slug || selectedSlug}
+                    onFocus={ensureAllServicesLoaded}
+                    onMouseEnter={ensureAllServicesLoaded}
                     onChange={(e) => setSelectedSlug(e.target.value)}
                   >
                     {(allServices.length > 0 ? allServices : serviceDetail ? [serviceDetail] : []).map((svc) => (
@@ -861,6 +911,47 @@ const ServiceBookingPage = () => {
                 <div style={{ fontSize: '0.8rem', color: '#475569', marginTop: '2px' }}>
                   Service: <strong>{serviceDetail?.name}</strong> · Skill: <strong>{serviceDetail?.requiredSkill?.name}</strong>
                 </div>
+              </div>
+            )}
+
+            {aiDiagnosticPassport && (
+              <div style={{ padding: '12px 14px', borderRadius: '14px', background: 'linear-gradient(135deg, rgba(22,70,214,0.06), rgba(76,134,255,0.08))', border: '1px solid rgba(22,70,214,0.2)', display: 'flex', flexDirection: 'column', gap: '6px' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                  <strong style={{ fontSize: '0.84rem', color: 'var(--navy, #0B1E4F)', display: 'inline-flex', alignItems: 'center', gap: '6px' }}>
+                    <HiOutlineSparkles style={{ color: '#1646D6' }} /> AI Diagnosis Passport Attached
+                  </strong>
+                  <button
+                    type="button"
+                    className="btn btn-outline btn-sm"
+                    style={{ padding: '2px 8px', fontSize: '0.72rem' }}
+                    onClick={() => {
+                      clearAiDiagnosticPassport();
+                      setAiDiagnosticPassport(null);
+                    }}
+                  >
+                    Detach
+                  </button>
+                </div>
+                {aiDiagnosticPassport.summary && (
+                  <p style={{ margin: 0, fontSize: '0.78rem', color: '#334155', lineHeight: 1.45 }}>
+                    {aiDiagnosticPassport.summary}
+                  </p>
+                )}
+                {aiDiagnosticPassport.observations?.length > 0 && (
+                  <div style={{ fontSize: '0.76rem', color: '#1e3a8a' }}>
+                    <strong>Observations:</strong> {aiDiagnosticPassport.observations.join(' · ')}
+                  </div>
+                )}
+                {aiDiagnosticPassport.possibleCauses?.length > 0 && (
+                  <div style={{ fontSize: '0.76rem', color: '#475569' }}>
+                    <strong>Likely Causes:</strong> {aiDiagnosticPassport.possibleCauses.join(' · ')}
+                  </div>
+                )}
+                {aiDiagnosticPassport.safetyWarning && (
+                  <div style={{ fontSize: '0.76rem', color: '#b91c1c', fontWeight: 700 }}>
+                    ⚠ Safety: {aiDiagnosticPassport.safetyWarning}
+                  </div>
+                )}
               </div>
             )}
 

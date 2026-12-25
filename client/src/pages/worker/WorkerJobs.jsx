@@ -35,7 +35,7 @@ import {
 } from './workerApi';
 import { playAlertSound, subscribeRealtimeEvent, triggerAlertVibration } from '../../utils/realtimeClient';
 import { fetchWorkerB2BJobs, updateWorkerB2BJobStatus } from '../../utils/b2bApi';
-import { getSmartBrowserLocation } from '../../utils/geolocationHelper';
+import { getQuickBrowserLocation, requestBrowserGpsPermission } from '../../utils/geolocationHelper';
 import { formatDate, formatInr } from './workerHelpers';
 import { getWorkerCategory } from '../../utils/workerCategoryHelper';
 import { getQuotationPresetsForJob } from '../../utils/quotationPresets';
@@ -149,7 +149,7 @@ const WorkerJobs = () => {
     }));
   };
 
-  const loadJobs = async () => {
+  const loadJobs = async (options = {}) => {
     if (!token) return null;
     if (loadInFlightRef.current) {
       loadQueuedRef.current = true;
@@ -158,7 +158,7 @@ const WorkerJobs = () => {
     loadInFlightRef.current = true;
     try {
       const [res, b2bRes] = await Promise.all([
-        fetchWorkerJobsBundle(token),
+        fetchWorkerJobsBundle(token, options),
         fetchWorkerB2BJobs().catch(() => ({ assignments: [] })),
       ]);
       setB2bAssignments(b2bRes?.assignments || []);
@@ -193,7 +193,7 @@ const WorkerJobs = () => {
       setLoading(false);
       if (loadQueuedRef.current) {
         loadQueuedRef.current = false;
-        void loadJobs();
+        void loadJobs({ force: true });
       }
     }
   };
@@ -202,7 +202,7 @@ const WorkerJobs = () => {
     if (!token) return null;
     if (!silent) setGpsRefreshing(true);
     try {
-      const loc = await getSmartBrowserLocation();
+      const loc = silent ? await getQuickBrowserLocation() : await requestBrowserGpsPermission();
       const next = {
         latitude: loc.latitude,
         longitude: loc.longitude,
@@ -239,7 +239,7 @@ const WorkerJobs = () => {
 
   useEffect(() => {
     loadJobs();
-    const refresh = () => loadJobs();
+    const refresh = () => loadJobs({ force: true });
     const onGpsUpdate = (e) => {
       if (e.detail?.lat != null && e.detail?.lng != null) {
         setLiveWorkerCoords({
@@ -262,7 +262,7 @@ const WorkerJobs = () => {
     ].map((evt) => subscribeRealtimeEvent(evt, refresh));
 
     const unsubPay = subscribeRealtimeEvent('booking:payment_updated', async (payload) => {
-      await loadJobs();
+      await loadJobs({ force: true });
       const isDone =
         payload?.status === 'CLOSED' ||
         ['PAID', 'CASH_COLLECTED'].includes(payload?.paymentStatus) ||
@@ -294,8 +294,10 @@ const WorkerJobs = () => {
         patchJobInState(res.booking);
       }
       if (msg) showToast(typeof msg === 'function' ? msg(res) : msg);
-      // Sync authoritative server state once (no double refetch loop!)
-      void loadJobs();
+      // Skip redundant full refetch if updated booking was already returned (still reload if nested relations changed)
+      if (!res?.booking || res?.requiresReload) {
+        void loadJobs({ force: true });
+      }
       return res;
     } catch (err) {
       showToast(err.message || 'Operation failed');
@@ -330,7 +332,9 @@ const WorkerJobs = () => {
         patchJobInState(res.booking);
       }
       if (msg) showToast(msg);
-      void loadJobs();
+      if (!res?.booking) {
+        void loadJobs({ force: true });
+      }
     } catch (err) {
       showToast(err.message || 'Operation failed');
     } finally {
@@ -716,7 +720,7 @@ const WorkerJobs = () => {
                           Tier: <strong>{String(job.serviceTier).toUpperCase()}</strong>
                         </span>
                       )}
-                      {job.serviceRequirements && Object.keys(job.serviceRequirements).filter((k) => !['petDocuments', 'documentIds', 'petFlowDetails', 'petPhotoUrl', 'petProfileId'].includes(k)).length > 0 && !(job.category?.slug === 'pet-services' || job.serviceRequirements?.petName) && (
+                      {job.serviceRequirements && Object.keys(job.serviceRequirements).filter((k) => !['petDocuments', 'documentIds', 'petFlowDetails', 'petPhotoUrl', 'petProfileId', 'aiDiagnosis'].includes(k)).length > 0 && !(job.category?.slug === 'pet-services' || job.serviceRequirements?.petName) && (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px', marginTop: '4px' }}>
                           {Object.entries(job.serviceRequirements)
                             .filter(([, v]) => v !== '' && v !== null && v !== undefined && typeof v !== 'object')
@@ -725,6 +729,35 @@ const WorkerJobs = () => {
                                 {k.replace(/([A-Z])/g, ' $1').replace(/_/g, ' ')}: {String(v)}
                               </span>
                             ))}
+                        </div>
+                      )}
+                      {job.serviceRequirements?.aiDiagnosis && (
+                        <div style={{ marginTop: '8px', padding: '10px 12px', borderRadius: '12px', background: 'rgba(22, 70, 214, 0.06)', border: '1px solid rgba(22, 70, 214, 0.2)', fontSize: '0.78rem' }}>
+                          <strong style={{ color: '#1646D6', display: 'block', marginBottom: '4px' }}>
+                            AI Pre-Inspection Passport
+                          </strong>
+                          {job.serviceRequirements.aiDiagnosis.summary && (
+                            <div style={{ color: '#1e293b', marginBottom: '4px' }}>
+                              {job.serviceRequirements.aiDiagnosis.summary}
+                            </div>
+                          )}
+                          {Array.isArray(job.serviceRequirements.aiDiagnosis.observations) &&
+                            job.serviceRequirements.aiDiagnosis.observations.length > 0 && (
+                              <div style={{ color: '#1e3a8a' }}>
+                                <strong>Observed:</strong> {job.serviceRequirements.aiDiagnosis.observations.join(' · ')}
+                              </div>
+                            )}
+                          {Array.isArray(job.serviceRequirements.aiDiagnosis.possibleCauses) &&
+                            job.serviceRequirements.aiDiagnosis.possibleCauses.length > 0 && (
+                              <div style={{ color: '#475569' }}>
+                                <strong>Possible Causes:</strong> {job.serviceRequirements.aiDiagnosis.possibleCauses.join(' · ')}
+                              </div>
+                            )}
+                          {job.serviceRequirements.aiDiagnosis.safetyWarning && (
+                            <div style={{ color: '#b91c1c', fontWeight: 700, marginTop: '2px' }}>
+                              ⚠ Safety Alert: {job.serviceRequirements.aiDiagnosis.safetyWarning}
+                            </div>
+                          )}
                         </div>
                       )}
                     </div>

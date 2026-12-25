@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import {
   HiOutlineWrench,
   HiOutlineMap,
@@ -22,16 +23,17 @@ import './CustomerPages.css';
 import { generalServicesData as categories } from '../../data/generalServicesData';
 
 const GeneralServicesPage = () => {
+  const { t } = useTranslation();
   return (
     <div className="page-content gs-page" style={{ minHeight: '92vh', maxWidth: '1240px', margin: '0 auto', width: '100%', padding: '8px 4px 32px' }}>
       {/* ===== CATEGORY GRID ===== */}
       <div style={{ marginBottom: '40px' }}>
         <div style={{ marginBottom: '24px' }}>
           <h2 style={{ fontSize: '1.6rem', fontWeight: 700, color: 'var(--ink)', fontFamily: 'Outfit, sans-serif', margin: 0 }}>
-            Browse Categories
+            {t('categoriesPage.title', 'Browse Categories')}
           </h2>
           <p style={{ fontSize: '0.88rem', color: 'var(--ink2)', margin: '4px 0 0 0' }}>
-            Select a category to explore available services
+            {t('categoriesPage.subtitle', 'Select a category to explore available services')}
           </p>
         </div>
 
@@ -50,7 +52,7 @@ const GeneralServicesPage = () => {
                 <div className="sc-service-card-media">
                   <img src={cat.image} alt={cat.label} loading="eager" />
                   <div style={{ position: 'absolute', top: '8px', right: '8px' }}>
-                    <span className="pl sl" style={{ background: 'rgba(255,255,255,0.92)', fontSize: '10.5px', padding: '3px 8px' }}>Soon</span>
+                    <span className="pl sl" style={{ background: 'rgba(255,255,255,0.92)', fontSize: '10.5px', padding: '3px 8px' }}>{t('categoriesPage.soon', 'Soon')}</span>
                   </div>
                 </div>
                 <div className="sc-service-card-body">
@@ -64,7 +66,7 @@ const GeneralServicesPage = () => {
                     </div>
                   </div>
                   <div className="sc-service-card-footer">
-                    <span style={{ fontSize: '0.76rem', color: 'var(--ink3)' }}>Coming soon</span>
+                    <span style={{ fontSize: '0.76rem', color: 'var(--ink3)' }}>{t('categoriesPage.comingSoon', 'Coming soon')}</span>
                   </div>
                 </div>
               </GlassCard>
@@ -79,7 +81,7 @@ const GeneralServicesPage = () => {
                   <div style={{ position: 'absolute', top: '8px', right: '8px' }}>
                     <span className="pl ok" style={{ background: 'rgba(255,255,255,0.92)', fontSize: '10.5px', padding: '3px 9px', gap: '4px' }}>
                       <span style={{ width: '6px', height: '6px', borderRadius: '50%', background: '#2B8663' }} />
-                      Live
+                      {t('categoriesPage.live', 'Live')}
                     </span>
                   </div>
                 </div>
@@ -94,9 +96,9 @@ const GeneralServicesPage = () => {
                     </div>
                   </div>
                   <div className="sc-service-card-footer" style={{ justifyContent: 'space-between' }}>
-                    <span style={{ fontSize: '0.74rem', color: 'var(--ink3)', fontWeight: 600 }}>{cat.services.length} services</span>
+                    <span style={{ fontSize: '0.74rem', color: 'var(--ink3)', fontWeight: 600 }}>{cat.services.length} {t('categoriesPage.servicesCount', 'services')}</span>
                     <span style={{ color: 'var(--blue)', fontWeight: 700, fontSize: '0.8rem', display: 'inline-flex', alignItems: 'center', gap: '3px' }}>
-                      Open <HiOutlineArrowRight size={13} />
+                      {t('categoriesPage.open', 'Open')} <HiOutlineArrowRight size={13} />
                     </span>
                   </div>
                 </div>
@@ -125,7 +127,7 @@ const GeneralServicesPage = () => {
           </p>
         </div>
         <Link to="/customer/services" className="btn-primary" style={{ textDecoration: 'none', padding: '12px 26px', fontSize: '0.92rem' }}>
-          Search All Services
+          {t('landing.viewAllServices', 'Search All Services')}
         </Link>
       </GlassCard>
     </div>

@@ -20,8 +20,9 @@ import { AppError } from '../lib/errors.js';
 import { getCommercialConfig, getMatchingConfig, type MatchingConfig } from './configService.js';
 import { buildArrivalDistanceNote, forwardGeocodeAddress, haversineDistanceKm } from './geoService.js';
 import { createFastMatchingSession, dispatchMatchingStage } from './matchingService.js';
-import { enqueueNotificationOutbox, scheduleOutboxFlush } from './outboxService.js';
-import { evaluateWorkerFastEligibility, findEligibleAdvanceWorkers, broadcastWorkerLocationToActiveBookings } from './presenceService.js';
+import { deliverOutboxEntriesNow, enqueueNotificationOutbox, scheduleOutboxFlush } from './outboxService.js';
+import { evaluateWorkerFastEligibility, findEligibleAdvanceWorkers } from './presenceService.js';
+import { emitToRoom } from './realtime.js';
 import {
   evaluateServiceEligibility,
   getAllowedWorkerLevelsFromSnapshot,
@@ -306,15 +307,16 @@ export async function createBooking(
       ? BookingStatus.SEARCHING
       : BookingStatus.PENDING_WORKER_ACCEPTANCE;
 
-  const adminsForEmergency = isEmergency
-    ? await prisma.user.findMany({
+  let adminsForEmergency: Array<{ id: string }> = [];
+  let managersForEmergency: Array<{ id: string }> = [];
+  if (isEmergency) {
+    [adminsForEmergency, managersForEmergency] = await Promise.all([
+      prisma.user.findMany({
         where: { role: UserRole.ADMIN },
         select: { id: true },
         take: 5,
-      })
-    : [];
-  let managersForEmergency = isEmergency
-    ? await prisma.user.findMany({
+      }),
+      prisma.user.findMany({
         where: {
           role: UserRole.MANAGER,
           accountStatus: AccountStatus.ACTIVE,
@@ -329,13 +331,14 @@ export async function createBooking(
             : {}),
         },
         select: { id: true },
-      })
-    : [];
-  if (isEmergency && managersForEmergency.length === 0) {
-    managersForEmergency = await prisma.user.findMany({
-      where: { role: UserRole.MANAGER, accountStatus: AccountStatus.ACTIVE },
-      select: { id: true },
-    });
+      }),
+    ]);
+    if (managersForEmergency.length === 0) {
+      managersForEmergency = await prisma.user.findMany({
+        where: { role: UserRole.MANAGER, accountStatus: AccountStatus.ACTIVE },
+        select: { id: true },
+      });
+    }
   }
 
   const resolvedContactName =
@@ -365,13 +368,6 @@ export async function createBooking(
   );
 
   const created = await prisma.$transaction(async (tx) => {
-    if (customerUser && !customerUser.phone && resolvedContactPhone) {
-      await tx.user.update({
-        where: { id: customerUser.id },
-        data: { phone: resolvedContactPhone },
-      });
-    }
-
     const mergedAddressComponents = {
       ...(input.addressComponents ?? {
         formattedAddress: input.address,
@@ -383,86 +379,94 @@ export async function createBooking(
       contactPhone: resolvedContactPhone,
     };
 
-    const booking = await tx.booking.create({
-      data: {
-        bookingCode: generateBookingCode(),
-        idempotencyKey: input.idempotencyKey || undefined,
-        customerId,
-        serviceId: evaluation.service.id,
-        categoryId: evaluation.service.categoryId,
-        requiredSkillId: evaluation.service.requiredSkillId,
-        bookingMode: effectiveBookingMode,
-        isQuoteFirst,
-        serviceTier: evaluation.pricing.serviceTier,
-        preferredPaymentMode: input.preferredPaymentMode || 'UPI_DEMO',
-        status: initialStatus,
-        ...(isEmergency
-          ? { subStatus: 'emergency_admin_dispatch' }
-          : isQuoteFirst
-          ? { subStatus: advanceTargetWorker ? 'quote_requested' : 'quote_requested_unassigned' }
-          : {}),
-        paymentStatus: BookingPaymentStatus.UNPAID,
-        city: input.city,
-        address: input.address,
-        landmark: input.landmark,
-        addressComponents: mergedAddressComponents as Prisma.InputJsonValue,
-        locationConfirmed: true,
-        latitude,
-        longitude,
-        problemDescription: input.problemDescription,
-        serviceRequirements: resolvedServiceRequirements as Prisma.InputJsonValue,
-        workflowState: {
-          workflowKey: evaluation.service.workflowKey,
+    const [booking] = await Promise.all([
+      tx.booking.create({
+        data: {
+          bookingCode: generateBookingCode(),
+          idempotencyKey: input.idempotencyKey || undefined,
+          customerId,
+          serviceId: evaluation.service.id,
+          categoryId: evaluation.service.categoryId,
+          requiredSkillId: evaluation.service.requiredSkillId,
+          bookingMode: effectiveBookingMode,
           isQuoteFirst,
-          completedSteps: [],
+          serviceTier: evaluation.pricing.serviceTier,
+          preferredPaymentMode: input.preferredPaymentMode || 'UPI_DEMO',
+          status: initialStatus,
           ...(isEmergency
-            ? {
-                isEmergency: true,
-                emergencyScenario: input.emergencyScenario || evaluation.service.name,
-              }
+            ? { subStatus: 'emergency_admin_dispatch' }
+            : isQuoteFirst
+            ? { subStatus: advanceTargetWorker ? 'quote_requested' : 'quote_requested_unassigned' }
             : {}),
-        } as Prisma.InputJsonValue,
-        scheduledDate: scheduledStart,
-        scheduledStartAt: scheduledStart,
-        scheduledEndAt: scheduledEnd,
-        preferredWorkerLevel: input.preferredWorkerLevel ?? null,
-        preferredWorkerId: advanceTargetWorker?.workerProfileId ?? input.preferredWorkerId ?? null,
-        ...(isQuoteFirst && advanceTargetWorker
-          ? {
-              assignedWorkerId: advanceTargetWorker.workerProfileId,
-              assignedAt: new Date(),
-              workerContactUnlocked: true,
-              customerContactUnlocked: true,
-            }
-          : {
-              workerContactUnlocked: false,
-              customerContactUnlocked: false,
-            }),
-        subscriptionSnapshot: evaluation.snapshot,
-        baseAmount: evaluation.pricing.baseAmount,
-        requirementsDelta: evaluation.pricing.requirementsDelta,
-        discountAmount: evaluation.pricing.discountAmount,
-        platformFee: evaluation.pricing.platformFee,
-        totalAmount: evaluation.pricing.totalAmount,
-        depositRequired: isQuoteFirst
-          ? 0
-          : effectiveBookingMode === BookingMode.ADVANCE
-          ? evaluation.pricing.advanceDepositRequired
-          : 0,
-      },
-      include: {
-        service: true,
-        category: true,
-        requiredSkill: true,
-        assignedWorker: {
-          include: {
-            user: { select: { id: true, fullName: true, phone: true } },
+          paymentStatus: BookingPaymentStatus.UNPAID,
+          city: input.city,
+          address: input.address,
+          landmark: input.landmark,
+          addressComponents: mergedAddressComponents as Prisma.InputJsonValue,
+          locationConfirmed: true,
+          latitude,
+          longitude,
+          problemDescription: input.problemDescription,
+          serviceRequirements: resolvedServiceRequirements as Prisma.InputJsonValue,
+          workflowState: {
+            workflowKey: evaluation.service.workflowKey,
+            isQuoteFirst,
+            completedSteps: [],
+            ...(isEmergency
+              ? {
+                  isEmergency: true,
+                  emergencyScenario: input.emergencyScenario || evaluation.service.name,
+                }
+              : {}),
+          } as Prisma.InputJsonValue,
+          scheduledDate: scheduledStart,
+          scheduledStartAt: scheduledStart,
+          scheduledEndAt: scheduledEnd,
+          preferredWorkerLevel: input.preferredWorkerLevel ?? null,
+          preferredWorkerId: advanceTargetWorker?.workerProfileId ?? input.preferredWorkerId ?? null,
+          ...(isQuoteFirst && advanceTargetWorker
+            ? {
+                assignedWorkerId: advanceTargetWorker.workerProfileId,
+                assignedAt: new Date(),
+                workerContactUnlocked: true,
+                customerContactUnlocked: true,
+              }
+            : {
+                workerContactUnlocked: false,
+                customerContactUnlocked: false,
+              }),
+          subscriptionSnapshot: evaluation.snapshot,
+          baseAmount: evaluation.pricing.baseAmount,
+          requirementsDelta: evaluation.pricing.requirementsDelta,
+          discountAmount: evaluation.pricing.discountAmount,
+          platformFee: evaluation.pricing.platformFee,
+          totalAmount: evaluation.pricing.totalAmount,
+          depositRequired: isQuoteFirst
+            ? 0
+            : effectiveBookingMode === BookingMode.ADVANCE
+            ? evaluation.pricing.advanceDepositRequired
+            : 0,
+        },
+        include: {
+          service: true,
+          category: true,
+          requiredSkill: true,
+          assignedWorker: {
+            include: {
+              user: { select: { id: true, fullName: true, phone: true } },
+            },
           },
         },
-      },
-    });
+      }),
+      customerUser && !customerUser.phone && resolvedContactPhone
+        ? tx.user.update({
+            where: { id: customerUser.id },
+            data: { phone: resolvedContactPhone },
+          })
+        : Promise.resolve(null),
+    ]);
 
-    await tx.bookingStatusHistory.create({
+    const historyPromise = tx.bookingStatusHistory.create({
       data: {
         bookingId: booking.id,
         fromStatus: null,
@@ -493,63 +497,69 @@ export async function createBooking(
         longitude: booking.longitude,
         isEmergency: true,
       };
-      await enqueueNotificationOutbox(
-        {
-          userId: targetAdminUserId,
-          bookingId: booking.id,
-          eventType: 'booking:emergency_request',
-          room: 'admin:ops',
-          priority: NotificationPriority.HIGH,
-          title: `🚨 EMERGENCY DISPATCH: ${input.emergencyScenario || booking.service.name}`,
-          message: `${booking.bookingCode} · ${booking.city} (${booking.address}) — Assign nearest specialist now!`,
-          actionUrl: '/admin/bookings',
-          payload: emergencyPayload,
-          dedupeKey: `emergency_admin:${booking.id}`,
-          persistInApp: adminsForEmergency.length > 0,
-        },
-        tx
-      );
-
-      // Also notify matching-city Managers via manager:ops + per-manager DB Notification
       const targetManagerUserId = managersForEmergency[0]?.id ?? targetAdminUserId;
-      await enqueueNotificationOutbox(
-        {
-          userId: targetManagerUserId,
-          bookingId: booking.id,
-          eventType: 'booking:emergency_request',
-          room: 'manager:ops',
-          priority: NotificationPriority.HIGH,
-          title: `🚨 EMERGENCY DISPATCH: ${input.emergencyScenario || booking.service.name}`,
-          message: `${booking.bookingCode} · ${booking.city} (${booking.address}) — Call & dispatch a related worker!`,
-          actionUrl: '/manager/emergency',
-          payload: emergencyPayload,
-          dedupeKey: `emergency_manager:${booking.id}`,
-          persistInApp: false,
-        },
-        tx
-      );
-
-      if (managersForEmergency.length > 0) {
-        await tx.notification.createMany({
-          data: managersForEmergency.map((m) => ({
-            userId: m.id,
-            type: 'EMERGENCY_DISPATCH_REQUEST',
-            title: `🚨 EMERGENCY: ${input.emergencyScenario || booking.service.name}`,
-            message: `${booking.bookingCode} · ${booking.city} (${booking.address}) — Call & send nearest worker!`,
-            actionUrl: `/manager/emergency?bookingId=${encodeURIComponent(booking.id)}`,
-            metadata: emergencyPayload as any,
-          })),
-        });
-      }
-      return { booking, matchingSessionId: null };
+      const [, adminOutbox, managerOutbox] = await Promise.all([
+        historyPromise,
+        enqueueNotificationOutbox(
+          {
+            userId: targetAdminUserId,
+            bookingId: booking.id,
+            eventType: 'booking:emergency_request',
+            room: 'admin:ops',
+            priority: NotificationPriority.HIGH,
+            title: `🚨 EMERGENCY DISPATCH: ${input.emergencyScenario || booking.service.name}`,
+            message: `${booking.bookingCode} · ${booking.city} (${booking.address}) — Assign nearest specialist now!`,
+            actionUrl: '/admin/bookings',
+            payload: emergencyPayload,
+            dedupeKey: `emergency_admin:${booking.id}`,
+            persistInApp: adminsForEmergency.length > 0,
+          },
+          tx
+        ),
+        enqueueNotificationOutbox(
+          {
+            userId: targetManagerUserId,
+            bookingId: booking.id,
+            eventType: 'booking:emergency_request',
+            room: 'manager:ops',
+            priority: NotificationPriority.HIGH,
+            title: `🚨 EMERGENCY DISPATCH: ${input.emergencyScenario || booking.service.name}`,
+            message: `${booking.bookingCode} · ${booking.city} (${booking.address}) — Call & dispatch a related worker!`,
+            actionUrl: '/manager/emergency',
+            payload: emergencyPayload,
+            dedupeKey: `emergency_manager:${booking.id}`,
+            persistInApp: false,
+          },
+          tx
+        ),
+        managersForEmergency.length > 0
+          ? tx.notification.createMany({
+              data: managersForEmergency.map((m) => ({
+                userId: m.id,
+                type: 'EMERGENCY_DISPATCH_REQUEST',
+                title: `🚨 EMERGENCY: ${input.emergencyScenario || booking.service.name}`,
+                message: `${booking.bookingCode} · ${booking.city} (${booking.address}) — Call & send nearest worker!`,
+                actionUrl: `/manager/emergency?bookingId=${encodeURIComponent(booking.id)}`,
+                metadata: emergencyPayload as any,
+              })),
+            })
+          : Promise.resolve(null),
+      ]);
+      return { booking, matchingSessionId: null, outboxEntries: [adminOutbox, managerOutbox] };
     }
 
     if (effectiveBookingMode === BookingMode.FAST) {
-      const session = await createFastMatchingSession(booking.id, tx, input.matchingOverrides);
-      return { booking, matchingSession: session, matchingSessionId: session.id };
+      const [, session] = await Promise.all([
+        historyPromise,
+        createFastMatchingSession(booking.id, tx, input.matchingOverrides),
+      ]);
+      return { booking, matchingSession: session, matchingSessionId: session.id, outboxEntries: [] };
     }
 
     // ADVANCE / QUOTE_FIRST mode: send request to chosen eligible worker
+    const outboxEntries: Awaited<ReturnType<typeof enqueueNotificationOutbox>>[] = [];
+    const postBookingTasks: Promise<unknown>[] = [historyPromise];
+
     if (advanceTargetWorker) {
       const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
       const commissionPct = evaluation.pricing.commissionPctDemo;
@@ -558,67 +568,80 @@ export async function createBooking(
         Math.round((booking.baseAmount + booking.requirementsDelta) * (1 - commissionPct / 100))
       );
 
-      const req = await tx.workerBookingRequest.create({
-        data: {
-          bookingId: booking.id,
-          workerProfileId: advanceTargetWorker.workerProfileId,
-          bookingMode: BookingMode.ADVANCE,
-          stageNumber: 1,
-          radiusKm: 0,
-          distanceKm: advanceTargetWorker.distanceKm,
-          estimatedEarning: estEarning,
-          status: WorkerRequestStatus.PENDING,
-          expiresAt,
-        },
-      });
+      postBookingTasks.push(
+        (async () => {
+          const req = await tx.workerBookingRequest.create({
+            data: {
+              bookingId: booking.id,
+              workerProfileId: advanceTargetWorker.workerProfileId,
+              bookingMode: BookingMode.ADVANCE,
+              stageNumber: 1,
+              radiusKm: 0,
+              distanceKm: advanceTargetWorker.distanceKm,
+              estimatedEarning: estEarning,
+              status: WorkerRequestStatus.PENDING,
+              expiresAt,
+            },
+          });
 
-      await enqueueNotificationOutbox(
-        {
-          userId: advanceTargetWorker.userId,
-          bookingId: booking.id,
-          eventType: 'booking:advance_request',
-          room: `worker:${advanceTargetWorker.workerProfileId}`,
-          priority: NotificationPriority.HIGH,
-          title: isQuoteFirst
-            ? `New Quote Request: ${booking.service.name}`
-            : `New Scheduled ADVANCE Request: ${booking.service.name}`,
-          message: isQuoteFirst
-            ? `${booking.city} · Call customer (${resolvedContactPhone}) & send itemized quotation + advance %`
-            : `${booking.city} · ${scheduledStart?.toLocaleString('en-IN')} · Est. ₹${estEarning}`,
-          category: booking.category.name,
-          actionUrl:
-            evaluation.service.categorySlug === 'food-kitchen'
-              ? '/worker/food-kitchen'
-              : evaluation.service.categorySlug === 'travel-commute'
-              ? '/worker/travel-commute'
-              : evaluation.service.categorySlug === 'events-hub'
-              ? '/worker/events'
-              : '/worker/schedule',
-          expiresAt,
-          payload: {
-            requestId: req.id,
-            bookingId: booking.id,
-            bookingCode: booking.bookingCode,
-            bookingMode: BookingMode.ADVANCE,
-            isQuoteFirst,
-            categorySlug: evaluation.service.categorySlug,
-            serviceName: booking.service.name,
-            scheduledStartAt: scheduledStart?.toISOString(),
-            scheduledEndAt: scheduledEnd?.toISOString(),
-            estimatedEarning: estEarning,
-          },
-          dedupeKey: `advance_req:${booking.id}:${advanceTargetWorker.workerProfileId}`,
-        },
-        tx
+          const outboxRow = await enqueueNotificationOutbox(
+            {
+              userId: advanceTargetWorker.userId,
+              bookingId: booking.id,
+              eventType: 'booking:advance_request',
+              room: `worker:${advanceTargetWorker.workerProfileId}`,
+              priority: NotificationPriority.HIGH,
+              title: isQuoteFirst
+                ? `New Quote Request: ${booking.service.name}`
+                : `New Scheduled ADVANCE Request: ${booking.service.name}`,
+              message: isQuoteFirst
+                ? `${booking.city} · Call customer (${resolvedContactPhone}) & send itemized quotation + advance %`
+                : `${booking.city} · ${scheduledStart?.toLocaleString('en-IN')} · Est. ₹${estEarning}`,
+              category: booking.category.name,
+              actionUrl:
+                evaluation.service.categorySlug === 'food-kitchen'
+                  ? '/worker/food-kitchen'
+                  : evaluation.service.categorySlug === 'travel-commute'
+                  ? '/worker/travel-commute'
+                  : evaluation.service.categorySlug === 'events-hub'
+                  ? '/worker/events'
+                  : '/worker/schedule',
+              expiresAt,
+              payload: {
+                requestId: req.id,
+                bookingId: booking.id,
+                bookingCode: booking.bookingCode,
+                bookingMode: BookingMode.ADVANCE,
+                isQuoteFirst,
+                categorySlug: evaluation.service.categorySlug,
+                serviceName: booking.service.name,
+                scheduledStartAt: scheduledStart?.toISOString(),
+                scheduledEndAt: scheduledEnd?.toISOString(),
+                estimatedEarning: estEarning,
+              },
+              dedupeKey: `advance_req:${booking.id}:${advanceTargetWorker.workerProfileId}`,
+            },
+            tx
+          );
+          outboxEntries.push(outboxRow);
+        })()
       );
     }
 
     if (isQuoteFirst) {
       // Also notify manager:ops & admin:ops so Admin/Manager sees every Food/Travel/Event request immediately
-      await emitQuoteFirstStaffAlert(tx, booking, evaluation.service.name, advanceTargetWorker ? 'QUOTE_REQUESTED' : 'UNASSIGNED_QUOTE_REQUEST');
+      postBookingTasks.push(
+        emitQuoteFirstStaffAlert(
+          tx,
+          booking,
+          evaluation.service.name,
+          advanceTargetWorker ? 'QUOTE_REQUESTED' : 'UNASSIGNED_QUOTE_REQUEST'
+        )
+      );
     }
 
-    return { booking, matchingSessionId: null };
+    await Promise.all(postBookingTasks);
+    return { booking, matchingSessionId: null, outboxEntries };
   });
 
   invalidateCustomerSubscriptionCache(customerId);
@@ -632,6 +655,8 @@ export async function createBooking(
           console.warn('[BookingCreate] Async stage 1 dispatch error (scheduler will retry):', err instanceof Error ? err.message : err);
         });
       });
+    } else if (created.outboxEntries.length > 0) {
+      void deliverOutboxEntriesNow(created.outboxEntries).catch(() => scheduleOutboxFlush());
     } else {
       scheduleOutboxFlush();
     }
@@ -648,6 +673,8 @@ export async function createBooking(
 
   if (created.matchingSessionId) {
     await dispatchMatchingStage(created.matchingSessionId);
+  } else if (created.outboxEntries.length > 0) {
+    void deliverOutboxEntriesNow(created.outboxEntries).catch(() => scheduleOutboxFlush());
   } else {
     scheduleOutboxFlush();
   }
@@ -795,171 +822,193 @@ export async function acceptFastBookingRequest(workerUserId: string, bookingId: 
     }
     void matchingCfg;
 
-    // 4. Atomic assignment + occupancy lock
-    await tx.workerProfile.update({
-      where: { id: worker.id },
-      data: {
-        isOccupied: true,
-        activeFastBookingId: booking.id,
-      },
-    });
-
+    // 4. Atomic assignment + occupancy lock (parallelized independent writes)
     const distanceKm = check.distanceKm ?? workerRequest.distanceKm ?? null;
-    const updatedBooking = await tx.booking.update({
-      where: { id: booking.id },
-      data: {
-        assignedWorkerId: worker.id,
-        status: BookingStatus.ACCEPTED,
-        assignedAt: now,
-        acceptedAt: now,
-        workerContactUnlocked: true,
-        customerContactUnlocked: true,
-        estimatedDistanceKm: distanceKm,
-        estimatedArrivalNote: buildArrivalDistanceNote(distanceKm),
-      },
-      include: {
-        service: true,
-        category: true,
-        requiredSkill: true,
-        customer: { select: { id: true, fullName: true, phone: true } },
-        assignedWorker: {
-          include: { user: { select: { id: true, fullName: true, phone: true } } },
-        },
-      },
-    });
+    const arrivalNote = buildArrivalDistanceNote(distanceKm);
+    const outboxEntries: Awaited<ReturnType<typeof enqueueNotificationOutbox>>[] = [];
 
-    if (booking.matchingSession) {
-      await tx.matchingSession.update({
-        where: { id: booking.matchingSession.id },
+    const [, updatedBooking, losingRequests] = await Promise.all([
+      tx.workerProfile.update({
+        where: { id: worker.id },
         data: {
-          status: MatchingSessionStatus.MATCHED,
-          endedAt: now,
-          endReason: `Accepted by worker ${worker.workerCode}`,
+          isOccupied: true,
+          activeFastBookingId: booking.id,
         },
-      });
-    }
-
-    await tx.workerBookingRequest.update({
-      where: { id: workerRequest.id },
-      data: {
-        status: WorkerRequestStatus.ACCEPTED,
-        respondedAt: now,
-      },
-    });
-
-    await tx.bookingStatusHistory.createMany({
-      data: [
-        {
+      }),
+      tx.booking.update({
+        where: { id: booking.id },
+        data: {
+          assignedWorkerId: worker.id,
+          status: BookingStatus.ACCEPTED,
+          assignedAt: now,
+          acceptedAt: now,
+          workerContactUnlocked: true,
+          customerContactUnlocked: true,
+          estimatedDistanceKm: distanceKm,
+          estimatedArrivalNote: arrivalNote,
+        },
+        include: {
+          service: true,
+          category: true,
+          requiredSkill: true,
+          customer: { select: { id: true, fullName: true, phone: true } },
+          assignedWorker: {
+            include: { user: { select: { id: true, fullName: true, phone: true } } },
+          },
+        },
+      }),
+      tx.workerBookingRequest.findMany({
+        where: {
           bookingId: booking.id,
-          fromStatus: BookingStatus.SEARCHING,
-          toStatus: BookingStatus.ASSIGNED,
-          actorId: workerUserId,
-          actorRole: 'WORKER',
-          note: `Assigned to ${worker.user.fullName} (${worker.workerCode})`,
+          id: { not: workerRequest.id },
+          status: WorkerRequestStatus.PENDING,
         },
-        {
-          bookingId: booking.id,
-          fromStatus: BookingStatus.ASSIGNED,
-          toStatus: BookingStatus.ACCEPTED,
-          actorId: workerUserId,
-          actorRole: 'WORKER',
-          note: 'Worker accepted FAST request atomically',
+        include: { workerProfile: true },
+      }),
+      booking.matchingSession
+        ? tx.matchingSession.update({
+            where: { id: booking.matchingSession.id },
+            data: {
+              status: MatchingSessionStatus.MATCHED,
+              endedAt: now,
+              endReason: `Accepted by worker ${worker.workerCode}`,
+            },
+          })
+        : Promise.resolve(null),
+      tx.workerBookingRequest.update({
+        where: { id: workerRequest.id },
+        data: {
+          status: WorkerRequestStatus.ACCEPTED,
+          respondedAt: now,
         },
-      ],
-    });
+      }),
+      tx.bookingStatusHistory.createMany({
+        data: [
+          {
+            bookingId: booking.id,
+            fromStatus: BookingStatus.SEARCHING,
+            toStatus: BookingStatus.ASSIGNED,
+            actorId: workerUserId,
+            actorRole: 'WORKER',
+            note: `Assigned to ${worker.user.fullName} (${worker.workerCode})`,
+          },
+          {
+            bookingId: booking.id,
+            fromStatus: BookingStatus.ASSIGNED,
+            toStatus: BookingStatus.ACCEPTED,
+            actorId: workerUserId,
+            actorRole: 'WORKER',
+            note: 'Worker accepted FAST request atomically',
+          },
+        ],
+      }),
+    ]);
 
-    // Supersede all other PENDING requests & notify losing workers immediately
-    const losingRequests = await tx.workerBookingRequest.findMany({
-      where: {
-        bookingId: booking.id,
-        id: { not: workerRequest.id },
-        status: WorkerRequestStatus.PENDING,
-      },
-      include: { workerProfile: true },
-    });
+    const postTasks: Promise<unknown>[] = [
+      enqueueNotificationOutbox(
+        {
+          userId: booking.customerId,
+          bookingId: booking.id,
+          eventType: 'booking:status_updated',
+          room: `user:${booking.customerId}`,
+          priority: NotificationPriority.HIGH,
+          title: 'Professional Assigned!',
+          message: `${worker.user.fullName} accepted your ${booking.service.name} request (${booking.bookingCode}).`,
+          actionUrl: '/customer/bookings',
+          payload: {
+            bookingId: booking.id,
+            bookingCode: booking.bookingCode,
+            status: BookingStatus.ACCEPTED,
+            acceptedAt: now.toISOString(),
+            workerContactUnlocked: true,
+            worker: {
+              id: worker.id,
+              name: worker.user.fullName,
+              phone: worker.user.phone,
+              workerCode: worker.workerCode,
+              ratingAvg: worker.ratingAvg,
+              completedBookingsCount: worker.completedBookingsCount,
+              user: {
+                id: worker.user.id,
+                fullName: worker.user.fullName,
+                phone: worker.user.phone,
+              },
+            },
+            estimatedDistanceKm: distanceKm,
+            estimatedArrivalNote: updatedBooking.estimatedArrivalNote,
+          },
+          dedupeKey: `fast_assigned_cust:${booking.id}`,
+        },
+        tx
+      ).then((entry) => outboxEntries.push(entry)),
+    ];
 
     if (losingRequests.length > 0) {
-      await tx.workerBookingRequest.updateMany({
-        where: { id: { in: losingRequests.map((r) => r.id) } },
-        data: {
-          status: WorkerRequestStatus.SUPERSEDED,
-          respondedAt: now,
-          responseNote: 'Already assigned to another worker',
-        },
-      });
+      postTasks.push(
+        tx.workerBookingRequest.updateMany({
+          where: { id: { in: losingRequests.map((r) => r.id) } },
+          data: {
+            status: WorkerRequestStatus.SUPERSEDED,
+            respondedAt: now,
+            responseNote: 'Already assigned to another worker',
+          },
+        })
+      );
 
       for (const losing of losingRequests) {
-        await enqueueNotificationOutbox(
-          {
-            userId: losing.workerProfile.userId,
-            bookingId: booking.id,
-            eventType: 'booking:request_removed',
-            room: `worker:${losing.workerProfileId}`,
-            priority: NotificationPriority.NORMAL,
-            title: 'Request No Longer Available',
-            message: `${booking.service.name} (${booking.bookingCode}) was already assigned to another worker.`,
-            payload: {
-              requestId: losing.id,
+        postTasks.push(
+          enqueueNotificationOutbox(
+            {
+              userId: losing.workerProfile.userId,
               bookingId: booking.id,
-              reason: 'ALREADY_ASSIGNED',
+              eventType: 'booking:request_removed',
+              room: `worker:${losing.workerProfileId}`,
+              priority: NotificationPriority.NORMAL,
+              title: 'Request No Longer Available',
+              message: `${booking.service.name} (${booking.bookingCode}) was already assigned to another worker.`,
+              payload: {
+                requestId: losing.id,
+                bookingId: booking.id,
+                reason: 'ALREADY_ASSIGNED',
+              },
+              dedupeKey: `fast_superseded:${losing.id}`,
+              persistInApp: false,
             },
-            dedupeKey: `fast_superseded:${losing.id}`,
-            persistInApp: false,
-          },
-          tx
+            tx
+          ).then((entry) => outboxEntries.push(entry))
         );
       }
     }
 
-    // Notify Customer
-    await enqueueNotificationOutbox(
-      {
-        userId: booking.customerId,
-        bookingId: booking.id,
-        eventType: 'booking:status_updated',
-        room: `user:${booking.customerId}`,
-        priority: NotificationPriority.HIGH,
-        title: 'Professional Assigned!',
-        message: `${worker.user.fullName} accepted your ${booking.service.name} request (${booking.bookingCode}).`,
-        actionUrl: '/customer/bookings',
-        payload: {
-          bookingId: booking.id,
-          bookingCode: booking.bookingCode,
-          status: BookingStatus.ACCEPTED,
-          worker: {
-            id: worker.id,
-            name: worker.user.fullName,
-            phone: worker.user.phone,
-            workerCode: worker.workerCode,
-            ratingAvg: worker.ratingAvg,
-          },
-          estimatedDistanceKm: distanceKm,
-          estimatedArrivalNote: updatedBooking.estimatedArrivalNote,
-        },
-        dedupeKey: `fast_assigned_cust:${booking.id}`,
-      },
-      tx
-    );
-
-    return updatedBooking;
+    await Promise.all(postTasks);
+    return { updatedBooking, outboxEntries };
   });
 
-  scheduleOutboxFlush();
-  if (
-    result.assignedWorker &&
-    result.assignedWorker.latitude != null &&
-    result.assignedWorker.longitude != null &&
-    result.assignedWorker.locationPermissionState !== 'denied' &&
-    result.assignedWorker.locationPermissionState !== 'unavailable'
-  ) {
-    void broadcastWorkerLocationToActiveBookings(result.assignedWorker.id, {
-      status: 'LIVE',
-      latitude: result.assignedWorker.latitude,
-      longitude: result.assignedWorker.longitude,
-      accuracyMeters: result.assignedWorker.locationAccuracyM ?? null,
-    }).catch(() => {});
+  if (result.outboxEntries.length > 0) {
+    void deliverOutboxEntriesNow(result.outboxEntries).catch(() => scheduleOutboxFlush());
+  } else {
+    scheduleOutboxFlush();
   }
-  return result;
+  const acceptedBooking = result.updatedBooking;
+  if (
+    acceptedBooking.assignedWorker &&
+    acceptedBooking.assignedWorker.latitude != null &&
+    acceptedBooking.assignedWorker.longitude != null &&
+    acceptedBooking.assignedWorker.locationPermissionState !== 'denied' &&
+    acceptedBooking.assignedWorker.locationPermissionState !== 'unavailable'
+  ) {
+    emitToRoom(`user:${acceptedBooking.customerId}`, 'booking:worker_location', {
+      bookingId: acceptedBooking.id,
+      status: 'LIVE',
+      latitude: acceptedBooking.assignedWorker.latitude,
+      longitude: acceptedBooking.assignedWorker.longitude,
+      accuracyM: acceptedBooking.assignedWorker.locationAccuracyM ?? null,
+      distanceKm: acceptedBooking.estimatedDistanceKm ?? null,
+      arrivalNote: acceptedBooking.estimatedArrivalNote || 'Worker assigned nearby',
+      updatedAt: new Date().toISOString(),
+    });
+  }
+  return acceptedBooking;
 }
 
 export async function ignoreFastBookingRequest(workerUserId: string, bookingId: string) {
@@ -2016,12 +2065,16 @@ export async function adminDispatchEmergencyWorker(params: {
     updated.assignedWorker.locationPermissionState !== 'denied' &&
     updated.assignedWorker.locationPermissionState !== 'unavailable'
   ) {
-    void broadcastWorkerLocationToActiveBookings(updated.assignedWorker.id, {
+    const locPayload = {
+      bookingId: updated.id,
       status: 'LIVE',
       latitude: updated.assignedWorker.latitude,
       longitude: updated.assignedWorker.longitude,
-      accuracyMeters: updated.assignedWorker.locationAccuracyM ?? null,
-    }).catch(() => {});
+      accuracyM: updated.assignedWorker.locationAccuracyM ?? null,
+      updatedAt: new Date().toISOString(),
+    };
+    emitToRoom(`booking:${updated.id}`, 'booking:worker_location', locPayload);
+    emitToRoom(`user:${updated.customerId}`, 'booking:worker_location', locPayload);
   }
 
   return updated;

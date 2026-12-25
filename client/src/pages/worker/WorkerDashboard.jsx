@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { Link } from 'react-router-dom';
+import { useTranslation } from 'react-i18next';
 import {
   HiOutlineCalendarDays,
   HiOutlineCheckCircle,
@@ -51,6 +52,7 @@ const STATUS_BADGE = {
 };
 
 const WorkerDashboard = () => {
+  const { t } = useTranslation();
   const { token, user, workerTier, refreshProfile } = useWorkerAuth();
   const [dashboard, setDashboard] = useState(null);
   const [catalog, setCatalog] = useState([]);
@@ -71,23 +73,25 @@ const WorkerDashboard = () => {
   const [showIdCardModal, setShowIdCardModal] = useState(false);
   const [photoBusy, setPhotoBusy] = useState(false);
 
-  const loadData = async () => {
+  const loadData = async (options = {}) => {
     if (!token) return;
-    setLoading(true);
+    if (!dashboard) setLoading(true);
     setError('');
     try {
-      const dash = await fetchWorkerDashboard(token);
+      const dash = await fetchWorkerDashboard(token, options);
       setDashboard(dash);
       if (dash?.idCard) {
         setIdCard(dash.idCard);
       } else {
-        fetchWorkerIdCard(token).then((c) => setIdCard(c)).catch(() => {});
+        fetchWorkerIdCard(token, options).then((c) => setIdCard(c)).catch(() => {});
       }
       fetchServiceCatalog().then((cats) => setCatalog(cats)).catch(() => {});
-      refreshProfile().catch(() => {});
+      if (!user?.workerAccess || options.force) {
+        refreshProfile().catch(() => {});
+      }
     } catch (err) {
       setError(err.message || 'Could not load worker dashboard');
-      fetchWorkerIdCard(token).then((c) => setIdCard(c)).catch(() => {});
+      fetchWorkerIdCard(token, options).then((c) => setIdCard(c)).catch(() => {});
     } finally {
       setLoading(false);
     }
@@ -125,7 +129,7 @@ const WorkerDashboard = () => {
     try {
       await confirmAssessmentAppointment(token, appointmentId);
       setActionMsg('Assessment appointment confirmed.');
-      await loadData();
+      await loadData({ force: true });
     } catch (err) {
       setError(err.message || 'Failed to confirm appointment');
     }
@@ -144,7 +148,7 @@ const WorkerDashboard = () => {
       await respondToInfoRequest(token, applicationId, text);
       setActionMsg('Your response has been submitted to Admin.');
       setInfoResponses((p) => ({ ...p, [applicationId]: '' }));
-      await loadData();
+      await loadData({ force: true });
     } catch (err) {
       setError(err.message || 'Failed to submit response');
     } finally {
@@ -168,7 +172,7 @@ const WorkerDashboard = () => {
       setSelectedSkillIds([]);
       setExperienceNotes('');
       setActionMsg('New skill application(s) submitted!');
-      await loadData();
+      await loadData({ force: true });
     } catch (err) {
       setModalError(err.message || 'Failed to submit skill application');
     } finally {
@@ -179,7 +183,7 @@ const WorkerDashboard = () => {
   const handleMarkAllRead = async () => {
     try {
       await markAllWorkerNotificationsRead(token);
-      await loadData();
+      await loadData({ force: true });
     } catch {
       // ignore
     }
@@ -211,9 +215,9 @@ const WorkerDashboard = () => {
     <div className="page-content">
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: '16px', flexWrap: 'wrap' }}>
         <div>
-          <h1 className="page-title">Welcome, {profile?.fullName || user?.fullName}</h1>
+          <h1 className="page-title">{t('common.welcome', 'Welcome')}, {profile?.fullName || user?.fullName}</h1>
           <p className="page-subtitle">
-            Worker ID: <strong>{profile?.workerCode}</strong> · City: <strong>{profile?.city}</strong>
+            Worker ID: <strong>{profile?.workerCode}</strong> · {t('bookingFlow.city', 'City')}: <strong>{profile?.city}</strong>
           </p>
         </div>
         <div style={{ display: 'flex', gap: '10px', alignItems: 'center', flexWrap: 'wrap' }}>

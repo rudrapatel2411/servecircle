@@ -533,7 +533,8 @@ const HealthWellnessHub = () => {
  <p><strong>Test Package:</strong> {labPackage === 'full-body' ? 'Comprehensive Full Body Checkup' : labPackage === 'diabetic' ? 'Advanced Diabetic Profile' : 'Cardiac Health Screening'}</p>
  <p><strong>Collection Mode:</strong> Home Sample Collection</p>
  
- <table style={{ width: '100%', borderCollapse: 'collapse', marginTop: '20px' }}>
+ <div className="sc-table-scroll" style={{ marginTop: '20px' }}>
+ <table style={{ width: '100%', borderCollapse: 'collapse' }}>
  <thead>
  <tr style={{ background: 'var(--glass-edge)', textAlign: 'left' }}>
  <th style={{ padding: '8px', border: '1px solid var(--glass-edge)' }}>Test Parameter</th>
@@ -564,6 +565,7 @@ const HealthWellnessHub = () => {
  </tr>
  </tbody>
  </table>
+ </div>
  
  <p style={{ marginTop: '20px', fontSize: '0.8rem', color: 'var(--ink-2)' }}>
  * Please consult with your physician for clinical correlation and diagnosis. This report is electronically generated and requires no physical signature.

@@ -18,6 +18,7 @@ import { AppError, asyncHandler } from '../lib/errors.js';
 import { env } from '../config/env.js';
 import { requireAuth, requireRole, requireWorkerCapability } from '../middleware/auth.js';
 import { computeWorkerAccess } from '../services/permissionService.js';
+import { screenPendingWorkerApplications } from '../services/workerAutoSchedulerService.js';
 import { createNotification } from '../services/notificationService.js';
 import { maskCustomerArea } from '../services/geoService.js';
 import { encryptWorkerIdQr } from '../lib/idCardCrypto.js';
@@ -603,6 +604,11 @@ workerRouter.post(
         nextAction: nextActionForStatus(a.status),
       })),
     });
+
+    const createdIds = createdApps.map((a) => a.id);
+    setImmediate(() => {
+      void screenPendingWorkerApplications({ applicationIds: createdIds }).catch(() => {});
+    });
   })
 );
 
@@ -1057,13 +1063,21 @@ workerRouter.post(
   requireWorkerCapability('canAccessIndependentJobs'),
   asyncHandler(async (req, res) => {
     const loc = stageLocationSchema.parse(req.body || {});
-    const booking = await transitionWorkerArrivalStage({
-      workerUserId: req.auth!.userId,
-      bookingId: String(req.params.id),
-      stage: 'EN_ROUTE',
-      ...loc,
+    const [booking, commercialCfg] = await Promise.all([
+      transitionWorkerArrivalStage({
+        workerUserId: req.auth!.userId,
+        bookingId: String(req.params.id),
+        stage: 'EN_ROUTE',
+        ...loc,
+      }),
+      getCommercialConfig(),
+    ]);
+    res.json({
+      booking: {
+        ...booking,
+        stageDeadline: computeStageDeadline(booking, commercialCfg),
+      },
     });
-    res.json({ booking });
   })
 );
 
@@ -1072,13 +1086,40 @@ workerRouter.post(
   requireWorkerCapability('canAccessIndependentJobs'),
   asyncHandler(async (req, res) => {
     const loc = stageLocationSchema.parse(req.body || {});
-    const booking = await transitionWorkerArrivalStage({
-      workerUserId: req.auth!.userId,
-      bookingId: String(req.params.id),
-      stage: 'ARRIVED',
-      ...loc,
+    const [booking, commercialCfg] = await Promise.all([
+      transitionWorkerArrivalStage({
+        workerUserId: req.auth!.userId,
+        bookingId: String(req.params.id),
+        stage: 'ARRIVED',
+        ...loc,
+      }),
+      getCommercialConfig(),
+    ]);
+    const customer = await prisma.user.findUnique({
+      where: { id: booking.customerId },
+      select: { id: true, fullName: true, phone: true },
     });
-    res.json({ booking });
+    res.json({
+      booking: {
+        ...booking,
+        stageDeadline: computeStageDeadline(booking, commercialCfg),
+        ...(customer
+          ? {
+              customer: {
+                id: customer.id,
+                fullName:
+                  (typeof (booking.addressComponents as any)?.contactName === 'string' &&
+                    (booking.addressComponents as any).contactName.trim()) ||
+                  customer.fullName,
+                phone:
+                  (typeof (booking.addressComponents as any)?.contactPhone === 'string' &&
+                    (booking.addressComponents as any).contactPhone.trim()) ||
+                  customer.phone,
+              },
+            }
+          : {}),
+      },
+    });
   })
 );
 
@@ -1092,13 +1133,21 @@ workerRouter.post(
       autoStart: z.boolean().optional(),
     });
     const { otp, autoStart } = schema.parse(req.body);
-    const booking = await verifyBookingOtp({
-      workerUserId: req.auth!.userId,
-      bookingId: String(req.params.id),
-      otp,
-      autoStart,
+    const [booking, commercialCfg] = await Promise.all([
+      verifyBookingOtp({
+        workerUserId: req.auth!.userId,
+        bookingId: String(req.params.id),
+        otp,
+        autoStart,
+      }),
+      getCommercialConfig(),
+    ]);
+    res.json({
+      booking: {
+        ...booking,
+        stageDeadline: computeStageDeadline(booking, commercialCfg),
+      },
     });
-    res.json({ booking });
   })
 );
 
@@ -1108,12 +1157,20 @@ workerRouter.post(
   asyncHandler(async (req, res) => {
     const schema = z.object({ workflowState: z.record(z.string(), z.unknown()).optional() });
     const data = schema.parse(req.body || {});
-    const booking = await startBookingExecution({
-      workerUserId: req.auth!.userId,
-      bookingId: String(req.params.id),
-      workflowState: data.workflowState,
+    const [booking, commercialCfg] = await Promise.all([
+      startBookingExecution({
+        workerUserId: req.auth!.userId,
+        bookingId: String(req.params.id),
+        workflowState: data.workflowState,
+      }),
+      getCommercialConfig(),
+    ]);
+    res.json({
+      booking: {
+        ...booking,
+        stageDeadline: computeStageDeadline(booking, commercialCfg),
+      },
     });
-    res.json({ booking });
   })
 );
 

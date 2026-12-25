@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useTranslation } from 'react-i18next';
 import {
   HiOutlineUserPlus,
   HiOutlineMapPin,
@@ -27,6 +28,7 @@ const CITY_OPTIONS = [
 ];
 
 export default function AdminManagers() {
+  const { t } = useTranslation();
   const [managers, setManagers] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -137,7 +139,7 @@ export default function AdminManagers() {
     <div className="admin-page">
       <div className="dash-welcome" style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
         <div>
-          <h2>City Managers</h2>
+          <h2>{t('adminExtra.managersTitle', 'City Managers')}</h2>
           <p>Create city-scoped managers who handle worker skill tests, assessments, and rookie training.</p>
         </div>
         <button className="btn btn-outline btn-sm" onClick={loadManagers} disabled={loading}>

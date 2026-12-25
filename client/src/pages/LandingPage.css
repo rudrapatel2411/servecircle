@@ -510,6 +510,7 @@
   }
   .lp-actions {
     gap: 10px;
+    flex-wrap: wrap;
   }
   .lp-btn-primary,
   .lp-btn-ghost {
@@ -521,7 +522,7 @@
   .lp-diagram-card {
     padding: 14px;
     border-radius: 22px;
-    min-height: 315px;
+    min-height: 334px;
   }
   .lp-flow-svg {
     top: 12px;
@@ -554,7 +555,7 @@
   .lp-node-workers { top: 18px; right: 12px; max-width: 45%; }
   .lp-node-societies { top: 178px; }
   .lp-diagram-caption {
-    margin-top: 222px;
+    margin-top: 238px;
     padding: 12px 14px;
     border-radius: 16px;
     gap: 10px;
