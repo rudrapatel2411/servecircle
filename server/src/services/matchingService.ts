@@ -568,9 +568,13 @@ export function startMatchingScheduler(intervalMs = 8000) {
       const isTransient =
         code === 'P1001' ||
         code === 'P1002' ||
+        code === 'P1017' ||
         code === 'P2024' ||
         code === 'P2028' ||
         msg.includes('EMAXCONNSESSION') ||
+        msg.includes('10054') ||
+        msg.includes('ConnectionReset') ||
+        msg.includes('Server has closed the connection') ||
         msg.includes("Can't reach database server");
       if (isTransient) {
         const now = Date.now();

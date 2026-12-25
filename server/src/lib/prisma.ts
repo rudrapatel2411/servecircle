@@ -18,13 +18,19 @@ function buildPoolSafeDatabaseUrl(): string | undefined {
         parsed.searchParams.set('pgbouncer', 'true');
       }
       if (!parsed.searchParams.has('connection_limit')) {
-        parsed.searchParams.set('connection_limit', '10');
+        parsed.searchParams.set('connection_limit', '5');
       }
       if (!parsed.searchParams.has('pool_timeout')) {
         parsed.searchParams.set('pool_timeout', '30');
       }
       if (!parsed.searchParams.has('connect_timeout')) {
         parsed.searchParams.set('connect_timeout', '20');
+      }
+      if (!parsed.searchParams.has('socket_timeout')) {
+        parsed.searchParams.set('socket_timeout', '30');
+      }
+      if (!parsed.searchParams.has('sslmode')) {
+        parsed.searchParams.set('sslmode', 'require');
       }
       return parsed.toString();
     }

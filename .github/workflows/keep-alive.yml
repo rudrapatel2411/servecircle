@@ -1,30 +1,27 @@
-name: Keep Alive (Supabase & API)
+name: Keep Alive (Render & Supabase)
 
 on:
   schedule:
-    # Runs every 2 days at 06:00 UTC to keep Supabase Free from pausing after 7 days of inactivity
-    - cron: '0 6 */2 * *'
+    # Runs every 10 minutes to keep Render Free (15-min sleep) and Supabase Free (7-day pause) awake
+    - cron: '*/10 * * * *'
   workflow_dispatch:
 
 jobs:
   ping:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 3
     steps:
-      - name: Ping backend database health endpoint
+      - name: Ping Render backend & Supabase DB health endpoint
         env:
           KEEP_ALIVE_URL: ${{ secrets.KEEP_ALIVE_URL }}
         run: |
-          if [ -z "$KEEP_ALIVE_URL" ]; then
-            echo "::notice::KEEP_ALIVE_URL secret is not set yet. Add it in Repo Settings > Secrets and variables > Actions (e.g. https://<your-api>.onrender.com/api/health/db)."
-            exit 0
-          fi
-          echo "Pinging $KEEP_ALIVE_URL ..."
+          TARGET_URL="${KEEP_ALIVE_URL:-https://servecircle.onrender.com/api/health/db}"
+          echo "Pinging $TARGET_URL ..."
           curl --fail --silent --show-error --location \
             --max-time 60 \
-            --retry 5 \
-            --retry-delay 15 \
+            --retry 3 \
+            --retry-delay 10 \
             --retry-connrefused \
-            "$KEEP_ALIVE_URL"
+            "$TARGET_URL"
           echo ""
           echo "Keep-alive ping succeeded."

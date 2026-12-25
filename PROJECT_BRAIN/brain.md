@@ -1460,3 +1460,8 @@
 - Saved uploaded ServeCircle logo to `client/public/servecircle-logo.jpg`.
 - Replaced all old `SC` badges, SVG marks, and favicon across `client/index.html` (favicon + pre-hydration loader), `ServeCircleLogo.jsx` (`Navbar.jsx`, `LandingPage.jsx`, `ServeCircleHeroVisual.jsx`), `DashboardNavbar.jsx`, `Sidebar.jsx`, `LoadingScreen.jsx`, `LoginPage.jsx`, `RegisterPage.jsx`, `WorkerRegister.jsx`, and `WorkerIDCardModal.jsx` (printable ID card).
 - **Verification**: `npm --prefix client run build` (`vite build`, `1002` modules) exited `0` in `9.23s`.
+
+## Keep-Alive & PostgreSQL Connection Reset Hardening
+- Updated `.github/workflows/keep-alive.yml` schedule from `0 6 */2 * *` (every 2 days) to `*/10 * * * *` (every 10 minutes) with fallback to `https://servecircle.onrender.com/api/health/db` so both Render Free (15-min idle sleep) and Supabase Free stay awake.
+- Hardened `server/src/lib/prisma.ts` (`connection_limit=5`, `socket_timeout=30`, `sslmode=require`) and `server/src/services/matchingService.ts` (treating `P1017` / `10054` / `ConnectionReset` as transient).
+- **Verification**: `npm --prefix server run build` (`tsc`) exited `0`.
