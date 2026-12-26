@@ -34,6 +34,7 @@ import {
 import { playAlertSound, subscribeRealtimeEvent, triggerAlertVibration } from '../../utils/realtimeClient';
 import LocationMapPicker from '../../components/LocationMapPicker';
 import AdminDispatchRadarMap from '../../components/AdminDispatchRadarMap';
+import { FareBreakdownCard, QuotationSummaryList } from '../../components/QuotationSummaryList';
 import Pagination from '../../components/Pagination';
 import { SkeletonList, SkeletonTable, StatusPill } from '../../components/ui';
 import '../Dashboard.css';
@@ -47,11 +48,13 @@ const AdminBookings = ({ mode = 'admin' }) => {
   const { t } = useTranslation();
   const [searchParams] = useSearchParams();
   const focusBookingId = searchParams.get('bookingId');
+  const urlStatusParam = searchParams.get('status');
   const [activeSection, setActiveSection] = useState('bookings'); // bookings | catalog | configs | payments
   const [toast, setToast] = useState('');
 
   // Tab 1: Bookings & Matching Diagnostics
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState(urlStatusParam || 'ALL');
+  const [cityFilter, setCityFilter] = useState('ALL');
   const [modeFilter, setModeFilter] = useState('ALL');
   const [emergencyOnly, setEmergencyOnly] = useState(false);
   const [showAllWorkersInDetail, setShowAllWorkersInDetail] = useState(false);
@@ -93,6 +96,7 @@ const AdminBookings = ({ mode = 'admin' }) => {
       status: statusFilter,
       bookingMode: modeFilter,
       isEmergency: emergencyOnly,
+      ...(isManagerMode && cityFilter === 'ALL' ? { city: 'ALL' } : {}),
       search: search.trim() || undefined,
     })
       .then((list) => {
@@ -107,8 +111,15 @@ const AdminBookings = ({ mode = 'admin' }) => {
   };
 
   useEffect(() => {
+    if (urlStatusParam && urlStatusParam !== statusFilter) {
+      setStatusFilter(urlStatusParam);
+      setCurrentPage(1);
+    }
+  }, [urlStatusParam]);
+
+  useEffect(() => {
     loadBookings();
-  }, [statusFilter, modeFilter, emergencyOnly, focusBookingId]);
+  }, [statusFilter, modeFilter, emergencyOnly, cityFilter, focusBookingId]);
 
   useEffect(() => {
     const u1 = subscribeRealtimeEvent('booking:status_updated', () => {
@@ -249,9 +260,15 @@ const AdminBookings = ({ mode = 'admin' }) => {
 
       <div className="page-header" style={{ display: 'flex', justifyContent: 'space-between', flexWrap: 'wrap', gap: '12px' }}>
         <div>
-          <h1 className="page-title">{t('adminExtra.bookingsHubTitle', 'Booking Engine & Plan Config Hub')}</h1>
+          <h1 className="page-title">
+            {isManagerMode
+              ? 'Manager Bookings & Done History'
+              : t('adminExtra.bookingsHubTitle', 'Booking Engine & Plan Config Hub')}
+          </h1>
           <p className="page-subtitle">
-            {t('adminExtra.bookingsHubSub', 'Monitor dispatch radius, worker matching, booking plans, and settlements.')}
+            {isManagerMode
+              ? 'View all live, emergency, and completed/done bookings across all cities or your assigned city.'
+              : t('adminExtra.bookingsHubSub', 'Monitor dispatch radius, worker matching, booking plans, and settlements.')}
           </p>
         </div>
       </div>
@@ -341,6 +358,27 @@ const AdminBookings = ({ mode = 'admin' }) => {
             </div>
           )}
 
+          <div className="tabs-bar" style={{ flexWrap: 'wrap', marginBottom: '12px' }}>
+            {[
+              { id: 'ALL', label: 'All Bookings' },
+              { id: 'ACTIVE', label: 'Live / Active' },
+              { id: 'DONE', label: 'Done (Completed & Closed)' },
+              { id: 'CANCELLED', label: 'Cancelled' },
+            ].map((pill) => (
+              <button
+                key={pill.id}
+                type="button"
+                className={`tab-btn ${statusFilter === pill.id ? 'active' : ''}`}
+                onClick={() => {
+                  setStatusFilter(pill.id);
+                  setCurrentPage(1);
+                }}
+              >
+                {pill.label}
+              </button>
+            ))}
+          </div>
+
           <div className="admin-toolbar" style={{ flexWrap: 'wrap' }}>
             <div className="search-input-wrap">
               <HiOutlineMagnifyingGlass className="search-icon" />
@@ -367,13 +405,28 @@ const AdminBookings = ({ mode = 'admin' }) => {
               >
                 <HiOutlineFunnel size={14} /> 🚨 Emergency Only
               </button>
-              <select className="filter-select" value={modeFilter} onChange={(e) => setModeFilter(e.target.value)}>
+              {isManagerMode && (
+                <select
+                  className="filter-select"
+                  value={cityFilter}
+                  onChange={(e) => {
+                    setCityFilter(e.target.value);
+                    setCurrentPage(1);
+                  }}
+                >
+                  <option value="ALL">All Cities (Exhibition + Local)</option>
+                  <option value="ASSIGNED">My Assigned City Only</option>
+                </select>
+              )}
+              <select className="filter-select" value={modeFilter} onChange={(e) => { setModeFilter(e.target.value); setCurrentPage(1); }}>
                 <option value="ALL">All Modes</option>
                 <option value="FAST">FAST</option>
                 <option value="ADVANCE">ADVANCE</option>
               </select>
-              <select className="filter-select" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
+              <select className="filter-select" value={statusFilter} onChange={(e) => { setStatusFilter(e.target.value); setCurrentPage(1); }}>
                 <option value="ALL">All Statuses</option>
+                <option value="DONE">Done (Completed &amp; Closed)</option>
+                <option value="ACTIVE">Live / Active Only</option>
                 {['SEARCHING', 'NO_WORKER_FOUND', 'PENDING_WORKER_ACCEPTANCE', 'AWAITING_PAYMENT', 'CONFIRMED', 'ACCEPTED', 'EN_ROUTE', 'ARRIVED', 'OTP_VERIFIED', 'IN_PROGRESS', 'COMPLETED', 'CLOSED', 'CANCELLED'].map((s) => (
                   <option key={s} value={s}>{s}</option>
                 ))}
@@ -585,6 +638,12 @@ const AdminBookings = ({ mode = 'admin' }) => {
                                     </div>
                                   )}
                                 </div>
+
+                                {/* Bill Breakdown & Extra-Work Quotations */}
+                                <FareBreakdownCard booking={detailBundle.booking} compact />
+                                {(detailBundle.booking.quotations || []).length > 0 && (
+                                  <QuotationSummaryList quotations={detailBundle.booking.quotations} viewer="admin" compact />
+                                )}
 
                                 {typeof detailBundle.booking.latitude === 'number' && typeof detailBundle.booking.longitude === 'number' && (
                                   <div>

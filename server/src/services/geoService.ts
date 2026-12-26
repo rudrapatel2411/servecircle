@@ -2,11 +2,12 @@ import { AppError } from '../lib/errors.js';
 import { TtlCache } from '../lib/ttlCache.js';
 
 const EARTH_RADIUS_KM = 6371;
-const NOMINIM_TIMEOUT_MS = 7000;
+const NOMINATIM_TIMEOUT_MS = 3500;
+const FALLBACK_GEOCODE_TIMEOUT_MS = 5000;
 const GEOCODE_CACHE_TTL_MS = 10 * 60_000;
 const reverseGeocodeCache = new TtlCache<GeocodedAddressResult>(400);
 const forwardGeocodeCache = new TtlCache<GeocodedAddressResult[]>(300);
-const NOMINIM_HEADERS = {
+const GEO_HEADERS = {
   'User-Agent': 'ServeCircle-Marketplace/1.0 (https://servecircle.in)',
   'Accept-Language': 'en-IN,en;q=0.9',
 };
@@ -110,9 +111,48 @@ function mapNominatimAddress(item: any, fallbackLat?: number, fallbackLng?: numb
   };
 }
 
+function mapPhotonFeature(feature: any, fallbackLat?: number, fallbackLng?: number): GeocodedAddressResult | null {
+  const props = feature?.properties || {};
+  const coords = Array.isArray(feature?.geometry?.coordinates) ? feature.geometry.coordinates : [];
+  const lat = Number(coords[1] ?? fallbackLat);
+  const lng = Number(coords[0] ?? fallbackLng);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return null;
+
+  const houseNumber = props.housenumber || '';
+  const city = props.city || props.town || props.county || props.state || '';
+  const streetParts = [
+    props.street || (props.type === 'street' || props.type === 'house' ? props.name : ''),
+    props.locality || props.district || (props.type !== 'city' && props.type !== 'state' && props.type !== 'country' ? props.name : ''),
+  ]
+    .map((x) => String(x || '').trim())
+    .filter(Boolean);
+  const uniqueStreet = Array.from(new Set(streetParts)).join(', ');
+  const streetArea = uniqueStreet || city;
+  const state = props.state || '';
+  const pinCode = props.postcode || '';
+  const landmark = props.osm_key === 'amenity' || props.osm_key === 'shop' ? props.name || '' : '';
+  const formattedAddress =
+    [houseNumber, streetArea, city !== streetArea ? city : '', state, pinCode].filter(Boolean).join(', ') ||
+    props.name ||
+    `${lat.toFixed(4)}, ${lng.toFixed(4)}`;
+
+  return {
+    formattedAddress,
+    houseNumber,
+    streetArea,
+    city,
+    state,
+    pinCode,
+    landmark,
+    latitude: lat,
+    longitude: lng,
+  };
+}
+
 /**
- * Reverse-geocodes WGS-84 coordinates via OpenStreetMap Nominatim.
- * Never invents or falls back to a hardcoded city if lookup fails.
+ * Reverse-geocodes WGS-84 coordinates via OpenStreetMap Nominatim with automatic Photon &
+ * BigDataCloud fallbacks (since Nominatim blocks shared cloud IPs with HTTP 429/629).
+ * Never invents or falls back to a hardcoded city if all providers fail.
  */
 export async function reverseGeocodeCoords(lat: number, lng: number): Promise<GeocodedAddressResult> {
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < -90 || lat > 90 || lng < -180 || lng > 180) {
@@ -125,33 +165,82 @@ export async function reverseGeocodeCoords(lat: number, lng: number): Promise<Ge
     return { ...cached, latitude: lat, longitude: lng };
   }
 
-  const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&addressdetails=1`;
-  let res: Response;
+  // 1. Primary: OpenStreetMap Nominatim
   try {
-    res = await fetch(url, {
-      headers: NOMINIM_HEADERS,
-      signal: AbortSignal.timeout(NOMINIM_TIMEOUT_MS),
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&addressdetails=1`;
+    const res = await fetch(url, {
+      headers: GEO_HEADERS,
+      signal: AbortSignal.timeout(NOMINATIM_TIMEOUT_MS),
     });
+    if (res.ok) {
+      const data = (await res.json()) as any;
+      if (data && !data.error && data.display_name) {
+        const result = mapNominatimAddress(data, lat, lng);
+        reverseGeocodeCache.set(cacheKey, result, GEOCODE_CACHE_TTL_MS);
+        return result;
+      }
+    }
   } catch {
-    throw new AppError(502, 'Geocoding service unavailable or timed out. Please enter your address manually.', 'GEOCODE_UNAVAILABLE');
+    // Fall through to Photon
   }
 
-  if (!res.ok) {
-    throw new AppError(502, `Geocoding service returned HTTP ${res.status}. Please enter your address manually.`, 'GEOCODE_FAILED');
+  // 2. Fallback 1: Komoot Photon (OpenStreetMap data, cloud-IP friendly)
+  try {
+    const photonUrl = `https://photon.komoot.io/reverse?lat=${encodeURIComponent(lat)}&lon=${encodeURIComponent(lng)}&lang=en`;
+    const res = await fetch(photonUrl, {
+      headers: GEO_HEADERS,
+      signal: AbortSignal.timeout(FALLBACK_GEOCODE_TIMEOUT_MS),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as any;
+      const first = Array.isArray(data?.features) ? data.features[0] : null;
+      const mapped = first ? mapPhotonFeature(first, lat, lng) : null;
+      if (mapped && (mapped.city || mapped.streetArea)) {
+        reverseGeocodeCache.set(cacheKey, mapped, GEOCODE_CACHE_TTL_MS);
+        return mapped;
+      }
+    }
+  } catch {
+    // Fall through to BigDataCloud
   }
 
-  const data = (await res.json()) as any;
-  if (!data || data.error || !data.display_name) {
-    throw new AppError(404, 'Could not resolve a street address at these coordinates. Please enter address manually.', 'ADDRESS_NOT_FOUND');
+  // 3. Fallback 2: BigDataCloud client-free reverse geocode
+  try {
+    const bdcUrl = `https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=${encodeURIComponent(lat)}&longitude=${encodeURIComponent(lng)}&localityLanguage=en`;
+    const res = await fetch(bdcUrl, {
+      signal: AbortSignal.timeout(FALLBACK_GEOCODE_TIMEOUT_MS),
+    });
+    if (res.ok) {
+      const bdc = (await res.json()) as any;
+      const city = String(bdc?.city || bdc?.locality || '').trim();
+      const streetArea = String(bdc?.locality || city || '').trim();
+      const state = String(bdc?.principalSubdivision || '').trim();
+      const pinCode = String(bdc?.postcode || '').trim();
+      if (city || streetArea) {
+        const result: GeocodedAddressResult = {
+          formattedAddress: [streetArea, city !== streetArea ? city : '', state, pinCode].filter(Boolean).join(', '),
+          houseNumber: '',
+          streetArea,
+          city: city || streetArea,
+          state,
+          pinCode,
+          landmark: '',
+          latitude: lat,
+          longitude: lng,
+        };
+        reverseGeocodeCache.set(cacheKey, result, GEOCODE_CACHE_TTL_MS);
+        return result;
+      }
+    }
+  } catch {
+    // Fall through to clean error
   }
 
-  const result = mapNominatimAddress(data, lat, lng);
-  reverseGeocodeCache.set(cacheKey, result, GEOCODE_CACHE_TTL_MS);
-  return result;
+  throw new AppError(502, 'Geocoding service unavailable right now. Please enter your street/city manually.', 'GEOCODE_UNAVAILABLE');
 }
 
 /**
- * Forward-geocodes a human-entered address string via OpenStreetMap Nominatim.
+ * Forward-geocodes a human-entered address string via Nominatim with Photon fallback.
  * Returns matching candidates or empty array (never fabricates coordinates).
  */
 export async function forwardGeocodeAddress(query: string, limit = 5): Promise<GeocodedAddressResult[]> {
@@ -163,29 +252,50 @@ export async function forwardGeocodeAddress(query: string, limit = 5): Promise<G
   const cached = forwardGeocodeCache.get(cacheKey);
   if (cached) return cached;
 
-  const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(trimmed)}&addressdetails=1&limit=${cappedLimit}`;
-  let res: Response;
+  // 1. Primary: Nominatim
   try {
-    res = await fetch(url, {
-      headers: NOMINIM_HEADERS,
-      signal: AbortSignal.timeout(NOMINIM_TIMEOUT_MS),
+    const url = `https://nominatim.openstreetmap.org/search?format=jsonv2&q=${encodeURIComponent(trimmed)}&addressdetails=1&limit=${cappedLimit}`;
+    const res = await fetch(url, {
+      headers: GEO_HEADERS,
+      signal: AbortSignal.timeout(NOMINATIM_TIMEOUT_MS),
     });
+    if (res.ok) {
+      const items = (await res.json()) as any[];
+      if (Array.isArray(items)) {
+        const results = items
+          .map((item) => mapNominatimAddress(item))
+          .filter((r) => Number.isFinite(r.latitude) && Number.isFinite(r.longitude));
+        if (results.length > 0) {
+          forwardGeocodeCache.set(cacheKey, results, GEOCODE_CACHE_TTL_MS);
+        }
+        return results;
+      }
+    }
   } catch {
-    throw new AppError(502, 'Address lookup service unavailable or timed out. You can place the pin on the map instead.', 'GEOCODE_UNAVAILABLE');
+    // Fall through to Photon
   }
 
-  if (!res.ok) {
-    throw new AppError(502, `Address lookup failed (${res.status}).`, 'GEOCODE_FAILED');
+  // 2. Fallback: Komoot Photon Search
+  try {
+    const photonUrl = `https://photon.komoot.io/api?q=${encodeURIComponent(trimmed)}&limit=${cappedLimit}&lang=en`;
+    const res = await fetch(photonUrl, {
+      headers: GEO_HEADERS,
+      signal: AbortSignal.timeout(FALLBACK_GEOCODE_TIMEOUT_MS),
+    });
+    if (res.ok) {
+      const data = (await res.json()) as any;
+      const features = Array.isArray(data?.features) ? data.features : [];
+      const results = features
+        .map((f: any) => mapPhotonFeature(f))
+        .filter((r: GeocodedAddressResult | null): r is GeocodedAddressResult => Boolean(r));
+      if (results.length > 0) {
+        forwardGeocodeCache.set(cacheKey, results, GEOCODE_CACHE_TTL_MS);
+      }
+      return results;
+    }
+  } catch {
+    // Fall through to error
   }
 
-  const items = (await res.json()) as any[];
-  if (!Array.isArray(items)) return [];
-
-  const results = items
-    .map((item) => mapNominatimAddress(item))
-    .filter((r) => Number.isFinite(r.latitude) && Number.isFinite(r.longitude));
-  if (results.length > 0) {
-    forwardGeocodeCache.set(cacheKey, results, GEOCODE_CACHE_TTL_MS);
-  }
-  return results;
+  throw new AppError(502, 'Address lookup service unavailable right now. You can place the pin on the map instead.', 'GEOCODE_UNAVAILABLE');
 }

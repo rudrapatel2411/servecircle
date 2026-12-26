@@ -15,6 +15,7 @@ import {
   submitBookingReview,
 } from '../../utils/bookingApi';
 import InvoiceReceipt from '../../components/InvoiceReceipt';
+import { FareBreakdownCard, QuotationSummaryList } from '../../components/QuotationSummaryList';
 import { AlertBanner, SkeletonDetail } from '../../components/ui';
 import '../Dashboard.css';
 import './CustomerPages.css';
@@ -161,6 +162,14 @@ export default function PostServiceReview() {
           <AlertBanner tone="ok" message={toast} />
         </div>
       )}
+
+      {/* Service Cost & Approved Extra-Work Quotations Summary */}
+      <div className="gl gl-static" style={{ padding: '20px 24px', borderRadius: '26px', marginBottom: '20px', display: 'flex', flexDirection: 'column', gap: '14px' }}>
+        <FareBreakdownCard booking={booking} title="Final Service Bill & Quotation Summary" />
+        {(booking.quotations || []).length > 0 && (
+          <QuotationSummaryList quotations={booking.quotations} viewer="customer" />
+        )}
+      </div>
 
       {/* Before & After Service Photos */}
       {(() => {

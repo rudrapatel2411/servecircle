@@ -145,7 +145,7 @@ function normalizeInvoiceData(invoice, type = 'customer') {
   const cgst = Math.round((gstInFee / 2) * 100) / 100;
   const sgst = Math.round((gstInFee - cgst) * 100) / 100;
   const completedPay = Array.isArray(invoice.payments)
-    ? invoice.payments.find((p) => String(p.status).toUpperCase() === 'PAID')
+    ? invoice.payments.find((p) => ['PAID', 'SUCCEEDED', 'CASH_COLLECTED'].includes(String(p.status).toUpperCase()))
     : null;
 
   return {

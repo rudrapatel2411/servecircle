@@ -30,6 +30,7 @@ import { computeTrackedWorkerPosition } from '../../utils/trackingProgress';
 import Pagination from '../../components/Pagination';
 import { AlertBanner, StatusPill } from '../../components/ui';
 import PetDetailsAndDocsCard from '../../components/PetDetailsAndDocsCard';
+import { FareBreakdownCard, QuotationSummaryList } from '../../components/QuotationSummaryList';
 import '../Dashboard.css';
 import './CustomerPages.css';
 
@@ -475,6 +476,17 @@ const BookingHistory = () => {
                         </div>
                       </div>
                     )}
+
+                    {/* Approved / Declined Quotation History + Detailed Fare Breakdown */}
+                    {(b.quotations || []).some((q) => q.status !== 'PENDING') && (
+                      <QuotationSummaryList
+                        quotations={b.quotations}
+                        viewer="customer"
+                        compact
+                        includePending={false}
+                      />
+                    )}
+                    <FareBreakdownCard booking={b} compact />
 
                     {/* NO_WORKER_FOUND fallback -> Convert explicitly to ADVANCE */}
                     {b.status === 'NO_WORKER_FOUND' && (

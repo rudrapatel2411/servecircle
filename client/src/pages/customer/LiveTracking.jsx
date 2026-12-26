@@ -35,6 +35,7 @@ import LocationMapPicker from '../../components/LocationMapPicker';
 import StageCountdownPill from '../../components/StageCountdownPill';
 import PetDetailsAndDocsCard from '../../components/PetDetailsAndDocsCard';
 import QuoteFirstPanel from '../../components/QuoteFirstPanel';
+import { FareBreakdownCard, QuotationSummaryList } from '../../components/QuotationSummaryList';
 import { computeTrackedWorkerPosition } from '../../utils/trackingProgress';
 import { AlertBanner, BookingTimeline, ConfirmDialog, RatingStars, SkeletonDetail, StatusPill } from '../../components/ui';
 import '../Dashboard.css';
@@ -901,6 +902,17 @@ export default function LiveTracking() {
         </div>
       )}
 
+      {/* Non-pending Extra-Work Quotation History (Approved / Declined / Replaced) */}
+      {!isQuoteFirst && (booking.quotations || []).some((q) => q.status !== 'PENDING') && (
+        <div className="gl gl-static" style={{ padding: '18px 20px', marginBottom: '16px', borderRadius: '24px' }}>
+          <QuotationSummaryList
+            quotations={booking.quotations}
+            viewer="customer"
+            includePending={false}
+          />
+        </div>
+      )}
+
       {/* Mandatory Visiting Fee Settlement if Wallet Balance Was Insufficient */}
       {(isVisitingFeeDue || duePendingInfo) && (
         <div className="gl gl-static al er" style={{ padding: '20px', marginBottom: '16px', borderRadius: '24px', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
@@ -1003,6 +1015,9 @@ export default function LiveTracking() {
 
       {/* Payment & Review Actions */}
       <div className="gl gl-static" style={{ padding: '20px', borderRadius: '26px' }}>
+        <div style={{ marginBottom: '14px' }}>
+          <FareBreakdownCard booking={booking} compact />
+        </div>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
           <div>
             <div style={{ fontSize: '0.82rem', color: 'var(--ink-2, #4E5F85)', fontWeight: 700 }}>Bill Summary</div>

@@ -7,6 +7,8 @@ import {
   ApprovalDecision,
   AssessmentOutcome,
   AttendanceStatus,
+  BookingMode,
+  BookingStatus,
   CouponDiscountType,
   CouponTargetScope,
   SubscriptionTier,
@@ -2039,25 +2041,68 @@ managerRouter.post(
 managerRouter.get(
   '/bookings',
   asyncHandler(async (req, res) => {
-    const { activeCityFilter } = await getManagerCityScope(req);
-    const status = typeof req.query.status === 'string' && req.query.status && req.query.status !== 'ALL' ? req.query.status : undefined;
-    const bookingMode = typeof req.query.bookingMode === 'string' && req.query.bookingMode && req.query.bookingMode !== 'ALL' ? req.query.bookingMode : undefined;
+    const { assignedCity, activeCityFilter } = getManagerCityScope(req);
+    const rawStatus =
+      typeof req.query.status === 'string' && req.query.status && req.query.status !== 'ALL'
+        ? req.query.status.trim().toUpperCase()
+        : undefined;
+    const statusWhere =
+      rawStatus === 'DONE'
+        ? { status: { in: [BookingStatus.COMPLETED, BookingStatus.CLOSED] } }
+        : rawStatus === 'ACTIVE'
+        ? {
+            status: {
+              in: [
+                BookingStatus.SEARCHING,
+                BookingStatus.PENDING_WORKER_ACCEPTANCE,
+                BookingStatus.AWAITING_PAYMENT,
+                BookingStatus.CONFIRMED,
+                BookingStatus.ACCEPTED,
+                BookingStatus.EN_ROUTE,
+                BookingStatus.ARRIVED,
+                BookingStatus.OTP_VERIFIED,
+                BookingStatus.IN_PROGRESS,
+              ],
+            },
+          }
+        : rawStatus
+        ? { status: rawStatus as BookingStatus }
+        : {};
+    const bookingMode =
+      typeof req.query.bookingMode === 'string' && req.query.bookingMode && req.query.bookingMode !== 'ALL'
+        ? (req.query.bookingMode.trim().toUpperCase() as BookingMode)
+        : undefined;
     const isEmergencyOnly = req.query.isEmergency === 'true';
+    const search = typeof req.query.search === 'string' ? req.query.search.trim() : '';
+
+    const andConditions: Prisma.BookingWhereInput[] = [];
+    if (activeCityFilter) {
+      andConditions.push({
+        OR: [
+          { city: { contains: activeCityFilter, mode: 'insensitive' } },
+          { city: { equals: 'Local City', mode: 'insensitive' } },
+          { city: { equals: 'Detected Area', mode: 'insensitive' } },
+        ],
+      });
+    }
+    if (search) {
+      andConditions.push({
+        OR: [
+          { bookingCode: { contains: search, mode: 'insensitive' } },
+          { city: { contains: search, mode: 'insensitive' } },
+          { service: { name: { contains: search, mode: 'insensitive' } } },
+          { customer: { fullName: { contains: search, mode: 'insensitive' } } },
+          { assignedWorker: { user: { fullName: { contains: search, mode: 'insensitive' } } } },
+        ],
+      });
+    }
 
     const bookings = await prisma.booking.findMany({
       where: {
-        ...(status ? { status: status as any } : {}),
-        ...(bookingMode ? { bookingMode: bookingMode as any } : {}),
+        ...statusWhere,
+        ...(bookingMode ? { bookingMode } : {}),
         ...(isEmergencyOnly ? { subStatus: { in: ['emergency_admin_dispatch', 'emergency_dispatched'] } } : {}),
-        ...(activeCityFilter
-          ? {
-              OR: [
-                { city: { contains: activeCityFilter, mode: 'insensitive' } },
-                { city: { equals: 'Local City', mode: 'insensitive' } },
-                { city: { equals: 'Detected Area', mode: 'insensitive' } },
-              ],
-            }
-          : {}),
+        ...(andConditions.length > 0 ? { AND: andConditions } : {}),
       },
       include: {
         service: true,
@@ -2066,13 +2111,18 @@ managerRouter.get(
         assignedWorker: {
           include: { user: { select: { id: true, fullName: true, phone: true } } },
         },
+        quotations: { orderBy: { version: 'desc' } },
         payments: true,
       },
       orderBy: { createdAt: 'desc' },
       take: 100,
     });
 
-    res.json({ bookings: bookings.map(withEmergencyMeta) });
+    res.json({
+      assignedCity,
+      activeCityFilter,
+      bookings: bookings.map(withEmergencyMeta),
+    });
   })
 );
 

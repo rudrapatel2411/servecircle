@@ -21,6 +21,7 @@ import WorkerJobRouteMap from '../../components/WorkerJobRouteMap';
 import StageCountdownPill from '../../components/StageCountdownPill';
 import ServiceProofPhotoCapture from '../../components/ServiceProofPhotoCapture';
 import PetDetailsAndDocsCard from '../../components/PetDetailsAndDocsCard';
+import { FareBreakdownCard, QuotationSummaryList } from '../../components/QuotationSummaryList';
 import { verifyPetDocumentOnBooking } from '../../utils/petApi';
 import { ConfirmDialog } from '../../components/ui';
 import {
@@ -991,6 +992,11 @@ const WorkerJobs = () => {
                             Quote v{pendingQuote.version} (+₹{pendingQuote.extraAmount}) awaiting customer approval.
                           </p>
                         )}
+                        {(job.quotations || []).length > 0 && (
+                          <div style={{ marginTop: '8px' }}>
+                            <QuotationSummaryList quotations={job.quotations} viewer="worker" compact />
+                          </div>
+                        )}
                         {(expandedQuoteIds[job.id] ?? Boolean(pendingQuote || selectedItems.length > 0)) && (
                         <>
                         <div style={{ marginTop: '8px' }}>
@@ -1190,7 +1196,13 @@ const WorkerJobs = () => {
                   {/* Step 5: Waiting for Customer Payment (Online or Cash Confirmation) */}
                   {isAwaitingCustomerPayment(job) && (() => {
                     const dueAmount = Math.max(0, (job.totalAmount || 0) - (job.depositPaid || 0));
-                    return job.paymentStatus === 'CASH_PENDING' ? (
+                    return (
+                      <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
+                        <FareBreakdownCard booking={job} compact title="Updated Fare & Customer Due" />
+                        {(job.quotations || []).length > 0 && (
+                          <QuotationSummaryList quotations={job.quotations} viewer="worker" compact />
+                        )}
+                        {job.paymentStatus === 'CASH_PENDING' ? (
                       <div style={{ padding: '16px', borderRadius: '16px', background: '#ecfdf5', border: '1.5px solid #86efac', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '12px' }}>
                         <div>
                           <strong style={{ color: '#047857', fontSize: '0.96rem' }}>
@@ -1234,6 +1246,8 @@ const WorkerJobs = () => {
                         <span className="pill" style={{ background: '#fef3c7', color: '#92400e', fontWeight: 800 }}>
                           Awaiting Payment
                         </span>
+                      </div>
+                    )}
                       </div>
                     );
                   })()}
@@ -1291,6 +1305,12 @@ const WorkerJobs = () => {
                       )}
                     </div>
                   </div>
+
+                  {/* Final Price & Extra-Work Quotation Status */}
+                  <FareBreakdownCard booking={j} compact />
+                  {(j.quotations || []).length > 0 && (
+                    <QuotationSummaryList quotations={j.quotations} viewer="worker" compact />
+                  )}
 
                   {/* Customer Rating Given to Worker */}
                   <div

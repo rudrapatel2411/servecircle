@@ -247,7 +247,29 @@ function withEmergencyMeta<T extends { subStatus?: string | null; workflowState?
 adminRouter.get(
   '/bookings',
   asyncHandler(async (req, res) => {
-    const status = typeof req.query.status === 'string' && req.query.status ? req.query.status : undefined;
+    const rawStatus = typeof req.query.status === 'string' && req.query.status && req.query.status !== 'ALL' ? req.query.status.toUpperCase() : undefined;
+    const statusWhere =
+      rawStatus === 'DONE'
+        ? { status: { in: [BookingStatus.COMPLETED, BookingStatus.CLOSED] } }
+        : rawStatus === 'ACTIVE'
+        ? {
+            status: {
+              in: [
+                BookingStatus.SEARCHING,
+                BookingStatus.PENDING_WORKER_ACCEPTANCE,
+                BookingStatus.AWAITING_PAYMENT,
+                BookingStatus.CONFIRMED,
+                BookingStatus.ACCEPTED,
+                BookingStatus.EN_ROUTE,
+                BookingStatus.ARRIVED,
+                BookingStatus.OTP_VERIFIED,
+                BookingStatus.IN_PROGRESS,
+              ],
+            },
+          }
+        : rawStatus
+        ? { status: rawStatus as BookingStatus }
+        : {};
     const bookingMode = typeof req.query.bookingMode === 'string' && req.query.bookingMode ? req.query.bookingMode : undefined;
     const categorySlug = typeof req.query.categorySlug === 'string' && req.query.categorySlug ? req.query.categorySlug : undefined;
     const serviceSlug = typeof req.query.serviceSlug === 'string' && req.query.serviceSlug ? req.query.serviceSlug : undefined;
@@ -258,7 +280,7 @@ adminRouter.get(
     const isSummary = req.query.summary === '1';
 
     const where = {
-      ...(status ? { status: status as BookingStatus } : {}),
+      ...statusWhere,
       ...(bookingMode ? { bookingMode: bookingMode as BookingMode } : {}),
       ...(isEmergencyOnly ? { subStatus: { in: ['emergency_admin_dispatch', 'emergency_dispatched'] } } : {}),
       ...(categorySlug ? { category: { slug: categorySlug } } : {}),

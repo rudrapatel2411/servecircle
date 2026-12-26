@@ -95,11 +95,16 @@ export default function ManagerDashboard() {
             <HiOutlineMapPin /> City: {cityLabel}
           </div>
           <h2>{t('panels.manager', 'Manager Operations')}</h2>
-          <p>Review worker skill applications, conduct assessments, and manage rookie training &amp; tests.</p>
+          <p>Review worker skill applications, track all/done bookings, and manage rookie training &amp; tests.</p>
         </div>
-        <button className="btn btn-outline btn-sm" onClick={loadDashboard} disabled={loading}>
-          <HiOutlineArrowPath /> Refresh
-        </button>
+        <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+          <Link to="/manager/bookings?status=DONE" className="btn btn-primary btn-sm" style={{ textDecoration: 'none' }}>
+            Done Bookings <HiOutlineArrowRight />
+          </Link>
+          <button className="btn btn-outline btn-sm" onClick={loadDashboard} disabled={loading}>
+            <HiOutlineArrowPath /> Refresh
+          </button>
+        </div>
       </div>
 
       {error && (
@@ -208,6 +213,21 @@ export default function ManagerDashboard() {
       </div>
 
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '16px' }}>
+        <div className="card" style={{ padding: '20px' }}>
+          <h3 style={{ margin: '0 0 8px' }}>All &amp; Done Bookings</h3>
+          <p style={{ color: 'var(--sub)', fontSize: '0.9rem', marginBottom: '14px' }}>
+            Inspect live bookings, view completed &amp; closed (Done) bookings across all cities, check quotations, and dispatch workers.
+          </p>
+          <div style={{ display: 'flex', gap: '8px', flexWrap: 'wrap' }}>
+            <Link to="/manager/bookings?status=DONE" className="btn btn-primary btn-sm" style={{ textDecoration: 'none' }}>
+              View Done Bookings <HiOutlineArrowRight />
+            </Link>
+            <Link to="/manager/bookings" className="btn btn-outline btn-sm" style={{ textDecoration: 'none' }}>
+              All Bookings
+            </Link>
+          </div>
+        </div>
+
         <div className="card" style={{ padding: '20px' }}>
           <h3 style={{ margin: '0 0 8px' }}>Withdrawals &amp; Refunds</h3>
           <p style={{ color: 'var(--sub)', fontSize: '0.9rem', marginBottom: '14px' }}>

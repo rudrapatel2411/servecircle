@@ -385,10 +385,13 @@ export async function dispatchWorkerToBooking(bookingId, payload) {
 
 export async function fetchManagerBookings(params = {}) {
   const qs = new URLSearchParams();
-  if (params.status) qs.set('status', params.status);
-  if (params.bookingMode) qs.set('bookingMode', params.bookingMode);
+  if (params.status && params.status !== 'ALL') qs.set('status', params.status);
+  if (params.bookingMode && params.bookingMode !== 'ALL') qs.set('bookingMode', params.bookingMode);
   if (params.isEmergency) qs.set('isEmergency', 'true');
-  const data = await requestApi(`/api/manager/bookings?${qs.toString()}`);
+  if (params.city) qs.set('city', params.city);
+  if (params.search) qs.set('search', params.search);
+  const q = qs.toString();
+  const data = await requestApi(`/api/manager/bookings${q ? `?${q}` : ''}`);
   return data.bookings || [];
 }
 

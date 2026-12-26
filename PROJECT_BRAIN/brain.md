@@ -1653,3 +1653,33 @@
 - Added unit coverage for real-coordinate tracking, missing/stale GPS, far-away arrival, and insufficient precision; extended the location integration test to verify arrival coordinates remain actual and stale API locations are unavailable.
 - Verification: `npm --prefix server run build` passed; `npm --prefix client run build` passed (Vite reported its existing >500 kB chunk-size warning); `npm --prefix server test -- tests/locationSystem.test.ts tests/trackingProgress.test.js` passed (**2 files, 7/7 tests**); Problems reported no errors; `git diff --check` passed.
 - Physical GPS accuracy still depends on browser permission, device sensors, and the reported accuracy radius; unavailable or stale fixes are intentionally shown as unavailable rather than simulated.
+
+## Working Plan — Quotation Breakdown Visibility, Manager Done Bookings & Multi-Provider Geocoding
+1. **Shared Quotation & Fare Breakdown UI (`QuotationSummaryList.jsx`, `LiveTracking.jsx`, `BookingHistory.jsx`, `PostServiceReview.jsx`, `WorkerJobs.jsx`, `InvoiceReceipt.jsx`)**:
+   - Create `client/src/components/QuotationSummaryList.jsx` exporting `<FareBreakdownCard />` (base price, scope adjustment, approved extra-work quotation `+₹extraWorkAmount`, discounts, platform/visiting fee, tip, and total) and `<QuotationSummaryList />` (all quotation versions `PENDING` / `APPROVED` / `REJECTED` / `SUPERSEDED` with itemized parts/labour, reason, amount, and clear status badges for customer & worker).
+   - Integrate into `LiveTracking.jsx`, `BookingHistory.jsx`, `PostServiceReview.jsx`, and `WorkerJobs.jsx` (active Step 4, Step 5 awaiting payment, and Completed History cards), and ensure `InvoiceReceipt.jsx` recognizes `SUCCEEDED` DemoPayments.
+2. **Manager Bookings & Done Bookings View (`managerRoutes.ts`, `adminRoutes.ts`, `bookingApi.js`, `AdminBookings.jsx`, `ManagerDashboard.jsx`)**:
+   - Support `?status=DONE` (`COMPLETED` + `CLOSED`) and `?search=` on `GET /api/manager/bookings` (and `?status=DONE` on `GET /api/admin/bookings`), and pass `city` & `search` in `fetchManagerBookings()`.
+   - Update `AdminBookings.jsx` to support `?status=` URL param, quick filter pills (`All`, `Active`, `Done`, `Cancelled`), `DONE` status option, and a `City Scope` selector (`All Cities` default vs assigned city) in `mode="manager"` so bookings from exhibition/GPS cities (e.g. Bhavnagar) are immediately visible.
+   - Add direct **All & Done Bookings** KPI/quick-action links to `ManagerDashboard.jsx`.
+3. **Multi-Provider Geocoding + Build & Production Verification (`geoService.ts`)**:
+   - Bundle the `Nominatim -> Photon -> BigDataCloud` fallback in `server/src/services/geoService.ts`, verify `tsc`, `vite build`, client AST symbol scan, live local/Render API checks, deploy to `main`, and record results in this journal.
+
+## Verification & Handoff — Quotation Breakdown, Manager Done Bookings & Multi-Provider Geocoding
+- **Shared Quotation & Fare Breakdown ([QuotationSummaryList.jsx](client/src/components/QuotationSummaryList.jsx), [LiveTracking.jsx](client/src/pages/customer/LiveTracking.jsx), [BookingHistory.jsx](client/src/pages/customer/BookingHistory.jsx), [PostServiceReview.jsx](client/src/pages/customer/PostServiceReview.jsx), [WorkerJobs.jsx](client/src/pages/worker/WorkerJobs.jsx), [InvoiceReceipt.jsx](client/src/components/InvoiceReceipt.jsx))**:
+  - Created `QuotationSummaryList` (`viewer="customer"|"worker"|"admin"`) and `FareBreakdownCard` (`Base`, `Scope Adjustment`, `Approved Extra-Work Quotation (+₹extraWorkAmount)`, `Platform Fee`, `Visiting Fee`, `Discount`, `Tip`, `Grand Total`, `Already Paid / Due`).
+  - Customer side now displays approved/declined/replaced quotation items & statuses and full price breakdowns in `LiveTracking`, expanded `BookingHistory` cards, and `PostServiceReview` (plus `SUCCEEDED` / `CASH_COLLECTED` support in `InvoiceReceipt`).
+  - Worker side now displays every submitted quotation (`Accepted by Customer` / `Declined by Customer` / `Awaiting Customer Approval` / `Superseded`) and updated fare breakdowns inside Step 4 Extra Parts/Work, Step 5 Awaiting Payment, and Tab 3 Completed History cards.
+- **Manager Bookings & Done History ([managerRoutes.ts](server/src/routes/managerRoutes.ts), [adminRoutes.ts](server/src/routes/adminRoutes.ts), [bookingApi.js](client/src/utils/bookingApi.js), [AdminBookings.jsx](client/src/pages/admin/AdminBookings.jsx), [ManagerDashboard.jsx](client/src/pages/manager/ManagerDashboard.jsx))**:
+  - Added `?status=DONE` (`COMPLETED` + `CLOSED`), `?status=ACTIVE`, and `?search=` support to `GET /api/manager/bookings` (alongside `status=DONE`/`ACTIVE` on `GET /api/admin/bookings`), plus included `quotations` in manager bookings and `{ assignedCity, activeCityFilter }` metadata.
+  - Updated `fetchManagerBookings()` to pass `city` and `search`.
+  - Updated `AdminBookings` (`mode="manager"` & `mode="admin"`) with `?status=` query sync, quick tabs (`All Bookings`, `Live / Active`, `Done (Completed & Closed)`, `Cancelled`), `City Scope` selector (`All Cities (Exhibition + Local)` default in manager mode vs `My Assigned City Only`), and inspection-drawer `FareBreakdownCard` + `QuotationSummaryList`.
+  - Added `Done Bookings` header button and `All & Done Bookings` quick card on `ManagerDashboard`.
+- **Multi-Provider Geocoding ([geoService.ts](server/src/services/geoService.ts))**:
+  - Bundled Komoot `photon.komoot.io` + `bigdatacloud.net` reverse/forward geocode fallbacks when OpenStreetMap Nominatim is slow or blocked on cloud IPs (`HTTP 629`).
+- **Pre-Push Verification Results**:
+  - `npm --prefix server run build` (`tsc`): exited `0`.
+  - `npm --prefix client run build` (`vite build`, `1,006` modules in `9.18s`): exited `0`.
+  - `npm --prefix server test -- tests/locationSystem.test.ts tests/trackingProgress.test.js`: **2 files, 7/7 tests passed**.
+  - Client AST semantic symbol/import scan across `195` files in `client/src/`: `0` unresolved/broken symbol hits.
+  - `git diff --check`: exited `0`.
